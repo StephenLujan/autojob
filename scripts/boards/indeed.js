@@ -1,0 +1,55 @@
+/**
+ * Indeed board module. Interface: scripts/boards/_template.js.
+ * Steering: .kiro/steering/board-indeed.md
+ */
+module.exports = {
+  id: 'indeed',
+  name: 'Indeed',
+  hosts: ['indeed.com'],
+
+  accountUrl: 'https://myjobs.indeed.com/',
+  signedOutUrl: /secure\.indeed\.com\/(auth|account)/i,
+
+  searchUrl: ({ query, location, radiusMiles }) =>
+    `https://www.indeed.com/jobs?q=${encodeURIComponent(query)}&l=${encodeURIComponent(location)}&radius=${radiusMiles || 25}&sort=date`,
+  jobUrl: jk => `https://www.indeed.com/viewjob?jk=${encodeURIComponent(jk)}`,
+  nextPageSelector: '[data-testid="pagination-page-next"]',
+
+  blockedText: /additional verification required|just a moment|verify you are human/i,
+  expiredText: /this job has expired/i,
+
+  // A flat ~3 s cadence tripped Cloudflare's "Just a moment..." loop; a
+  // jittered 11–18 s stopped it. After a challenge, scripts back off 25–40 s.
+  pageDelayMs: [11000, 18000],
+  settleMs: 2500,
+
+  extractCards: () => Array.from(document.querySelectorAll('.job_seen_beacon, [data-testid="slider_item"]')).map(card => {
+    const pick = sel => { const el = card.querySelector(sel); return (el && el.innerText || '').trim(); };
+    const linkEl = card.querySelector('a[data-jk], a[id^="job_"]');
+    const href = (linkEl && linkEl.href) || '';
+    const jk = (linkEl && linkEl.dataset && linkEl.dataset.jk) || (href.match(/jk=([^&]+)/) || [])[1] || '';
+    return {
+      nativeId: jk,
+      title: pick('[data-testid="jobTitle"], h2.jobTitle a, .jcs-JobTitle'),
+      company: pick('[data-testid="company-name"], .companyName'),
+      location: pick('[data-testid="text-location"], .companyLocation'),
+      salary: pick('[data-testid="attribute_snippet_testid"], .salary-snippet-container'),
+      // Store the stable viewjob URL, not the /rc/clk tracking link.
+      url: jk ? `https://www.indeed.com/viewjob?jk=${jk}` : href,
+    };
+  }).filter(j => j.nativeId && j.title),
+
+  applyControlSelector: '.jobsearch-IndeedApplyButton, [id^="indeedApplyButton"], .ia-IndeedApplyButton, button:has-text("Apply"), a:has-text("Apply")',
+
+  applyType: () => {
+    const ia = document.querySelector('.jobsearch-IndeedApplyButton, .ia-IndeedApplyButton, [id^="indeedApplyButton"], [class*="IndeedApplyButton"], [data-testid*="indeedApply"]');
+    const texts = Array.from(document.querySelectorAll('button, a, [role="button"]'))
+      .map(e => (e.innerText || e.textContent || '').trim()).filter(t => /apply/i.test(t));
+    const joined = texts.join(' | ').toLowerCase();
+    const companySite = /apply on company site|apply on employer|on company site|company website/.test(joined);
+    const type = (ia || (/\bapply now\b/.test(joined) && !companySite)) ? 'board-apply'
+      : companySite ? 'company-site'
+      : texts.length ? 'unclear' : 'none';
+    return { type, texts: [...new Set(texts)].slice(0, 8) };
+  },
+};

@@ -4,12 +4,13 @@
  * apply_log.json and the shortlist file in sync). Don't hand-edit jobs.json.
  *
  *   node scripts/jobs.js next                         what to work on now (resumes in-progress first)
- *   node scripts/jobs.js list [--status s1,s2] [--reachable] [--limit N]
+ *   node scripts/jobs.js list [--status s1,s2] [--board id] [--reachable] [--limit N]
  *   node scripts/jobs.js stats
  *   node scripts/jobs.js show <jobId>
  *   node scripts/jobs.js shortlist <jobId> [<jobId> ...]   mark shortlisted, ranked in the order given
  *   node scripts/jobs.js set <jobId> <status> [--note "..."] [--ats-type T] [--ats-url U] [--req-id R] [--method M]
  *
+ * Job ids look like "<board>:<id on that board>", e.g. indeed:adc47613790761af.
  * Statuses: new, shortlisted, applying:reached-ats, applying:form-filled,
  *           applied, skipped, failed-abandoned, expired
  * Add --applicant <id> to any command to target a non-active applicant.
@@ -39,7 +40,7 @@ function commuteBadge(j) {
 
 function brief(j) {
   return {
-    jobId: j.jobId, status: S.statusOf(j), title: j.title, company: j.company,
+    jobId: j.jobId, board: j.board, status: S.statusOf(j), title: j.title, company: j.company,
     location: j.resolvedAddress || j.location, pay: j.salary || undefined,
     commute: commuteBadge(j), url: j.url,
     ...(j.ats ? { ats: j.ats } : {}),
@@ -78,14 +79,16 @@ function main() {
 
     case 'list': {
       const statusArg = takeOpt(argv, '--status');
+      const boardArg = takeOpt(argv, '--board');
       const limit = Number(takeOpt(argv, '--limit')) || 0;
       const reachable = argv.includes('--reachable');
       let list = S.uniqueJobs(jobs);
       if (statusArg) { const want = new Set(statusArg.split(',')); list = list.filter(j => want.has(S.statusOf(j))); }
+      if (boardArg) list = list.filter(j => j.board === boardArg);
       if (reachable) list = list.filter(j => j.commute && j.commute.reachable === true);
       if (limit) list = list.slice(0, limit);
       for (const j of list) {
-        console.log(`${S.statusOf(j).padEnd(22)} ${commuteBadge(j).padEnd(22)} ${j.title} @ ${j.company} | ${j.resolvedAddress || j.location || ''} | ${j.jobId}`);
+        console.log(`${S.statusOf(j).padEnd(22)} ${commuteBadge(j).padEnd(22)} ${j.title} @ ${j.company} | ${j.resolvedAddress || j.location || ''} | ${j.jobId}${j.possibleDuplicateOf ? `  (maybe same as ${j.possibleDuplicateOf})` : ''}`);
       }
       console.log(`\n${list.length} job(s)`);
       return;
@@ -94,7 +97,9 @@ function main() {
     case 'stats': {
       const uniq = S.uniqueJobs(jobs);
       const byStatus = {};
+      const byBoard = {};
       for (const j of uniq) byStatus[S.statusOf(j)] = (byStatus[S.statusOf(j)] || 0) + 1;
+      for (const j of uniq) byBoard[j.board || '?'] = (byBoard[j.board || '?'] || 0) + 1;
       const c = { reachableStreet: 0, reachableZipOnly: 0, unreachable: 0, unchecked: 0, error: 0 };
       for (const j of uniq) {
         if (!j.commute) c.unchecked++;
@@ -102,7 +107,7 @@ function main() {
         else if (j.commute.reachable === false) c.unreachable++;
         else c.error++;
       }
-      out({ ok: true, applicant: ctx.id, totalRecords: jobs.length, uniqueJobs: uniq.length, byStatus, commute: c });
+      out({ ok: true, applicant: ctx.id, totalRecords: jobs.length, uniqueJobs: uniq.length, byStatus, byBoard, commute: c });
       return;
     }
 
@@ -117,7 +122,7 @@ function main() {
       const ids = argv.filter(a => !a.startsWith('--'));
       if (!ids.length) { out({ ok: false, error: 'usage: jobs.js shortlist <jobId> [<jobId> ...]' }); process.exit(1); }
       const today = localDate();
-      const done = [], refused = [];
+      const done = [], refused = [], possibleDuplicates = [];
       ids.forEach((id, i) => {
         const j = jobs.find(x => x.jobId === id);
         if (!j) { refused.push({ jobId: id, reason: 'not in jobs.json' }); return; }
@@ -125,8 +130,11 @@ function main() {
         if (st !== 'new' && st !== 'shortlisted') { refused.push({ jobId: id, reason: `status is ${st}` }); return; }
         S.setStatus(ctx.paths, jobs, id, 'shortlisted', { shortlistRank: i + 1, shortlistDate: today });
         done.push({ rank: i + 1, jobId: id, title: j.title, company: j.company });
+        const twins = S.activeTwins(jobs, j);
+        if (twins.length) possibleDuplicates.push({ jobId: id, sameAs: twins.map(t => `${t.jobId} (${S.statusOf(t)})`) });
       });
-      out({ ok: refused.length === 0, shortlisted: done, refused });
+      out({ ok: refused.length === 0, shortlisted: done, refused,
+        ...(possibleDuplicates.length ? { possibleDuplicates, duplicateHint: 'Same title, company and city as a job already in play (often the same posting on two boards, or a repost). Open both; if it is the same job at the same site, set one to skipped with --note "duplicate of <jobId>".' } : {}) });
       return;
     }
 

@@ -1,54 +1,29 @@
 ---
 inclusion: auto
-name: ATS playbooks (Indeed smartapply, Workday, iCIMS, Lever, Phenom, Eightfold, JobAps)
-description: Per-application-system quirks and procedures for filling job applications with pw.js — Indeed Easy Apply (smartapply), Workday, iCIMS, Lever, Phenom, Eightfold, Maryland JobAps, and what to do on an unknown ATS. Load when an application reaches one of these sites; read only the section that matches.
+name: ATS playbooks (Workday, iCIMS, Lever, Phenom, Eightfold, JobAps)
+description: Per-employer-application-system quirks and procedures for filling job applications with pw.js - Workday, iCIMS, Lever, Phenom, Eightfold, Maryland JobAps, and what to do on an unknown ATS. Job boards' own apply forms are in board-<id>.md. Load when an application reaches an employer's application site; read only the section that matches.
 ---
 # ATS playbooks
 
 Identify the system by URL, then read ONLY that section. The filling rules in
 `job-application.md` apply on every system.
 
+A job board's own apply form (Indeed Easy Apply and similar) is covered in that
+board's `board-<id>.md`, not here.
+
 | URL contains | ATS | Section |
 |---|---|---|
-| `smartapply.indeed.com`, `indeed.com/...apply` | Indeed Easy Apply | A |
-| `*.myworkdayjobs.com`, `*.wd1/wd5…` | Workday | B |
-| `careers-<employer>.icims.com`, `*.icims.com` | iCIMS | C |
-| `jobs.lever.co/` | Lever | D |
-| `careers.<employer>.com` / `jobs.<employer>.com` with Phenom front end | Phenom | E |
-| `hiring.<employer>.edu`, `*.eightfold.ai` | Eightfold | F |
-| `jobapscloud.com` | JobAps (government) | G |
-| anything else | unknown | H |
+| `*.myworkdayjobs.com`, `*.wd1/wd5…` | Workday | A |
+| `careers-<employer>.icims.com`, `*.icims.com` | iCIMS | B |
+| `jobs.lever.co/` | Lever | C |
+| `careers.<employer>.com` / `jobs.<employer>.com` with Phenom front end | Phenom | D |
+| `hiring.<employer>.edu`, `*.eightfold.ai` | Eightfold | E |
+| `jobapscloud.com` | JobAps (government) | F |
+| anything else | unknown | G |
 
-Difficulty, easiest first: Indeed Easy Apply, Phenom, Eightfold (warm), Lever,
-iCIMS, Workday.
+Difficulty, easiest first: Phenom, Eightfold (warm), Lever, iCIMS, Workday.
 
-## A. Indeed Easy Apply (smartapply)
-
-- **Going straight to review with no questions is NORMAL.** When the applicant's
-  Indeed profile is filled in, "Apply now" can land on the `review-module` with
-  nothing to fill. Still follow the submit policy.
-- **"Target page has been closed" errors.** Route changes detach the main frame,
-  so Playwright's title, locators and aria snapshot fail intermittently. `pw.js`
-  uses evaluate, which keeps working. A read that fails right after advancing
-  usually means the page is mid-transition: wait, then `scan` again.
-- **State and similar fields are custom comboboxes** (`div[role="combobox"]`), not
-  `<select>`. A sign is that `read` shows "Choose an option to continue" while
-  `scan` doesn't list the field. Use `probeSelects`, then
-  `comboPickReal "#<id>" "<option>"`.
-- **Demographics with identical options.** Several "I choose not to respond"
-  radios share the same text. Use `selectRadio "<question text>" "<option>"`, or
-  `clickSelector "#<id>"` from `scan`.
-- **Number screeners** (`number-input`, "How many years of X?"): enter the
-  literal truthful number, even 0. They are common auto-knockouts.
-- **"Qualification check" / "Apply anyway"** (`questions-module/intervention`):
-  see filling rule F6. The `…/supporting-info` "Reason for applying" box is
-  optional and not shared with the employer. Leave it blank.
-- **Success** is the URL `…/post-apply` with the title "Your application has been
-  submitted".
-- **Expired listings** show "This job has expired on Indeed" at the top of
-  `read`. Check before investing time.
-
-## B. Workday (`*.myworkdayjobs.com`): hardest, expect cleanup
+## A. Workday (`*.myworkdayjobs.com`): hardest, expect cleanup
 
 - **Accounts are per employer tenant.** Sign in with the ATS credentials; if
   that fails, Create Account with the same credentials. An email-verification
@@ -74,7 +49,8 @@ iCIMS, Workday.
   `clickSelector` to open, then click the option. A few are real `<select>`s;
   use `selectOption` for those.
 - **"How did you hear"** is a hierarchical picker. Open the job-board group,
-  then the leaf that names the real source (Indeed) or the nearest job-board leaf.
+  then the leaf that names the real source (the board the job came from) or the
+  nearest job-board leaf.
 - **Application questions:** answer from `profile.answers`; ask for anything not
   there, then save it (rule F9). Typical ones: worked here before, relatives at
   the company, non-compete, government employment, sponsorship, 18+.
@@ -83,7 +59,7 @@ iCIMS, Workday.
   again; if needed, use "Use My Last Application" and re-enter the question
   answers.
 
-## C. iCIMS (`careers-<employer>.icims.com`): hard the first time, easy after
+## B. iCIMS (`careers-<employer>.icims.com`): hard the first time, easy after
 
 - **The whole flow is inside an IFRAME.** Run `scan` on the top page; its `frames`
   list shows the iCIMS frame URL. Add `--frame "icims.com"` (or another part of
@@ -109,7 +85,7 @@ iCIMS, Workday.
   - More jobs there: `careers-<emp>.icims.com/jobs/search?searchKeyword=<title>`.
     The apply URL pattern is `/jobs/<id>/<slug>/candidate?from=login`.
 
-## D. Lever (`jobs.lever.co/<employer>`): CAPTCHA on Submit
+## C. Lever (`jobs.lever.co/<employer>`): CAPTCHA on Submit
 
 - **Form:** a single page. Resume upload autofills name, email, phone and
   location; then custom question cards, then EEO selects, then Submit
@@ -125,7 +101,7 @@ iCIMS, Workday.
      `jobs.js set <jobId> failed-abandoned --note "Lever captcha verification broken (HTTP 400)"`
      and move on.
 
-## E. Phenom (`careers.<employer>.com`): easy
+## D. Phenom (`careers.<employer>.com`): easy
 
 - No login wall and no manual CAPTCHA (an invisible reCAPTCHA passes on Submit).
 - **Steps:** Personal Information → Work & Education → Job-Specific Questions →
@@ -148,7 +124,7 @@ iCIMS, Workday.
   `…/apply?...&step=1&stepname=personalInformation`, re-upload the resume, and
   refill.
 
-## F. Eightfold (`hiring.<employer>.edu`, `*.eightfold.ai`): easy when warm
+## E. Eightfold (`hiring.<employer>.edu`, `*.eightfold.ai`): easy when warm
 
 - Free-text answers cap at 599 characters, and the error shows only on submit.
   Keep drafts under ~500.
@@ -158,7 +134,7 @@ iCIMS, Workday.
 - Some employers disclose that AI reviews the application while a human
   decides. Acknowledge if asked; it's not a blocker.
 
-## G. JobAps (`jobapscloud.com`, e.g. Maryland state jobs)
+## F. JobAps (`jobapscloud.com`, e.g. Maryland state jobs)
 
 Notes from one application (2026-10):
 - **Account creation** asks for identity fragments (date of birth, last 4 of
@@ -169,7 +145,7 @@ Notes from one application (2026-10):
 - **Final submit** fires a `confirm()`. Use `clickAccept "<submit css>"`, or add
   `--accept-dialogs` to the click.
 
-## H. Unknown ATS
+## G. Unknown ATS
 
 1. Use the generic driving loop. Map fields from the profile, upload the resume,
    and advance page by page.

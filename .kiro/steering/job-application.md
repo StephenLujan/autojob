@@ -1,7 +1,7 @@
 ---
 inclusion: auto
 name: Job application (apply from the shortlist, resumable)
-description: TASK 2, applying to jobs on the active applicant's shortlist through Indeed Easy Apply or an employer ATS. Covers the resumable status steps, the pw.js driving loop, filling rules (sourcing, resume upload, education, EEO, signatures, knockout screeners, logins), the submit policy, hard stops, and recording results. Load whenever filling out or submitting an application.
+description: TASK 2, applying to jobs on the active applicant's shortlist through a job board's own apply form or an employer ATS. Covers the resumable status steps, the pw.js driving loop, filling rules (sourcing, resume upload, education, EEO, signatures, knockout screeners, logins), the submit policy, hard stops, and recording results. Load whenever filling out or submitting an application.
 ---
 # TASK 2: apply to jobs on the shortlist
 
@@ -22,24 +22,27 @@ returned status:
 - `next: null`: the shortlist is empty. Tell the user and offer TASK 1.
 
 **STEP 2: Open the job and reach the application.**
-1. Run `node scripts/pw.js goto https://www.indeed.com/viewjob?jk=<jobId>`, then
-   `read`. If it says "This job has expired", run
-   `node scripts/jobs.js set <jobId> expired` and go back to STEP 1.
-2. Re-check hard requirements in the posting: license, certification, required
+1. Read `board-<board>.md` for the job's board (`board` in the `jobs.js next`
+   output).
+2. Run `node scripts/pw.js goto "<job url>"`, then `read`. If the listing is
+   expired or closed, run `node scripts/jobs.js set <jobId> expired` and go back
+   to STEP 1.
+3. Re-check hard requirements in the posting: license, certification, required
    years, age, needing a car. If the applicant clearly can't meet one, run
    `jobs.js set <jobId> skipped --note "<why>"`, tell the user, and go to STEP 1.
-3. Click Apply.
-   - **Easy Apply** ("Apply now") opens Indeed smartapply. Run
-     `node scripts/jobs.js set <jobId> applying:reached-ats --ats-type indeed`.
+4. Click Apply.
+   - **The board's own form** (Indeed Easy Apply and similar): run
+     `node scripts/jobs.js set <jobId> applying:reached-ats --ats-type <board>`,
+     then follow the Apply section of the board doc.
    - **"Apply on company site"** opens a new tab. Run `pw.js pages`, and
      `keepOnly "<employer host>"` if the extra tabs confuse things. Identify the ATS
      from the URL (table in `ats-playbooks.md`), then run
      `node scripts/jobs.js set <jobId> applying:reached-ats --ats-type <Type> --ats-url "<url>"`.
      Add `--req-id <id>` if a requisition number is visible.
-4. Read only the matching section of `ats-playbooks.md`.
+   - For a company site, read only the matching section of `ats-playbooks.md`.
 
 **STEP 3: Fill the form.** Use the driving loop and filling rules below, plus the
-ATS section. When every page is complete and valid, run
+board doc's Apply section or the ATS section. When every page is complete and valid, run
 `node scripts/jobs.js set <jobId> applying:form-filled`.
 
 **STEP 4: Review, then Submit.**
@@ -51,13 +54,14 @@ ATS section. When every page is complete and valid, run
    - `approve-each`: show the user what will be submitted: key answers, anything
      inferred, judgment calls, and the screenshot path. Wait for their OK.
    - `autonomous`: proceed.
-3. Click Submit, then confirm it worked. On Indeed, success is the URL
-   `…/post-apply` with "Your application has been submitted". On an ATS, look for
-   the confirmation text or page and take a screenshot of it.
+3. Click Submit, then confirm it worked. The board doc or ATS section names
+   the success signal; otherwise look for a confirmation page or text. Take a
+   screenshot of it.
    - A CAPTCHA appearing on Submit is a hard stop (see below).
 
 **STEP 5: Record it.** Run
-`node scripts/jobs.js set <jobId> applied --method <indeed-easy-apply | company-site-<ats>> --note "<one line>"`.
+`node scripts/jobs.js set <jobId> applied --method <board>-apply|company-site-<ats> --note "<one line>"`
+(Indeed's form uses `indeed-easy-apply`).
 This updates `jobs.json`, `apply_log.json` and the shortlist row together.
 - Couldn't finish (broken posting, a wall that won't clear): run
   `set <jobId> failed-abandoned --note "<reason>"`.
@@ -129,8 +133,9 @@ don't know, please advise" always beats a confident wrong answer.
   `profile.answers`.
 - Pay: use `answers.desiredPay`. When a number is required, give the number
   stated there. With a range dropdown, pick the band containing it.
-- "How did you hear about us?": the truthful source, usually Indeed. Pick
-  "Indeed", or the job-board option closest to it.
+- "How did you hear about us?": the truthful source, which is the board where
+  the job was found (`board` on the job). Pick that board by name, or the
+  job-board option closest to it.
 - Referral: `answers.referredByEmployee` (normally No).
 - Marketing, "contact me about other jobs" and SMS consent: follow
   `answers.marketingConsent` (default No, never a knockout). Use `uncheck` on
@@ -162,11 +167,10 @@ don't know, please advise" always beats a confident wrong answer.
   the work history dates, even `0`.
 - Yes/no qualification questions get the truthful answer even if it filters the
   applicant out.
-- Indeed may then show "Qualification check… Apply anyway". Follow
-  `policies.applyDespiteFailedScreener` (`ask` = ask the user). Applying anyway is
-  not misrepresentation; the honest answer stands. A following "Reason for
-  applying" box (`…/supporting-info`) is optional and not shared with the
-  employer: leave it blank.
+- Some boards then offer "you may not meet the requirements, apply anyway?"
+  (Indeed's "Qualification check": see `board-indeed.md`). Follow
+  `policies.applyDespiteFailedScreener` (`ask` = ask the user). Applying anyway
+  is not misrepresentation; the honest answer stands.
 
 **F7. Signatures.** Follow `policies.typedSignature`.
 - `type-full-name`: type the applicant's real full name.

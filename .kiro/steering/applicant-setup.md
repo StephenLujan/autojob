@@ -1,7 +1,7 @@
 ---
 inclusion: auto
 name: Setup (new machine, new applicant, Chrome profile, keys)
-description: First-time machine setup for non-developers (installing Node.js/npm, running npm install, Chrome, the .env file), creating a new applicant from a resume, interviewing them for what a resume can't answer, updating an applicant from a new resume, creating or recreating an applicant's dedicated Chrome profile and Indeed login, and setting up the Google Maps key. Load for any setup, onboarding, or "new person" task.
+description: First-time machine setup for non-developers (installing Node.js/npm, running npm install, Chrome, the .env file), creating a new applicant from a resume, interviewing them for what a resume can't answer, updating an applicant from a new resume, creating or recreating an applicant's dedicated Chrome profile and job-board sign-ins, and setting up the Google Maps key. Load for any setup, onboarding, or "new person" task.
 ---
 # Setup
 
@@ -83,10 +83,13 @@ their OK before installing any program on their computer.
    - **Pay:** desired pay, or a minimum.
    - **Targets:** roles and areas they want, and anything to avoid (employers,
      roles, industries, shifts).
+   - **Job boards:** which boards to search. `applicant.js show` lists the
+     available ones under `boards.available`. Do they already have accounts on
+     them? This fills `search.boards`.
    - **Policies:** approve each Submit, or let Kiro submit once every field is
      sourced? EEO questions: decline, or answer (and if so, their answers)? Type
      their name into e-signature fields, or stop so they sign? When a truthful
-     answer fails an Indeed screener, "Apply anyway": ask each time, yes, or no?
+     answer fails a job board's screener, "Apply anyway": ask each time, yes, or no?
    - **Gaps:** how long they've done any listed skill the resume dates don't show.
    Don't ask for SSN, date of birth or similar now. `private.js` is filled only
    when a portal requires it and the applicant agrees.
@@ -121,13 +124,14 @@ their OK before installing any program on their computer.
   encrypts cookies per Windows user.
 
 **Create:**
-1. `node scripts/launch_chrome.js` opens Chrome at Indeed. Set `CHROME_PATH` if
-   Chrome is installed somewhere unusual.
-2. The applicant signs in to Indeed in that window ("Continue with Google" or an
-   email code) and handles any 2FA. Never type or store their Google password.
-3. Check their Indeed profile: the current resume is uploaded and contact info is
-   right. Easy Apply pulls from it. You can drive this with `pw.js`
-   (`upload` defaults to the applicant's resume).
+1. `node scripts/launch_chrome.js` opens Chrome at the first board's account
+   page. Set `CHROME_PATH` if Chrome is installed somewhere unusual.
+2. For each board in `search.boards`, run `pw.js session <board>`. The applicant
+   signs in in that window and handles any 2FA; the board's doc says how sign-in
+   works there. Never type or store their Google or email password.
+3. On each board, check their profile: the current resume is uploaded and
+   contact info is right. Board apply forms pull from it. You can drive this
+   with `pw.js` (`upload` defaults to the applicant's resume).
 4. Optional: they also sign in to their email in a tab of the same window, so
    verification links are one click away. They still click the links themselves.
 5. Verify as in `job-hunting.md` → "Bring up the browser", including the
@@ -155,7 +159,7 @@ helping someone, delete their whole `applicants/<id>/` folder (ask first).
 3. Compare the new `resume_text.txt` with `profile.js` (work history, dates,
    education, skills, certifications) and with `notes.md`. List the differences
    for the applicant and update only after they confirm.
-4. Upload the new resume to their Indeed profile too.
+4. Upload the new resume to their profile on each job board too.
 
 ## D. Google Maps key (new operator or applicant with their own key)
 

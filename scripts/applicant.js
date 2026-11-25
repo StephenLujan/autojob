@@ -11,6 +11,7 @@
 const fs = require('fs');
 const path = require('path');
 const A = require('./lib/applicant');
+const Boards = require('./lib/boards');
 
 const out = obj => process.stdout.write(JSON.stringify(obj, null, 2) + '\n');
 const [cmd, arg] = process.argv.slice(2);
@@ -59,7 +60,10 @@ function show(id) {
   if (!fs.existsSync(P.resumeText)) problems.push('resume_text.txt missing (run: node scripts/extract_resume.js)');
   if (clash.length) problems.push(`browser.cdpPort ${port} is also used by: ${clash.join(', ')}. Give each applicant its own port.`);
   if ((profile.commute || {}).mode !== 'OFF' && !process.env.GOOGLE_MAPS_API_KEY) problems.push('GOOGLE_MAPS_API_KEY not set (repo-root .env or applicant .env)');
-  if (!fs.existsSync(P.chromeProfile)) problems.push('No Chrome profile yet (run: node scripts/launch_chrome.js, then sign in to Indeed)');
+  const enabled = Boards.enabledIds(profile);
+  const unknownBoards = enabled.filter(b => !Boards.ids().includes(b));
+  if (unknownBoards.length) problems.push(`search.boards has unknown board(s): ${unknownBoards.join(', ')}. Available: ${Boards.ids().join(', ')}`);
+  if (!fs.existsSync(P.chromeProfile)) problems.push('No Chrome profile yet (run: node scripts/launch_chrome.js, then sign in to each job board)');
   const jobsCount = fs.existsSync(P.jobs) ? JSON.parse(fs.readFileSync(P.jobs, 'utf8') || '[]').length : 0;
   out({
     ok: problems.length === 0,
@@ -71,6 +75,7 @@ function show(id) {
     cdpPort: port,
     commute: profile.commute,
     search: profile.search,
+    boards: { enabled, available: Boards.list().map(b => `${b.id} (${b.name})`) },
     policies: profile.policies,
     jobsTracked: jobsCount,
     secrets: {
@@ -113,7 +118,7 @@ switch (cmd) {
         `Put the resume PDF in ${dest}`,
         'node scripts/extract_resume.js',
         'Draft profile.js from resume_text.txt, then interview the applicant for the rest (see applicant-setup steering)',
-        'node scripts/launch_chrome.js  (the applicant signs in to Indeed in that window)',
+        'node scripts/launch_chrome.js  (the applicant signs in to each job board in that window)',
         'node scripts/applicant.js show',
       ] });
     break;

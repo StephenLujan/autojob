@@ -1,8 +1,9 @@
 /**
  * verify_shortlist.js — read-only batch check of the active applicant's
- * shortlisted jobs on Indeed:
- *   - expired ("This job has expired on Indeed")  -> status "expired"
- *   - Indeed Easy Apply vs "Apply on company site" vs none -> job.applyType
+ * shortlisted jobs, each on the board it came from:
+ *   - expired / closed listing                          -> status "expired"
+ *   - board's own apply vs company site vs none         -> job.applyType
+ *     ('board-apply' | 'company-site' | 'unclear' | 'none', from the board module)
  *
  * Navigates and reads only; never clicks Apply or submits. Do not run while
  * pw.js or another CDP script is attached.
@@ -14,6 +15,7 @@ const { chromium } = require('playwright');
 const { getContext } = require('./lib/context');
 const { connectCdp } = require('./lib/cdp');
 const S = require('./lib/jobstore');
+const Boards = require('./lib/boards');
 
 const ctx = getContext();
 const delay = ms => new Promise(r => setTimeout(r, ms));
@@ -31,50 +33,34 @@ async function main() {
 
   const results = [];
   for (const job of targets) {
-    let info = {};
+    let info = {}, board = null;
     try {
-      await page.goto(`https://www.indeed.com/viewjob?jk=${job.jobId}`, { waitUntil: 'domcontentloaded', timeout: 30000 });
-      await delay(2500); // let Cloudflare/JS settle
-      // The apply widget loads late; wait for any apply control (best effort).
-      await page.waitForSelector(
-        '.jobsearch-IndeedApplyButton, [id^="indeedApplyButton"], .ia-IndeedApplyButton, button:has-text("Apply"), a:has-text("Apply")',
-        { timeout: 8000 }
-      ).catch(() => {});
+      board = Boards.get(job.board);
+      await page.goto(job.url || board.jobUrl(job.nativeId), { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await delay(board.settleMs);
+      if (board.applyControlSelector) await page.waitForSelector(board.applyControlSelector, { timeout: 8000 }).catch(() => {});
       await delay(800);
-      info = await page.evaluate(() => {
-        const bodyText = document.body.innerText || '';
-        const expired = /this job has expired on indeed/i.test(bodyText);
-        const cloudflare = /additional verification required|just a moment|verify you are human/i.test(bodyText)
-          || /just a moment/i.test(document.title);
-        const iaContainer = document.querySelector(
-          '.jobsearch-IndeedApplyButton, .ia-IndeedApplyButton, [id^="indeedApplyButton"], [class*="IndeedApplyButton"], [data-testid*="indeedApply"]'
-        );
-        const clickable = Array.from(document.querySelectorAll('button, a, [role="button"]'))
-          .map(e => (e.innerText || e.textContent || '').trim())
-          .filter(t => /apply/i.test(t));
-        const joined = clickable.join(' | ').toLowerCase();
-        const companySite = /apply on company site|apply on employer|on company site|company website/.test(joined);
-        const easyApply = !!iaContainer || (/\bapply now\b/.test(joined) && !companySite);
-        return { expired, cloudflare, easyApply, companySite, hasApplyWord: clickable.length > 0, applyTexts: [...new Set(clickable)].slice(0, 8) };
-      });
+      const text = await page.evaluate(() => document.body.innerText || '').catch(() => '');
+      info.blocked = board.blockedText.test(text);
+      info.expired = !info.blocked && board.expiredText.test(text);
+      if (!info.blocked && !info.expired && board.applyType) Object.assign(info, await page.evaluate(board.applyType));
     } catch (e) {
-      info = { error: e.message };
+      info = { error: e.message.split('\n')[0] };
     }
 
-    let verdict, applyType = null;
+    let verdict;
     if (info.error) verdict = `ERROR: ${info.error}`;
-    else if (info.cloudflare) verdict = 'CLOUDFLARE — needs manual clear';
+    else if (info.blocked) verdict = 'ANTI-BOT WALL — needs manual clear';
     else if (info.expired) verdict = 'EXPIRED';
-    else if (info.easyApply) { verdict = 'EASY APPLY'; applyType = 'easy-apply'; }
-    else if (info.companySite) { verdict = 'COMPANY SITE'; applyType = 'company-site'; }
-    else if (info.hasApplyWord) { verdict = 'Apply button present (type unclear)'; applyType = 'unclear'; }
-    else { verdict = 'NO apply button found'; applyType = 'none'; }
+    else if (!info.type) verdict = 'apply type not checked (board has no applyType)';
+    else verdict = { 'board-apply': `${board.name.toUpperCase()} APPLY`, 'company-site': 'COMPANY SITE', unclear: 'Apply button present (type unclear)', none: 'NO apply button found' }[info.type] || info.type;
 
-    if (info.expired) S.setStatus(ctx.paths, jobs, job.jobId, 'expired', { note: 'Indeed: this job has expired' });
-    if (applyType) { for (const j of jobs) if (j.jobId === job.jobId) j.applyType = applyType; S.saveJobs(ctx.paths, jobs); }
+    if (info.expired) S.setStatus(ctx.paths, jobs, job.jobId, 'expired', { note: `${board.name}: listing expired` });
+    if (info.type) { for (const j of jobs) if (j.jobId === job.jobId) j.applyType = info.type; S.saveJobs(ctx.paths, jobs); }
 
     results.push({ rank: job.shortlistRank, jobId: job.jobId, company: job.company, title: job.title, verdict });
-    console.log(`#${job.shortlistRank ?? '-'} ${job.company} — ${job.title}: ${verdict}  ${info.applyTexts ? '[' + info.applyTexts.join(', ') + ']' : ''}`);
+    console.log(`#${job.shortlistRank ?? '-'} ${job.company} — ${job.title}: ${verdict}  ${info.texts ? '[' + info.texts.join(', ') + ']' : ''}`);
+    if (board && targets.length > 1) await delay(Math.min(board.pageDelayMs[0], 5000));
   }
 
   console.log('\n===== SUMMARY =====');

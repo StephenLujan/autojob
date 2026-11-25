@@ -1,68 +1,86 @@
 ---
 inclusion: auto
-name: Job search and shortlisting (Indeed, address lookup, commute filter)
-description: TASK 1, building a dated shortlist for the active applicant. Covers searching Indeed from the live logged-in Chrome, extracting jobs, Cloudflare handling, resolving real street addresses, the commute (transit or driving) filter rules, and the shortlist file template. Load when searching for jobs, checking commutes, or writing a shortlist.
+name: Job search and shortlisting (all boards, address lookup, commute filter)
+description: TASK 1, building a dated shortlist for the active applicant across their job boards. Covers the board-agnostic search loop (pw.js search, extractJobs, nextPage), duplicates across boards, resolving real street addresses, the commute (transit or driving) filter rules, and the shortlist file template. Board specifics live in board-<id>.md. Load when searching for jobs, checking commutes, or writing a shortlist.
 ---
 # TASK 1: build a fresh dated shortlist
 
-**Goal:** find as many jobs as truly qualify for the active applicant, and write
+**Goal:** find as many jobs as truly qualify for the active applicant across
+their job boards (`profile.search.boards`), and write
 `applicants/<id>/jobs/shortlist-YYYY-MM-DD.md`.
 
 **Interaction:** speak up only at the start, and only if sign-in is needed. Then
 run to completion and present the finished shortlist. Interrupt only for a
-blocker such as persistent Cloudflare. This task applies to nothing.
+blocker such as a persistent anti-bot wall. This task applies to nothing.
 
 ## Steps
 
-1. **Search the live session.** Do this with `pw.js` against the applicant's
-   logged-in Chrome, never with a separate logged-out browser: Cloudflare blocks
-   those and they can't clear it. For each title × location in `profile.search`:
-   - `node scripts/pw.js goto "https://www.indeed.com/jobs?q=<title>&l=<location>&radius=<radiusMiles>&sort=date"`
-     (URL-encode the query and location).
-   - `node scripts/pw.js url`, or `read`, to confirm results loaded.
-   - `node scripts/pw.js extractJobs` merges new jobIds into `jobs.json` with
-     status `new`. Jobs already tracked are left alone.
-   - Page with `node scripts/pw.js click "Next Page"` (or
-     `clickSelector "[data-testid=pagination-page-next]"`) and run `extractJobs` on
-     each page, 2–3 pages per search.
+1. **Search each board.** Before searching a board, read its
+   `board-<board>.md`; it covers sign-in, walls and paging there. Always search
+   from the applicant's logged-in Chrome with `pw.js`, never from a separate
+   logged-out browser. For each board, and each title × location in
+   `profile.search`:
+   - `node scripts/pw.js search <board> "<title>" "<location>"` opens a results
+     page. The board module builds the URL, and the radius comes from the
+     profile. If it reports `blocked: true`, follow the board doc.
+   - `node scripts/pw.js extractJobs` merges new jobs into `jobs.json` with
+     status `new`. Ids look like `<board>:<id>`, and jobs already tracked are
+     left alone. `possibleDuplicateOf` on a new job means the same title +
+     company + city is already tracked, from another board or a repost.
+   - `node scripts/pw.js nextPage`, then `extractJobs` again. Read 2–3 pages per
+     search unless the board doc says otherwise.
+   - `scraped: 0` on a page that clearly shows jobs means the board's layout
+     changed. Fix `extractCards` in `scripts/boards/<board>.js`
+     (`adding-a-job-board.md`) instead of copying jobs by hand.
    - Widen the pool with adjacent titles from the applicant's history, and
-     employer-name searches for their former employers and similar ones.
-   - **Cloudflare challenge:** retry the `goto` once or twice. If it persists, ask
-     the user to clear the gate in the open window, then run `extractJobs` again.
-2. **Quick triage (optional, saves time).** Run `node scripts/jobs.js list --status new`.
-   Mark obvious misfits skipped with a reason, e.g.
-   `node scripts/jobs.js set <jobId> skipped --note "needs CDL"`. Misfits include:
-   a different field, a license or certification they lack, a level well above
-   theirs, anything in `search.avoid`, and mobile roles for someone without a car.
-   Each job skipped here saves a slow Indeed page load in step 3.
+     searches by employer name (former employers and similar ones).
+2. **Quick triage (optional, saves time).** Run
+   `node scripts/jobs.js list --status new`. Mark obvious misfits skipped with a
+   reason, e.g. `node scripts/jobs.js set <jobId> skipped --note "needs CDL"`.
+   Misfits include:
+   - a different field;
+   - a license or certification they lack;
+   - a level well above theirs;
+   - anything in `search.avoid`;
+   - mobile roles for someone without a car.
+
+   Each job skipped here saves a slow job-page load in step 3.
 3. **Resolve street addresses** (skip steps 3–5 if `commute.mode` is `OFF`):
-   `node scripts/resolve_addresses.js`. This is slow on purpose (~11–18 s per page)
-   to stay under Indeed's rate limit. For Cloudflare-blocked jobs, wait **~3
-   minutes** before re-running; shorter cooldowns don't reliably clear. Re-running
-   never helps a "no street address on page" job, because Indeed doesn't publish
-   one. Use step 5 for those.
+   `node scripts/resolve_addresses.js` handles every board; `--board <id>` limits
+   it to one. Each board sets its own pace, so this can be slow on purpose.
+   - Jobs behind an anti-bot wall: wait about 3 minutes, then re-run. Only those
+     jobs are retried.
+   - Jobs reported as "no street address on page" never benefit from a re-run.
+     Use step 5 for those.
 4. **Commute check:** `node scripts/check_commute.js --all`.
 5. **Look up named fixed sites by hand.** For a specific hotel, hospital,
-   restaurant, store or facility with no address on Indeed, find the real street
-   address on the web (company site, hotel/hospital pages, MapQuest, state license
-   lists). Then run
+   restaurant, store or facility with no address on its listing, find the real
+   street address on the web (company site, hotel or hospital pages, MapQuest,
+   state license lists). Then run
    `node scripts/check_commute.js --set-address <jobId> "<full street address>"`.
-   This stores the address and routes it. Do it for every zip-centroid job you
-   would otherwise shortlist, especially near the time limit.
+   Do this for every zip-centroid job you would otherwise shortlist, especially
+   near the time limit.
 6. **Assemble.** Keep only open jobs that meet all of these:
-   - `commute.reachable === true` AND `commute.precision === 'street'` (any job when
-     mode is `OFF`);
+   - `commute.reachable === true` AND `commute.precision === 'street'` (any job
+     when mode is `OFF`);
    - fit the applicant (`profile.js`, `notes.md`, `search.avoid`);
    - have no hard requirement the applicant lacks. Check the posting
      (`pw.js goto <url>`, then `read`) for licenses, certifications, years
      required, age 21, or needing a car.
+   - **One posting, one application.** When two jobs share title, company and
+     city, open both. If they are the same job at the same site, keep the one
+     with the easier apply path and set the other to
+     `skipped --note "duplicate of <jobId>"`. Chains post separate openings per
+     store, so different street addresses are different jobs.
 
-   Rank by fit. Record every dropped job with its reason (minutes over, transfer,
-   zip-centroid unverified, requirement missing) so decisions stay traceable.
+   Rank by fit. Record every dropped job with its reason (minutes over,
+   transfer, zip-centroid unverified, requirement missing, duplicate) so
+   decisions stay traceable.
 7. **Mark the shortlist:** `node scripts/jobs.js shortlist <id1> <id2> ...`, best
-   first. This sets status, rank and date.
-8. **Optional:** `node scripts/verify_shortlist.js` tags each job Easy Apply or
-   company site, and marks expired ones.
+   first. It warns under `possibleDuplicates` about a job that matches one
+   already in play; resolve those as in step 6.
+8. **Optional:** `node scripts/verify_shortlist.js` tags each job `board-apply`
+   (the board's own form) or `company-site`, and marks expired listings.
 9. **Write the shortlist file** from the template below, then present it.
 
 ## Commute rules
@@ -76,8 +94,8 @@ Routes API.
   flipped once routed to the street address: 28 → 58 min, 39 → 54, 28 → 75, and
   22 → 65 (an airport terminal). Trust the street-address result over intuition
   and over "looks close on a map".
-- **Ignore Indeed's commute labels for non-drivers.** They are driving times. One
-  job labeled "20 min" took 65 min by transit.
+- **Ignore job-board commute labels for non-drivers.** They are usually driving
+  times. One job labeled "20 min" took 65 min by transit.
 - **Red flags for non-drivers:** mobile or multi-site roles ("willingness to
   travel", "various facilities", residential cleaning, event staff at changing
   venues) have no fixed site and usually need a car, so disqualify them. At
@@ -97,29 +115,18 @@ The first column must be `Status` and each row must include the jobId.
 
 ```markdown
 # Job Shortlist: YYYY-MM-DD (<applicant id>)
-Commute rule: <mode>, ≤ <maxMinutes> min, ≤ <maxTransfers> transfers, street-verified.
-> What this run searched (titles, areas), how many listings were found, and how many addresses were resolved.
+Boards: <board ids>. Commute rule: <mode>, ≤ <maxMinutes> min, ≤ <maxTransfers> transfers, street-verified.
+> What this run searched (boards, titles, areas), how many listings were found, and how many addresses were resolved.
 
 ## Shortlisted
-| Status | # | Job | Company | Pay | Commute | Address | Fit | Link | jobId |
-|---|---|---|---|---|---|---|---|---|---|
-| shortlisted | 1 | **Customer Service Associate** | Example Co | $15–$19/hr | 20 min, 0 transfers, <line> | 36 Light St, Baltimore 21202 | Why it fits, in one line | [open](https://www.indeed.com/viewjob?jk=<jobId>) | <jobId> |
+| Status | # | Job | Company | Board | Pay | Commute | Address | Fit | Link | jobId |
+|---|---|---|---|---|---|---|---|---|---|---|
+| shortlisted | 1 | **Customer Service Associate** | Example Co | indeed | $15–$19/hr | 20 min, 0 transfers, <line> | 36 Light St, Baltimore 21202 | Why it fits, in one line | [open](<job url>) | indeed:<id> |
 
 ## Reachable but weak fit (not recommended)
-| Job | Company | Pay | Commute | Why flagged | Link |
-|---|---|---|---|---|---|
+| Job | Company | Board | Pay | Commute | Why flagged | Link |
+|---|---|---|---|---|---|---|
 
 ## Dropped, with reasons
-- <Job> @ <Company>: 48 min + 1 transfer (Indeed label said 15 min)
+- <Job> @ <Company> (<board>): 48 min + 1 transfer (board label said 15 min)
 ```
-
-## Indeed navigation notes (Cloudflare)
-
-- Cold navigation to individual job pages is sometimes challenged. A direct
-  `goto` of a `viewjob?jk=...` URL works intermittently. When challenged, retry,
-  come in through search results, or have the user open the link in the window
-  and clear the gate.
-- Search-result pages load cleanly. Re-finding a specific listing by searching is
-  unreliable, though: it may be expired or not on page one.
-- A logged-out session makes every job look like it has no apply button.
-  Always confirm the session first.

@@ -8,6 +8,8 @@
  *
  *   node scripts/launch_chrome.js [--applicant <id>] [--url <start url>] [--dry-run]
  *
+ * Opens the account page of the applicant's first job board unless --url is given.
+ *
  * Chrome is found at the usual install paths; set CHROME_PATH to override.
  * A dedicated --user-data-dir is REQUIRED: since Chrome 136, Chrome ignores
  * --remote-debugging-port when pointed at the everyday default profile.
@@ -17,13 +19,16 @@ const path = require('path');
 const { spawn, execFileSync } = require('child_process');
 const { getContext } = require('./lib/context');
 const { cdpPort } = require('./lib/applicant');
+const Boards = require('./lib/boards');
 
 const ctx = getContext();
 const out = obj => process.stdout.write(JSON.stringify(obj, null, 2) + '\n');
 const args = [...ctx.argv];
 const dryRun = args.includes('--dry-run');
 const urlIdx = args.indexOf('--url');
-const startUrl = urlIdx !== -1 ? args[urlIdx + 1] : 'https://myjobs.indeed.com/';
+// Unknown board ids are reported by `applicant.js show`; skip them here.
+const firstBoard = Boards.enabledIds(ctx.profile).map(id => Boards.list().find(b => b.id === id)).find(Boolean);
+const startUrl = urlIdx !== -1 ? args[urlIdx + 1] : (firstBoard ? firstBoard.accountUrl : 'about:blank');
 const port = cdpPort(ctx.profile);
 
 function findChrome() {
@@ -37,7 +42,7 @@ function findChrome() {
     candidates.push('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome');
   } else {
     for (const bin of ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser']) {
-      try { candidates.push(execFileSync('which', [bin], { encoding: 'utf8' }).trim()); } catch {}
+      try { candidates.push(execFileSync('which', [bin], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()); } catch {}
     }
   }
   return candidates.find(p => p && fs.existsSync(p)) || null;

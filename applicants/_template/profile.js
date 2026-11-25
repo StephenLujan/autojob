@@ -48,7 +48,8 @@ module.exports = {
 
   // ── Job search (TASK 1) ──────────────────────────────────────────────
   search: {
-    titles: [],                 // Indeed queries, e.g. ['Cashier', 'Customer Service']
+    boards: ['indeed'],         // job boards to search: ids from scripts/boards/ (applicant.js show lists them)
+    titles: [],                 // search queries, e.g. ['Cashier', 'Customer Service']
     locations: [],              // e.g. ['Baltimore, MD']
     radiusMiles: 25,
     jobType: 'any',             // full-time | part-time | any
@@ -98,7 +99,8 @@ module.exports = {
     // type-full-name: type "<firstName> <lastName>" into e-signature fields.
     // ask:            stop and let the applicant sign.
     typedSignature: 'ask',
-    // Indeed "Qualification check / Apply anyway" after a truthful knockout answer:
+    // A board's "you may not meet the requirements, apply anyway?" screen after a
+    // truthful knockout answer (e.g. Indeed's Qualification check):
     // ask | yes | no
     applyDespiteFailedScreener: 'ask',
   },

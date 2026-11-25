@@ -1,6 +1,10 @@
 /**
  * jobs.json / apply_log.json access for one applicant.
  *
+ * Job ids are "<board>:<nativeId>", e.g. "indeed:adc47613790761af", so ids from
+ * different boards never collide. Records also carry `board` and `nativeId`.
+ * `dupKey` (title|company|city) flags the same posting found on two boards.
+ *
  * jobs.json is the source of truth for every job's status. Change status ONLY
  * through setStatus() (or `node scripts/jobs.js set ...`), which:
  *   - updates EVERY record with that jobId (duplicates can exist),
@@ -55,6 +59,63 @@ function appendLog(paths, entry) {
   writeJson(paths.applyLog, log);
 }
 
+/** Normalized title|company|city, used to spot one posting listed on several boards. */
+function dupKey(job) {
+  const norm = v => String(v || '').toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]+/g, ' ').trim();
+  const city = String(job.location || '').split(',')[0];
+  return `${norm(job.title)}|${norm(job.company)}|${norm(city)}`;
+}
+
+/**
+ * Merge result cards from a board into jobs.json. Cards already tracked (same
+ * board + nativeId) are left untouched. A new card whose dupKey matches an
+ * existing job (another board, or a repost) gets possibleDuplicateOf = that
+ * jobId. It's only a hint: chains post separate openings per store, so the
+ * same title + company + city can be two real jobs.
+ * cards: [{ nativeId, title, company, location, salary, url }]
+ */
+function addJobs(paths, board, cards, extra = {}) {
+  const all = loadJobs(paths);
+  const byId = new Set(all.map(j => j.jobId));
+  const byDup = new Map();
+  for (const j of all) if (!byDup.has(j.dupKey || dupKey(j))) byDup.set(j.dupKey || dupKey(j), j);
+  const added = [];
+  for (const c of cards) {
+    if (!c || !c.nativeId) continue;
+    const jobId = `${board.id}:${c.nativeId}`;
+    if (byId.has(jobId)) continue;
+    byId.add(jobId);
+    const rec = {
+      jobId, board: board.id, nativeId: String(c.nativeId),
+      title: c.title || '', company: c.company || '', location: c.location || '', salary: c.salary || '',
+      url: c.url || board.jobUrl(c.nativeId),
+      status: 'new', foundDate: localDate(), ...extra,
+    };
+    rec.dupKey = dupKey(rec);
+    const twin = byDup.get(rec.dupKey);
+    if (twin) rec.possibleDuplicateOf = twin.jobId;
+    else byDup.set(rec.dupKey, rec);
+    all.push(rec);
+    added.push(rec);
+  }
+  saveJobs(paths, all);
+  return { added, total: all.length };
+}
+
+/**
+ * Jobs that may be the same posting as `job` and are already in play
+ * (shortlisted, applying, applied). Same dupKey, and not at two different
+ * known street addresses.
+ */
+function activeTwins(jobs, job) {
+  const key = job.dupKey || dupKey(job);
+  const addr = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+  const mine = addr(job.resolvedAddress);
+  return uniqueJobs(jobs).filter(j => j.jobId !== job.jobId && (j.dupKey || dupKey(j)) === key &&
+    ['shortlisted', 'applying:reached-ats', 'applying:form-filled', 'applied'].includes(statusOf(j)) &&
+    !(mine && j.resolvedAddress && addr(j.resolvedAddress) !== mine));
+}
+
 /** One record per jobId (first occurrence wins). */
 function uniqueJobs(jobs) {
   const seen = new Set();
@@ -96,7 +157,7 @@ function setStatus(paths, jobs, jobId, status, extra = {}) {
   saveJobs(paths, jobs);
   const job = matches[0];
   appendLog(paths, {
-    jobId, title: job.title, company: job.company, from, to: status,
+    jobId, board: job.board, title: job.title, company: job.company, from, to: status,
     ...(extra.note ? { note: extra.note } : {}),
     ...(job.ats ? { ats: job.ats } : {}),
     ...(extra.method ? { method: extra.method } : {}),
@@ -142,5 +203,5 @@ function updateShortlistRow(paths, jobId, status) {
 
 module.exports = {
   STATUSES, CLOSED, readJson, writeJson, loadJobs, saveJobs, appendLog,
-  uniqueJobs, statusOf, setStatus, updateShortlistRow,
+  dupKey, addJobs, activeTwins, uniqueJobs, statusOf, setStatus, updateShortlistRow,
 };

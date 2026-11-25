@@ -4,7 +4,8 @@ inclusion: always
 # Job hunting (autojob): START HERE
 
 This repo is a Playwright-based job search and application helper. Kiro drives a
-real, logged-in Chrome over CDP for one **applicant** at a time. People only do
+real, logged-in Chrome over CDP for one **applicant** at a time, across the job
+boards in `scripts/boards/` (one module and one `board-<id>.md` doc per board). People only do
 what software can't or shouldn't: sign-ins, 2FA, CAPTCHAs, and whatever the
 applicant's policies reserve for them (by default, approving each Submit).
 
@@ -33,20 +34,22 @@ tracker and secrets.
 | Task | When | Read |
 |---|---|---|
 | SETUP | new computer (install Node.js, packages); new applicant; new resume; recreate a Chrome profile; new Maps key | `applicant-setup.md` |
-| TASK 1: build a shortlist | find jobs, check commute, write a dated shortlist | `job-search.md` |
-| TASK 2: apply | work through the shortlist, one job at a time | `job-application.md` + one section of `ats-playbooks.md` |
+| TASK 1: build a shortlist | find jobs, check commute, write a dated shortlist | `job-search.md` + `board-<id>.md` for each board searched |
+| TASK 2: apply | work through the shortlist, one job at a time | `job-application.md` + the job's `board-<id>.md`, or one section of `ats-playbooks.md` |
+| ADD A BOARD | support a new job board, or fix a broken one | `adding-a-job-board.md` |
 
 ## Bring up the browser (TASK 1 and TASK 2)
 
 1. `node scripts/launch_chrome.js` starts the applicant's own Chrome (profile
    `applicants/<id>/chrome-profile`, port `profile.browser.cdpPort`) and returns
    at once. The window stays open. Run it yourself; never ask the user to run commands.
-2. Check the Indeed session: `node scripts/pw.js goto https://myjobs.indeed.com/`,
-   then `node scripts/pw.js url`. Still on `myjobs.indeed.com/...` means signed in.
-   Bounced to `secure.indeed.com/auth` means ask the applicant to sign in in the
-   open window (they handle Google/2FA; you can't).
-3. Confirm it is the right person: the account shown (`node scripts/pw.js read`)
-   must match the applicant's name/email. If not, STOP: wrong window or profile.
+2. Check each board the task needs (`profile.search.boards`, or the job's
+   board): `node scripts/pw.js session <board>`. If it reports
+   `signedIn: false`, ask the applicant to sign in to that board in the open
+   window. They handle Google and 2FA; you can't. `blocked: true` means an
+   anti-bot check: see that board's doc.
+3. Confirm it is the right person: the account page (`node scripts/pw.js read`)
+   must show the applicant's name/email. If not, STOP: wrong window or profile.
 
 ## Non-negotiables
 
@@ -59,7 +62,7 @@ tracker and secrets.
   answer to profile.js (recurring questions go in `answers.other`) so it's never
   asked twice.
 - **Submit follows `policies.submit`.** `approve-each` (default): stop at the final
-  review and get the applicant's OK before Submit, on Indeed and on company sites.
+  review and get the applicant's OK before Submit, on job boards and on company sites.
   `autonomous`: click Submit yourself once every field is sourced.
 - **Hard stops** (pause and say exactly what you need; never work around them):
   CAPTCHAs and anti-bot walls, email-verification links, 2FA/OTP codes, SSO-only
@@ -78,12 +81,14 @@ tracker and secrets.
 | `scripts/applicant.js` | list / use / new / show applicants |
 | `scripts/launch_chrome.js` | start the applicant's debug Chrome |
 | `scripts/pw.js` | single-action browser driver (search and apply) |
+| `scripts/boards/<id>.js` | one module per job board: URLs, result-card parser, sign-in and wall detection (`_template.js` = interface) |
 | `scripts/jobs.js` | job tracker: `next`, `list`, `stats`, `show`, `shortlist`, `set` |
-| `scripts/resolve_addresses.js` | read real street addresses from Indeed job pages |
+| `scripts/resolve_addresses.js` | read real street addresses from job pages (any board) |
 | `scripts/check_commute.js` | Google Routes commute check against the applicant's rules |
-| `scripts/verify_shortlist.js` | expired / Easy Apply / company-site check of the shortlist |
+| `scripts/verify_shortlist.js` | expired / board-apply / company-site check of the shortlist |
 | `scripts/extract_resume.js` | resume PDF to `resume_text.txt` |
-| `scripts/lib/` | shared code (applicant resolution, job store) |
+| `scripts/lib/` | shared code (applicant resolution, job store, board registry, address parsing) |
+| `.kiro/steering/board-<id>.md` | how to use one job board: sign-in, walls, searching, its own apply form |
 | `applicants/_template/` | template for new applicants (the only tracked applicant folder) |
 | `applicants/<id>/` | one applicant, gitignored: `profile.js`, `notes.md`, `private.js`, `.env`, resume, `resume_text.txt`, `chrome-profile/`, `screenshots/`, `jobs/` |
 | `applicants/<id>/jobs/` | `jobs.json`, `apply_log.json`, `shortlist-YYYY-MM-DD.md` |
@@ -99,7 +104,9 @@ argument containing spaces. Every script accepts `--applicant <id>`. If you ever
 write JSON from PowerShell, use `[System.IO.File]::WriteAllText(...)`, not
 `Out-File` (it adds a BOM that breaks JSON parsing).
 
-## Job status lifecycle
+## Job ids and status lifecycle
+
+Job ids are `<board>:<id on that board>`, e.g. `indeed:adc47613790761af`.
 
 `new` → `shortlisted` → `applying:reached-ats` → `applying:form-filled` → `applied`,
 with side exits `skipped` (chose not to apply), `failed-abandoned` (tried and

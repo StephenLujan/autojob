@@ -1,11 +1,11 @@
 # autojob
 
 A [Kiro](https://kiro.dev)-driven job search and application helper. Kiro
-searches Indeed from the applicant's own logged-in Chrome, filters jobs by
+searches job boards from the applicant's own logged-in Chrome, filters jobs by
 commute (public transit or driving, checked against the real street address with
 the Google Routes API), writes a ranked shortlist, and fills out applications on
-Indeed Easy Apply and employer systems (Workday, iCIMS, Lever, Phenom,
-Eightfold…).
+the boards' own apply forms and on employer systems (Workday, iCIMS, Lever,
+Phenom, Eightfold…).
 
 A person stays in the loop. They do the sign-ins, CAPTCHAs, email verification
 and 2FA, and by default they approve every Submit. Answers come only from the
@@ -41,7 +41,7 @@ You don't need to be a developer.
    creates `applicants/<id>/`, extracts the resume, drafts the profile, and asks
    what a resume can't answer: commute, availability, pay, work authorization,
    and how much autonomy Kiro gets. Then it opens a dedicated Chrome window for
-   the applicant to sign in to Indeed.
+   the applicant to sign in to their job boards.
 
 Developers can do step 2 by hand: `npm install`, then `copy .env.example .env`
 and add `GOOGLE_MAPS_API_KEY`.
@@ -52,12 +52,25 @@ After setup:
 - **"Apply to the next job on the shortlist"** works through it, one job at a
   time. If a session dies mid-application, the next one resumes where it stopped.
 
+## Job boards
+
+| Board | id | Notes |
+|---|---|---|
+| Indeed | `indeed` | Search, address lookup, Easy Apply |
+
+Each board is one module in `scripts/boards/<id>.js` plus one steering doc,
+`.kiro/steering/board-<id>.md`. To add one, ask Kiro to "add support for
+<board>"; the pattern and checklist are in
+`.kiro/steering/adding-a-job-board.md`. Applicants choose boards with
+`search.boards` in their profile.
+
 ## How it's organized
 
 | Path | |
 |---|---|
 | `.kiro/steering/` | Instructions Kiro follows. `job-hunting.md` is the entry point. |
 | `scripts/` | Small Node scripts Kiro runs: browser driver (`pw.js`), job tracker (`jobs.js`), commute check, address lookup, applicant management |
+| `scripts/boards/` | One module per job board (`_template.js` documents the interface) |
 | `applicants/_template/` | Template for a new applicant's profile and secrets |
 | `applicants/<id>/` | One applicant's private data (gitignored) |
 

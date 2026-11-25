@@ -7,9 +7,12 @@
  * prints the result as JSON, then exits. No loops, no multi-step logic, no
  * guessing. Kiro looks at the result and chooses the next action.
  *
- * Reads/clicks use evaluate() because Indeed's smartapply SPA detaches the
- * main-frame execution context on route changes, which breaks Playwright's
- * title()/locator/ariaSnapshot APIs. evaluate() works reliably.
+ * Reads/clicks use evaluate() because some apply SPAs (Indeed smartapply)
+ * detach the main-frame execution context on route changes, which breaks
+ * Playwright's title()/locator/ariaSnapshot APIs. evaluate() works reliably.
+ *
+ * Board-specific knowledge (search URLs, result-card parsing, sign-in check)
+ * lives in scripts/boards/<board>.js; the actions below just call into it.
  *
  * Usage (one action per call):
  *   node scripts/pw.js url                                  current URL + title (+ which applicant/port)
@@ -28,7 +31,10 @@
  *   node scripts/pw.js comboPick "<css>" "<option>"         same, via in-page events
  *   node scripts/pw.js upload [path] [input-css]            file input; default = the applicant's resume
  *   node scripts/pw.js screenshot [name.png]                full page -> applicants/<id>/screenshots/
- *   node scripts/pw.js extractJobs                          Indeed result cards on this page -> jobs.json
+ *   node scripts/pw.js session <board>                      open the board's account page; report signed in or not
+ *   node scripts/pw.js search <board> "<title>" ["<location>"]   open a results page (radius from profile)
+ *   node scripts/pw.js extractJobs [board]                  result cards on this page -> jobs.json (board from URL if omitted)
+ *   node scripts/pw.js nextPage [board]                     click the board's "next page" control
  *   node scripts/pw.js pages | keepOne | keepOnly "<url part>" | gotoHere <url>
  *   node scripts/pw.js probeSelects | probe "<text>" | listOptions   diagnostics for odd controls
  *
@@ -49,7 +55,7 @@ const { chromium } = require('playwright');
 const { getContext } = require('./lib/context');
 const { connectCdp } = require('./lib/cdp');
 const S = require('./lib/jobstore');
-const { localDate } = require('./lib/applicant');
+const Boards = require('./lib/boards');
 
 const ctx = getContext();
 
@@ -140,7 +146,7 @@ async function main() {
   switch (action) {
 
     case 'url':
-      result = { ok:true, applicant: ctx.id, cdp: ctx.cdpUrl, url: safeUrl(page), title: await page.evaluate(()=>document.title).catch(()=> '') };
+      result = { ok:true, applicant: ctx.id, cdp: ctx.cdpUrl, url: safeUrl(page), board: (Boards.forUrl(safeUrl(page)) || {}).id || null, title: await page.evaluate(()=>document.title).catch(()=> '') };
       break;
 
     case 'pages': {
@@ -501,40 +507,56 @@ async function main() {
       break;
     }
 
-    case 'extractJobs': {
-      // Scrape the Indeed result cards on the CURRENT live page and merge any
-      // new jobIds into the active applicant's jobs.json (existing ones untouched).
-      const scraped = await page.evaluate(() => {
-        const cards = document.querySelectorAll('.job_seen_beacon, [data-testid="slider_item"]');
-        return Array.from(cards).map(card => {
-          const titleEl = card.querySelector('[data-testid="jobTitle"], h2.jobTitle a, .jcs-JobTitle');
-          const companyEl = card.querySelector('[data-testid="company-name"], .companyName');
-          const locationEl = card.querySelector('[data-testid="text-location"], .companyLocation');
-          const salaryEl = card.querySelector('[data-testid="attribute_snippet_testid"], .salary-snippet-container');
-          const linkEl = card.querySelector('a[data-jk], a[id^="job_"]');
-          const title = (titleEl && titleEl.innerText || '').trim();
-          const company = (companyEl && companyEl.innerText || '').trim();
-          const location = (locationEl && locationEl.innerText || '').trim();
-          const salary = (salaryEl && salaryEl.innerText || '').trim();
-          const href = (linkEl && linkEl.href) || '';
-          const jk = (linkEl && linkEl.dataset && linkEl.dataset.jk) || (href.match(/jk=([^&]+)/) || [])[1] || '';
-          return { title, company, location, salary, url: jk ? `https://www.indeed.com/viewjob?jk=${jk}` : href, jobId: jk, source: 'indeed' };
-        }).filter(j => j.title && j.jobId);
-      });
+    case 'session': {
+      const board = Boards.get(arg1 || Boards.enabledIds(ctx.profile)[0]);
+      await page.goto(board.accountUrl, { waitUntil:'domcontentloaded', timeout:30000 });
+      await delay(board.settleMs);
+      const finalUrl = safeUrl(page);
+      const text = await page.evaluate(() => document.body.innerText || '').catch(() => '');
+      const blocked = board.blockedText.test(text);
+      const signedIn = !blocked && !(board.signedOutUrl && board.signedOutUrl.test(finalUrl));
+      result = { ok:true, board: board.id, signedIn, blocked, url: finalUrl,
+        ...(blocked ? { hint:'Anti-bot check on screen: retry once, else ask the user to clear it in the Chrome window.' } : {}),
+        ...(!signedIn && !blocked ? { hint:`Ask the applicant to sign in to ${board.name} in the open Chrome window.` } : {}) };
+      break;
+    }
 
-      const all = S.loadJobs(ctx.paths);
-      const existing = new Set(all.map(j => j.jobId).filter(Boolean));
-      const added = [];
-      for (const j of scraped) {
-        if (existing.has(j.jobId)) continue;
-        existing.add(j.jobId);
-        const rec = { ...j, status: 'new', foundDate: localDate(), foundVia: safeUrl(page) };
-        all.push(rec);
-        added.push(rec);
-      }
-      S.saveJobs(ctx.paths, all);
-      result = { ok:true, scraped: scraped.length, added: added.length, total: all.length,
-        addedJobs: added.map(j => ({ title:j.title, company:j.company, location:j.location, jobId:j.jobId })) };
+    case 'search': {
+      const board = Boards.get(arg1);
+      const query = arg2;
+      const location = argv[3] || ((ctx.profile.search || {}).locations || [])[0] || '';
+      if (!query) { result = { ok:false, error:'usage: pw.js search <board> "<title>" ["<location>"]' }; break; }
+      const url = board.searchUrl({ query, location, radiusMiles: (ctx.profile.search || {}).radiusMiles });
+      await page.goto(url, { waitUntil:'domcontentloaded', timeout:30000 });
+      await delay(board.settleMs);
+      const text = await page.evaluate(() => document.body.innerText || '').catch(() => '');
+      result = { ok:true, board: board.id, query, location, url: safeUrl(page), blocked: board.blockedText.test(text) };
+      break;
+    }
+
+    case 'nextPage': {
+      const board = arg1 ? Boards.get(arg1) : Boards.forUrl(safeUrl(page));
+      if (!board || !board.nextPageSelector) { result = { ok:false, error:'no board nextPageSelector for this page; use click "Next" instead' }; break; }
+      const before = safeUrl(page);
+      const found = await page.evaluate(sel => { const el = document.querySelector(sel); if (!el) return false; el.scrollIntoView({ block:'center' }); el.click(); return true; }, board.nextPageSelector).catch(() => false);
+      if (!found) { result = { ok:false, board: board.id, error:'no next-page control (last page?)' }; break; }
+      try { await page.waitForLoadState('domcontentloaded', { timeout: 15000 }); } catch {}
+      await delay(board.settleMs);
+      result = { ok:true, board: board.id, url: safeUrl(page), changed: safeUrl(page) !== before };
+      break;
+    }
+
+    case 'extractJobs': {
+      // Read the result cards on the CURRENT page with the board's extractCards()
+      // and merge new jobs into the active applicant's jobs.json.
+      const board = arg1 ? Boards.get(arg1) : Boards.forUrl(safeUrl(page));
+      if (!board) { result = { ok:false, error:`this page (${safeUrl(page)}) is not a known board; pass the board id`, boards: Boards.ids() }; break; }
+      const cards = await page.evaluate(board.extractCards);
+      const { added, total } = S.addJobs(ctx.paths, board, cards, { foundVia: safeUrl(page) });
+      result = { ok:true, board: board.id, scraped: cards.length, added: added.length, total,
+        addedJobs: added.map(j => ({ jobId:j.jobId, title:j.title, company:j.company, location:j.location,
+          ...(j.possibleDuplicateOf ? { possibleDuplicateOf: j.possibleDuplicateOf } : {}) })),
+        ...(cards.length === 0 ? { hint:'No cards found. Results may still be loading (wait and retry), an anti-bot page may be showing (read), or the board layout changed (update extractCards in the board module).' } : {}) };
       break;
     }
 
