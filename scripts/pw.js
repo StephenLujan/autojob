@@ -22,6 +22,8 @@
  *   node scripts/pw.js click "<visible text>"               button/link/radio/label by text (contains match)
  *   node scripts/pw.js clickExact "<visible text>"          exact text match
  *   node scripts/pw.js clickSelector "<css>"                precise element by selector/id
+ *   node scripts/pw.js clickReal "<css>"                    REAL mouse click (trusted event): use when a click
+ *                                                       must open a popup/new tab or a widget ignores synthetic clicks
  *   node scripts/pw.js clickAccept "<css>"                  click and ACCEPT the confirm() it triggers
  *   node scripts/pw.js fill "<label/name regex>" "<value>"  set a text/textarea input
  *   node scripts/pw.js fillSecret "<label/name regex>" <ENV_VAR>   type a secret from the applicant's .env
@@ -44,6 +46,8 @@
  *
  * Global flags (anywhere on the command line):
  *   --applicant <id>      act for a non-active applicant (uses their Chrome/port)
+ *   --tab <url part>      act on the open tab whose URL contains this text (default:
+ *                         the last real tab Chrome reports, which isn't always the newest)
  *   --frame <target>      run the action inside an iframe: CSS selector of the
  *                         <iframe>, a substring of its URL, or its name (iCIMS etc.)
  *   --accept-dialogs      accept confirm()/beforeunload dialogs (default: dismiss).
@@ -66,8 +70,10 @@ const ctx = getContext();
 // Pull global flags out of argv, leaving [action, arg1, arg2].
 const argv = [...ctx.argv];
 let frameTarget = null;
+let tabTarget = null;
 let acceptDialogs = false;
 for (let i = 0; i < argv.length; i++) {
+  if (argv[i] === '--tab') { tabTarget = argv[i + 1]; argv.splice(i, 2); i--; continue; }
   if (argv[i] === '--frame') { frameTarget = argv[i + 1]; argv.splice(i, 2); i--; continue; }
   if (argv[i] === '--accept-dialogs') { acceptDialogs = true; argv.splice(i, 1); i--; continue; }
 }
@@ -77,6 +83,10 @@ const out = (obj) => { process.stdout.write(JSON.stringify(obj, null, 2) + '\n')
 const delay = ms => new Promise(r => setTimeout(r, ms));
 
 function pickPage(context) {
+  if (tabTarget) {
+    const hit = context.pages().filter(p => { try { return !p.isClosed() && p.url().includes(tabTarget); } catch { return false; } });
+    if (hit.length) return hit[hit.length - 1];
+  }
   const isJunk = u => !u || u === 'about:blank' || /^(chrome|chrome-extension|blob|devtools):/.test(u) || /recaptcha|gstatic/i.test(u);
   const cands = context.pages().filter(p => { try { return !p.isClosed(); } catch { return false; } });
   const real = cands.filter(p => { let u=''; try{u=p.url();}catch{} return !isJunk(u) && /^https?:/.test(u); });
@@ -127,6 +137,10 @@ async function main() {
 
   let page = pickPage(context);
   if (!page) { out({ ok:false, error:'no page' }); await browser.close(); return; }
+  if (tabTarget && !safeUrl(page).includes(tabTarget)) {
+    out({ ok:false, error:`no open tab whose URL contains "${tabTarget}"`, tabs: context.pages().map(safeUrl).map(u => u.slice(0, 120)) });
+    await browser.close(); return;
+  }
 
   // Let the current page settle (route changes).
   if (action !== 'url') {
@@ -439,6 +453,20 @@ async function main() {
         return { ok:true, chose: opt.innerText.replace(/\s+/g,' ').trim().slice(0,40) };
       }, { sel: arg1, option: arg2 });
       result = r.ok ? { ok:true, chose:r.chose } : { ok:false, error:r.reason, detail:r.sample };
+      break;
+    }
+
+    case 'clickReal': {
+      // Trusted mouse click through Playwright. Browsers only let trusted clicks
+      // open popups, and some widgets ignore element.click().
+      const before = context.pages().length;
+      try {
+        await target.locator(arg1).first().click({ timeout: 10000 });
+      } catch (e) { result = { ok:false, error: e.message.split('\n')[0] }; break; }
+      await delay(3000);
+      const pages = context.pages();
+      const opened = pages.length > before ? pages.slice(before).map(safeUrl) : [];
+      result = { ok:true, clicked: arg1, url: safeUrl(page), ...(opened.length ? { newTabs: opened, hint:'A new tab opened. Act on it with --tab "<part of its URL>".' } : {}) };
       break;
     }
 

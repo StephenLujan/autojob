@@ -87,6 +87,9 @@ their OK before installing any program on their computer.
    - **Schedule:** days and hours available, shifts they can't work, full or part
      time, earliest start date.
    - **Pay:** desired pay, or a minimum.
+   - **Contact:** OK to get texts about their own applications? (Separate from
+     marketing and data-sharing opt-ins, which default to No.) This fills
+     `answers.jobRelatedTexts`.
    - **Targets:** roles and areas they want, and anything to avoid (employers,
      roles, industries, shifts).
    - **Job boards:** which boards to search. `applicant.js show` lists the
@@ -121,6 +124,9 @@ their OK before installing any program on their computer.
      password used only for job-site accounts (Workday, iCIMS and others make one
      account per employer). It must never be their email password. Best: ask the
      applicant to type it into the file themselves.
+   - Wrap any value containing `#` in single quotes (`KEY='pa#ss'`). Unquoted,
+     everything after the `#` is treated as a comment and the password silently
+     breaks. `applicant.js show` warns about this.
    - The Maps key comes from the repo-root `.env` by default. Set
      `GOOGLE_MAPS_API_KEY` here only if this applicant brings their own key.
 9. **Chrome profile:** do section B.

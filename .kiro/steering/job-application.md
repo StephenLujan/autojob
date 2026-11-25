@@ -107,6 +107,10 @@ blindly re-clicking "Continue" into a validation error it couldn't see.
 2. Decide each value from the sources. Never fabricate.
 3. Act with the smallest primitive: `fill`, `selectRadio "<question>" "<option>"`,
    `selectOption`, `check`/`uncheck`, `comboPickReal`, `clickSelector`.
+   Use `clickReal "<css>"` when a click must open a new tab or popup, or a
+   button ignores `clickSelector` (browsers only let real clicks open windows).
+   With several tabs open, add `--tab "<part of the URL>"` to every call so it
+   acts on the right one.
 4. Click the advance button (Continue / Next / Save and Continue / Review), then
    run `scan` or `url` to confirm it advanced. An unchanged URL or heading means it
    did NOT advance: a required field is blocking. Find it with `read` and the
@@ -159,9 +163,14 @@ don't know, please advise" always beats a confident wrong answer.
   the job was found (`board` on the job). Pick that board by name, or the
   job-board option closest to it.
 - Referral: `answers.referredByEmployee` (normally No).
-- Marketing, "contact me about other jobs" and SMS consent: follow
-  `answers.marketingConsent` (default No, never a knockout). Use `uncheck` on
-  pre-ticked boxes.
+- Text messages and marketing are two separate answers:
+  - **Texts about this application / the recruiting process:** follow
+    `answers.jobRelatedTexts` (`null` = ask once, then save it).
+  - **Marketing, "contact me about other jobs", or sharing data with third
+    parties:** follow `answers.marketingConsent` (default No, never a knockout).
+    Use `uncheck` on pre-ticked boxes.
+  - If one checkbox or question bundles both, the marketing answer wins. Note it
+    in the summary.
 - Acknowledgment boxes ("I have read…", "the information is accurate"): you may
   tick these. They attest the applicant read a notice, and the facts come from
   the profile.

@@ -44,6 +44,12 @@ application need a signed-in session.
 
 ## Session guard: what you may open by URL
 
+- **One MWE tab only.** A second MWE tab in the same browser (yours or a
+  script's) flags the session: the page shows "Multiple Browser Sessions Open"
+  and Apply stops working. Fix: close the extra MWE tab, sign in again
+  (LoginIntro2.aspx), and reopen the job. Use `--tab mwejobs.maryland.gov` so
+  `pw.js` always acts on the one MWE tab.
+
 - **Safe:** the login page, the search form
   `https://mwejobs.maryland.gov/vosnet/jobbanks/jobsearchcriteriaquick.aspx`, and
   job detail links (`jobdetails.aspx?enc=…`) taken from result cards.
@@ -126,13 +132,16 @@ application site, or a chain of redirects (e.g. `<employer>.dejobs.org` →
 `rr.jobsyn.org` → the employer's careers page → its ATS, or ZipRecruiter).
 Sign in first.
 
-1. On the job page, run `pw.js boardAction mwejobs applyHere`. It runs MWE's Apply
-   postback in the same tab, because Chromium blocks MWE's popup. `navigated: true`
-   means it left MWE.
-   - `navigated: false`, or you're back on the job page: the session has probably
-     dropped to guest. Sign in again, reopen the job, and repeat. It often takes
-     two passes.
-   - New tabs may open. Run `pw.js pages`; `pw.js` acts on the newest real tab.
+1. On the job page, click Apply with a REAL mouse click:
+   `pw.js --tab mwejobs.maryland.gov clickReal "#ctl00_Main_content_JAapplybutton"`.
+   This registers interest and opens the source site in a NEW TAB (`newTabs` in
+   the output). Work in that tab with `--tab "<part of its URL>"`, e.g.
+   `--tab icims.com`. (Confirmed 2026-11-25.)
+   - Nothing opened: check `session mwejobs` (dropped to guest?) and the
+     "Multiple Browser Sessions Open" problem above, then try once more.
+   - `pw.js boardAction mwejobs applyHere` (the old same-tab postback trick) is
+     a fallback only. On 2026-11-25 it sent the postback but nothing happened.
+   - The redirect may open two copies of the employer page. Close one.
 2. Click through each "Apply Now" redirect until you reach the employer's
    application. Then run
    `jobs.js set <jobId> applying:reached-ats --ats-type <ATS> --ats-url "<url>"` and
@@ -158,20 +167,23 @@ These steps come from the 2026-10/11 sessions. Re-check field names with
 `scan` the first time.
 1. Make sure you're signed in (sign in again if needed). Open the job page from
    its stored URL, or re-find it by searching.
-2. Click the on-page link: `pw.js click "Track your application status"`. It
-   goes to `applicationsx.aspx`; never type that URL. If the link is missing,
+2. Click the on-page link: `pw.js --tab mwejobs.maryland.gov click "Track your application status"`.
+   It goes to `applicationsx.aspx`; never type that URL. The link appears once
+   interest is registered (after the Apply click), even before you've applied. If the link is missing,
    interest never registered:
    1. Run `pw.js boardAction mwejobs applyHere` once. This registers interest
       and may open the employer's site. Return with `pw.js keepOnly "mwejobs"`.
    2. Reload the job page (`pw.js goto "<job url>"`). The link should now appear.
 3. On the record form:
    - **Interest level:** leave "Interested".
-   - **"Did you contact this employer?"** Yes. Click the "Yes" LABEL. That
-     reveals the Application Details section.
-   - **Initial Contact Method:** "Using MWE Website". This is a real select, so
-     use `pw.js selectOption "Initial Contact Method" "Using MWE Website"`.
+   - **"Did you contact this employer?"** Yes:
+     `pw.js --tab applicationsx.aspx selectRadio "Did you contact" "Yes"`. That
+     reveals the Application Information section.
+   - **Initial Contact Method:** "Using MWE Website". This is a real select:
+     `pw.js --tab applicationsx.aspx selectOption "Initial Contact Method" "Using MWE Website"`.
    - **First Contacted Employer Representative** is required and starts empty.
-     Click its "Today" link.
+     Click its "Today" link:
+     `pw.js --tab applicationsx.aspx clickSelector "#ctl00_Main_content_ucOnlineApplication_lnkToday1"`.
    - **Your current status:** "Applied for Job" is usually already checked with a
      date.
      - That date comes from the agent's clock, which may be UTC and already
@@ -180,17 +192,24 @@ These steps come from the 2026-10/11 sessions. Re-check field names with
      - Click "Today" only on a BLANK date. Clicking it on a filled one clears it.
    - **Notes:** one line, e.g. "Applied online via <ATS URL>, <role>, <YYYY-MM-DD>."
    - Leave the later status rows (interviews, hired) blank.
-4. Run `pw.js screenshot mwe-record-<id>.png`, then Save. Save is a postback and
-   may report a timeout even when it worked. Before retrying, confirm the URL
-   went from `applicationsx.aspx` back to `jobdetails.aspx`.
+4. Run `pw.js screenshot mwe-record-<id>.png` and check it. Then Save:
+   `pw.js --tab applicationsx.aspx clickReal "#ctl00_Main_content_ucOnlineApplication_btnSave"`.
+   Save is a postback and may report a timeout even when it worked. Before
+   retrying, confirm the URL went from `applicationsx.aspx` back to
+   `jobdetails.aspx`. To double-check, click "Track your application status"
+   again, read the saved values, and leave with Cancel.
 5. Run `node scripts/jobs.js followup <jobId> mwe-record done --note "recorded MM/DD/YYYY, Using MWE Website"`.
    - If it can't be recorded (no MWE job to record against, or interest won't
      register), run `followup <jobId> mwe-record not-possible --note "<why>"` and
      tell the user.
 
 ## Known failure modes
-- 2026-11-25: the stored login was rejected ("Your login information is
-  incorrect"). Waiting for the applicant to check the credentials.
+- 2026-11-25: the login was rejected because the password contains `#` and the
+  `.env` value wasn't quoted, so dotenv cut it at the `#`. Quote such values;
+  `applicant.js show` warns about it.
+- 2026-11-25: first full run worked end to end. Sign in, search, extract,
+  screen, verify, real-click Apply to the employer's iCIMS, submit, then
+  record on applicationsx.aspx.
 - 2026-11-25: the Standard form's "Job Number" box doesn't filter when you press
   the Standard Search button (10,000+ results). Re-find jobs by title instead.
 - 2026-11-25: the old shortlist's stored `enc` links were truncated to the same

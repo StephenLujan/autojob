@@ -88,7 +88,8 @@ module.exports = {
     desiredPay: null,           // e.g. "The posted range; if none, about $17/hr"
     referredByEmployee: false,  // per job: answer No unless the applicant says otherwise
     willingToRelocate: false,
-    marketingConsent: false,    // "contact me about other jobs / texts": default No
+    marketingConsent: false,    // marketing, "contact me about other jobs", data sharing with third parties: default No
+    jobRelatedTexts: null,      // texts about THIS application / the recruiting process: true | false | null (ask)
     // Recurring questions the applicant has answered once go here, worded as
     // the question, e.g. 'Have you worked for this company before?': 'No'.
     // (Employer-specific questions still need a per-job check.)

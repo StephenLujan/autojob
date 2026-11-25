@@ -86,7 +86,8 @@ module.exports = {
       },
     },
     applyHere: {
-      description: 'Job detail page: run the Apply postback in THIS tab (popup-proof). Registers interest with MWE and goes on to the source site.',
+      // 2026-11-25: did nothing. Prefer: pw.js clickReal "#ctl00_Main_content_JAapplybutton" (opens a new tab).
+      description: 'FALLBACK ONLY (prefer clickReal on #ctl00_Main_content_JAapplybutton). Job detail page: run the Apply postback in THIS tab.',
       waitForNavigation: true,
       run: () => {
         if (typeof window.__doPostBack !== 'function' || !document.querySelector('#ctl00_Main_content_JAapplybutton')) {

@@ -33,6 +33,20 @@ function copyTemplate(dest) {
   fs.mkdirSync(path.join(dest, 'jobs'), { recursive: true });
 }
 
+/** Unquoted .env values containing " #" or "#" get cut off by dotenv. Report the keys, never the values. */
+function envProblems(file) {
+  if (!fs.existsSync(file)) return [];
+  const out = [];
+  for (const line of fs.readFileSync(file, 'utf8').split(/\r?\n/)) {
+    const m = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/);
+    if (!m) continue;
+    const v = m[2].trim();
+    if (/^(['"`]).*\1$/.test(v)) continue;
+    if (v.includes('#')) out.push(`${path.relative(A.ROOT, file)}: ${m[1]} contains "#" and is not quoted, so everything after the # is lost. Wrap the value in single quotes: ${m[1]}='...'`);
+  }
+  return out;
+}
+
 /** Walk the profile and collect 'TODO' strings and null values by dotted path. */
 function gaps(obj, prefix = '', acc = { todo: [], unknown: [] }) {
   for (const [k, v] of Object.entries(obj || {})) {
@@ -63,6 +77,7 @@ function show(id) {
   const enabled = Boards.enabledIds(profile);
   const unknownBoards = enabled.filter(b => !Boards.ids().includes(b));
   if (unknownBoards.length) problems.push(`search.boards has unknown board(s): ${unknownBoards.join(', ')}. Available: ${Boards.ids().join(', ')}`);
+  problems.push(...envProblems(P.env), ...envProblems(A.ROOT_ENV_FILE));
   if (!fs.existsSync(P.chromeProfile)) problems.push('No Chrome profile yet (run: node scripts/launch_chrome.js, then sign in to each job board)');
   const jobsCount = fs.existsSync(P.jobs) ? JSON.parse(fs.readFileSync(P.jobs, 'utf8') || '[]').length : 0;
   out({
