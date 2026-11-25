@@ -1,12 +1,12 @@
 /**
  * check_commute.js — Google Routes commute check for the active applicant.
  *
- * Rules come from the applicant's profile.js `commute` block:
- *   origin, mode (TRANSIT | DRIVE | BICYCLE | WALK | OFF), maxMinutes and/or
- *   maxMiles (route distance; either may be null = no limit), maxTransfers
- *   (TRANSIT only; 0 = one vehicle, no switching).
- * Jobs verified as remote (job.workplace === 'remote', set with jobs.js annotate)
- * or whose location is just "Remote" are skipped: no commute to check.
+ * Rules come from the applicant's profile.js `commute` block (details in
+ * scripts/lib/commute.js):
+ *   origin, mode (TRANSIT | DRIVE | BICYCLE | WALK | OFF),
+ *   arriveBy ('09:00' = arrive by 9 AM on a typical weekday; null = leave now),
+ *   timeZone, maxMinutes (number, null, or { onsite: 40, hybrid: 60 }),
+ *   maxMiles (route distance or null), maxTransfers (TRANSIT only).
  * The API key is GOOGLE_MAPS_API_KEY from applicants/<id>/.env, else the repo-root .env.
  *
  *   node scripts/check_commute.js                     check open jobs not yet checked
@@ -16,30 +16,58 @@
  *   node scripts/check_commute.js --set-address <jobId> "<street address>"
  *        store a street address you looked up yourself (web lookup) and route it
  *
- * Writes job.commute = { mode, reachable, minutes, transfers, lines, reason,
- *   precision ('street' | 'zip-centroid'), destination, limits, checkedAt }.
- * Destination priority: resolvedAddress (from resolve_addresses.js) > job.address
- * > "company, City ST ZIP" (zip-centroid, PROVISIONAL — never shortlist on it).
+ * Timing: with arriveBy set, TRANSIT asks for arrival by that time; DRIVE uses
+ * traffic-aware routing, leaving (arriveBy − the most lenient minute limit),
+ * e.g. 8:00 for a 9:00 arrival with a 60-minute hybrid limit. The date is the
+ * next typical Tue–Thu (no holiday weeks). Traffic-aware requests bill at a
+ * higher Routes API tier than plain ones.
+ *
+ * Writes job.commute = { mode, minutes, miles, transfers, lines, reachable,
+ *   reason, basis, reachableFor?, timing?, precision ('street' | 'zip-centroid'),
+ *   destination, limits, checkedAt }.
+ * With per-workplace limits, `reachable` uses the job's workplace type
+ * (verified, else the card hint, else the most lenient limit), and
+ * `jobs.js annotate --workplace` re-judges it without a new API call.
+ * Jobs verified as remote, or whose location is just "Remote", are skipped.
+ * Destination priority: resolvedAddress > job.address > "company, City ST ZIP"
+ * (zip-centroid, PROVISIONAL — never shortlist on it).
  */
 const { getContext } = require('./lib/context');
 const S = require('./lib/jobstore');
+const C = require('./lib/commute');
 
 const ctx = getContext();
 const cfg = ctx.profile.commute || {};
 const MODE = String(cfg.mode || 'TRANSIT').toUpperCase();
-const MAX_MINUTES = cfg.maxMinutes === null ? null : (Number(cfg.maxMinutes) || (cfg.maxMiles ? null : 45));
-const MAX_MILES = cfg.maxMiles == null ? null : Number(cfg.maxMiles);
-const MAX_TRANSFERS = cfg.maxTransfers === undefined || cfg.maxTransfers === null ? 0 : Number(cfg.maxTransfers);
 const ORIGIN = cfg.origin;
 const API_KEY = process.env.GOOGLE_MAPS_API_KEY;
 const MODES = ['TRANSIT', 'DRIVE', 'BICYCLE', 'WALK'];
+const TZ = cfg.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 function fail(msg) { console.error(msg); process.exit(1); }
 
+function timing() {
+  if (!cfg.arriveBy) return null;
+  if (!/^\d{1,2}:\d{2}$/.test(cfg.arriveBy)) fail(`profile.commute.arriveBy must look like "09:00" (got "${cfg.arriveBy}")`);
+  const date = C.typicalWeekday(TZ);
+  const arrive = C.zonedToUtc(date, cfg.arriveBy, TZ);
+  const lead = C.lenientMinutes(cfg) || 60;
+  const depart = new Date(arrive.getTime() - lead * 60000);
+  return { date, arriveBy: cfg.arriveBy, timeZone: TZ, arrive, depart };
+}
+
 async function route(destination) {
+  const t = timing();
   const body = { origin: { address: ORIGIN }, destination: { address: destination }, travelMode: MODE, computeAlternativeRoutes: false };
-  if (MODE === 'TRANSIT') body.transitPreferences = { routingPreference: 'FEWER_TRANSFERS' };
-  if (MODE === 'DRIVE') body.routingPreference = 'TRAFFIC_UNAWARE';
+  if (MODE === 'TRANSIT') {
+    body.transitPreferences = { routingPreference: 'FEWER_TRANSFERS' };
+    if (t) body.arrivalTime = t.arrive.toISOString();
+  } else if (MODE === 'DRIVE') {
+    body.routingPreference = t ? 'TRAFFIC_AWARE' : 'TRAFFIC_UNAWARE';
+    if (t) body.departureTime = t.depart.toISOString();
+  } else if (t) {
+    body.departureTime = t.depart.toISOString();
+  }
   const res = await fetch('https://routes.googleapis.com/directions/v2:computeRoutes', {
     method: 'POST',
     headers: {
@@ -51,9 +79,12 @@ async function route(destination) {
   });
   if (!res.ok) throw new Error(`Routes API ${res.status}: ${(await res.text()).slice(0, 300)}`);
   const data = await res.json();
-  const limits = { mode: MODE, maxMinutes: MAX_MINUTES, ...(MAX_MILES != null ? { maxMiles: MAX_MILES } : {}), ...(MODE === 'TRANSIT' ? { maxTransfers: MAX_TRANSFERS } : {}) };
+  const limits = { mode: MODE, maxMinutes: cfg.maxMinutes === undefined ? C.lenientMinutes(cfg) : cfg.maxMinutes,
+    ...(cfg.maxMiles != null ? { maxMiles: cfg.maxMiles } : {}), ...(MODE === 'TRANSIT' ? { maxTransfers: C.transfersLimit(cfg) } : {}) };
+  const timingOut = t ? { date: t.date, arriveBy: t.arriveBy, timeZone: t.timeZone,
+    ...(MODE === 'TRANSIT' ? {} : { departAt: C.localHHMM(TZ, t.depart) }) } : null;
   if (!data.routes || !data.routes.length) {
-    return { mode: MODE, reachable: false, minutes: null, transfers: null, lines: '', reason: `No ${MODE.toLowerCase()} route found`, limits };
+    return { mode: MODE, minutes: null, miles: null, transfers: null, lines: '', reachable: false, reason: `No ${MODE.toLowerCase()} route found`, limits, ...(timingOut ? { timing: timingOut } : {}) };
   }
   const r = data.routes[0];
   const minutes = Math.round(parseInt(String(r.duration || '0s').replace('s', ''), 10) / 60);
@@ -66,11 +97,8 @@ async function route(destination) {
     lines = transit.map(s => (s.transitDetails && s.transitDetails.transitLine &&
       (s.transitDetails.transitLine.nameShort || s.transitDetails.transitLine.name)) || '').filter(Boolean).join(' → ');
   }
-  let reason = '';
-  if (MAX_MINUTES != null && minutes > MAX_MINUTES) reason = `Too far (${minutes} min > ${MAX_MINUTES})`;
-  else if (MAX_MILES != null && miles != null && miles > MAX_MILES) reason = `Too far (${miles} mi > ${MAX_MILES})`;
-  else if (MODE === 'TRANSIT' && transfers > MAX_TRANSFERS) reason = `Requires ${transfers} transfer(s)`;
-  return { mode: MODE, reachable: !reason, minutes, miles, transfers, lines, reason, limits };
+  if (timingOut && MODE !== 'TRANSIT') timingOut.arriveAt = C.localHHMM(TZ, new Date(t.depart.getTime() + minutes * 60000));
+  return { mode: MODE, minutes, miles, transfers, lines, limits, ...(timingOut ? { timing: timingOut } : {}) };
 }
 
 function destinationFor(job) {
@@ -83,7 +111,8 @@ async function checkAndStore(jobs, job) {
   const { destination, precision } = destinationFor(job);
   let result;
   try {
-    result = { ...(await route(destination)), precision, destination, checkedAt: new Date().toISOString() };
+    const measured = await route(destination);
+    result = { ...measured, ...C.judge(cfg, measured, C.workplaceOf(job)), precision, destination, checkedAt: new Date().toISOString() };
   } catch (e) {
     result = { mode: MODE, reachable: null, reason: e.message, precision, destination, checkedAt: new Date().toISOString() };
   }
@@ -94,9 +123,20 @@ async function checkAndStore(jobs, job) {
 const isRemote = j => j.workplace === 'remote' || /^\s*remote\b/i.test(j.location || '');
 
 function describe(r) {
-  if (r.reachable === true) return `✓ ${r.minutes} min${r.miles != null ? ` / ${r.miles} mi` : ''}${r.lines ? `, ${r.lines}` : ''}${r.precision === 'zip-centroid' ? '  [ZIP-CENTROID: provisional]' : ''}`;
-  if (r.reachable === false) return `✗ ${r.reason}`;
+  const when = r.timing ? (r.timing.departAt ? ` (leave ${r.timing.departAt} → ${r.timing.arriveAt || '?'}, ${r.timing.date})` : ` (arrive by ${r.timing.arriveBy}, ${r.timing.date})`) : '';
+  const zip = r.precision === 'zip-centroid' ? '  [ZIP-CENTROID: provisional]' : '';
+  const per = r.reachableFor ? `  [onsite ${r.reachableFor.onsite ? '✓' : '✗'} / hybrid ${r.reachableFor.hybrid ? '✓' : '✗'}]` : '';
+  if (r.reachable === true) return `✓ ${r.minutes} min${r.miles != null ? ` / ${r.miles} mi` : ''}${r.lines ? `, ${r.lines}` : ''}${when}${per}${zip}`;
+  if (r.reachable === false) return `✗ ${r.reason}${when}${per}${zip}`;
   return `? ${r.reason}`;
+}
+
+function ruleText() {
+  const m = cfg.maxMinutes;
+  const mins = m !== null && typeof m === 'object' ? Object.entries(m).map(([k, v]) => `${k} ≤${v} min`).join(', ')
+    : (C.lenientMinutes(cfg) != null ? `≤${C.lenientMinutes(cfg)} min` : null);
+  return [mins, cfg.maxMiles != null ? `≤${cfg.maxMiles} mi` : null, MODE === 'TRANSIT' ? `≤${C.transfersLimit(cfg)} transfer(s)` : null,
+    cfg.arriveBy ? `arriving by ${cfg.arriveBy} on a weekday (${TZ})` : 'leaving now'].filter(Boolean).join(', ');
 }
 
 async function main() {
@@ -109,8 +149,9 @@ async function main() {
   if (args[0] === '--test') {
     const address = args.slice(1).join(' ');
     if (!address) fail('usage: check_commute.js --test "<full street address>"');
-    const r = await route(address);
-    console.log(JSON.stringify({ applicant: ctx.id, from: '(profile.commute.origin)', to: address, ...r }, null, 2));
+    const measured = await route(address);
+    console.log(JSON.stringify({ applicant: ctx.id, rule: ruleText(), from: '(profile.commute.origin)', to: address,
+      ...measured, ...C.judge(cfg, measured, null) }, null, 2));
     return;
   }
 
@@ -140,9 +181,8 @@ async function main() {
   });
   if (!toCheck.length) { console.log('No jobs to check.'); return; }
 
-  const rule = [MAX_MINUTES != null ? `≤${MAX_MINUTES} min` : null, MAX_MILES != null ? `≤${MAX_MILES} mi` : null, MODE === 'TRANSIT' ? `≤${MAX_TRANSFERS} transfer(s)` : null].filter(Boolean).join(', ');
   const remoteSkipped = S.uniqueJobs(jobs).filter(j => !S.CLOSED.has(S.statusOf(j)) && isRemote(j)).length;
-  console.log(`Applicant ${ctx.id}: ${MODE}, ${rule}. Checking ${toCheck.length} job(s)${remoteSkipped ? ` (${remoteSkipped} remote job(s) skipped)` : ''}...\n`);
+  console.log(`Applicant ${ctx.id}: ${MODE}, ${ruleText()}. Checking ${toCheck.length} job(s)${remoteSkipped ? ` (${remoteSkipped} remote job(s) skipped)` : ''}...\n`);
   const tally = { reachable: 0, unreachable: 0, error: 0, zipCentroid: 0 };
   for (const job of toCheck) {
     process.stdout.write(`  ${job.title} @ ${job.company} (${job.resolvedAddress || job.location}) ... `);

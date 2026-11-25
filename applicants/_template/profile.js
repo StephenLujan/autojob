@@ -66,7 +66,10 @@ module.exports = {
   commute: {
     origin: 'TODO',             // full street address the commute starts from
     mode: 'TRANSIT',            // TRANSIT | DRIVE | BICYCLE | WALK | OFF (no filter)
-    maxMinutes: 45,             // null = no time limit
+    arriveBy: null,             // e.g. '09:00' = judge the trip arriving by 9 AM on a typical weekday
+                                // (rush-hour traffic for DRIVE); null = leave now
+    timeZone: null,             // e.g. 'America/New_York' (null = this computer's time zone)
+    maxMinutes: 45,             // number, null (no limit), or per workplace type: { onsite: 40, hybrid: 60 }
     maxMiles: null,             // route distance limit, e.g. 25; null = no distance limit
     maxTransfers: 0,            // TRANSIT only. 0 = a single vehicle, no switching
     hasCar: null,               // matters for "reliable transportation" screeners and mobile jobs

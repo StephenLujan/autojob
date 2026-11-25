@@ -113,8 +113,12 @@ function setFollowUp(paths, jobs, jobId, followUpId, state, note) {
   return matches[0];
 }
 
-/** Record facts verified from the posting (see ANNOTATIONS) on every record with this jobId. */
-function annotate(paths, jobs, jobId, fields) {
+/**
+ * Record facts verified from the posting (see ANNOTATIONS) on every record with
+ * this jobId. A confirmed workplace type re-judges a stored commute against that
+ * type's limit (no API call) when commuteCfg is given.
+ */
+function annotate(paths, jobs, jobId, fields, commuteCfg) {
   const matches = jobs.filter(j => j.jobId === jobId);
   if (!matches.length) throw new Error(`No job with jobId "${jobId}"`);
   for (const [k, v] of Object.entries(fields)) {
@@ -127,6 +131,7 @@ function annotate(paths, jobs, jobId, fields) {
       if (k === 'ats') j.ats = { ...(j.ats || {}), ...v };
       else j[k] = k === 'matchScore' ? Number(String(v).replace('%', '')) : v;
     }
+    if (fields.workplace && commuteCfg && j.commute) j.commute = require('./commute').rejudge(commuteCfg, j.commute, fields.workplace);
   }
   saveJobs(paths, jobs);
   appendLog(paths, { jobId, board: matches[0].board, title: matches[0].title, company: matches[0].company, annotate: fields });

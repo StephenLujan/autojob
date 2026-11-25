@@ -107,9 +107,16 @@ What to expect:
 - **There are no street addresses, only the city.** `resolve_addresses.js` will
   report "no street address". For a hybrid or onsite job, look up the employer's
   office (`job-search.md` step 5).
-- **Stored detail links** reopened fine later in the same session. Whether they
-  survive into a new session is unverified. If one opens the wrong job or an
-  error, re-find the job by searching its exact title (plus the employer).
+- **Stored job links are durable.** A `jobdetails.aspx?enc=…` link taken from a
+  card opens the same job later, in a new session, and even signed out
+  (confirmed 2026-11-25). `jobs.json` keeps it as the job's `url`. Copy it whole:
+  the `enc` value is long, and a truncated one breaks.
+- **Signed-out views differ.** A stored link opened while signed out shows the
+  job but not the applicant's own state ("already expressed interest", "Track
+  your application status"). Sign in before judging whether interest
+  registered.
+- If a link is truly lost, re-find the job by searching its exact title (plus
+  the employer).
 
 ## Apply (MWE hands off to the source site)
 
@@ -186,7 +193,8 @@ These steps come from the 2026-10/11 sessions. Re-check field names with
   incorrect"). Waiting for the applicant to check the credentials.
 - 2026-11-25: the Standard form's "Job Number" box doesn't filter when you press
   the Standard Search button (10,000+ results). Re-find jobs by title instead.
-- 2026-11-25: the old shortlist's stored `enc` links were all identical (an
-  artifact of the old browser tool), so the imported history has no MWE links.
+- 2026-11-25: the old shortlist's stored `enc` links were truncated to the same
+  64-character prefix (an artifact of the old browser tool), so they all looked
+  alike and none worked. The imported history therefore has no MWE links.
 - 2026-10: Chromium blocks Apply's popup. Use `boardAction mwejobs applyHere`.
 - Paging: a 100-card page takes 10–30 s to render after Next.

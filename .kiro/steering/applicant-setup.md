@@ -76,9 +76,12 @@ their OK before installing any program on their computer.
    agent will ask again when a form needs it.
    - **Contact:** are the resume's email, phone and address current? Preferred name?
    - **Getting to work:** home address (commute start). Transit, drive, bike or
-     walk? Longest acceptable commute in minutes? For transit, are transfers OK?
-     Do they have a car and a driver's license? These fill the `commute` block.
-     Mode `OFF` disables the filter.
+     walk? What time do they usually need to arrive (e.g. 9:00 AM)? What's the
+     longest acceptable trip, and is it different for fully onsite vs. hybrid
+     jobs? For transit, are transfers OK? Do they have a car and a driver's
+     license? These fill the `commute` block: `arriveBy`, `timeZone`, and
+     `maxMinutes` as a number or `{ onsite, hybrid }`. Mode `OFF` disables the
+     filter.
    - **Eligibility:** authorized to work in the US? Need visa sponsorship now or
      later? 18 or older? 21 or older (only for alcohol-serving roles)?
    - **Schedule:** days and hours available, shifts they can't work, full or part

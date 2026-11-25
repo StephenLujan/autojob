@@ -38,7 +38,7 @@ function takeOpt(argv, name) {
 function commuteBadge(j) {
   const c = j.commute;
   if (!c) return 'commute:unchecked';
-  if (c.reachable === true) return `${c.minutes}min${c.transfers ? `/${c.transfers}t` : ''}${c.precision === 'street' ? '' : '(zip!)'}`;
+  if (c.reachable === true) return `${c.minutes}min${c.transfers ? `/${c.transfers}t` : ''}${c.precision === 'street' ? '' : '(zip!)'}${c.basis && /not confirmed/.test(c.basis) ? '(?)' : ''}`;
   if (c.reachable === false) return `X ${c.reason || 'unreachable'}`;
   return `? ${c.reason || 'error'}`;
 }
@@ -197,7 +197,7 @@ function main() {
       const id = argv[0];
       if (!id || !Object.keys(fields).length) { out({ ok: false, error: 'usage: jobs.js annotate <jobId> --workplace remote ... (see the header of scripts/jobs.js)' }); process.exit(1); }
       try {
-        const j = S.annotate(ctx.paths, jobs, id, fields);
+        const j = S.annotate(ctx.paths, jobs, id, fields, ctx.profile.commute);
         out({ ok: true, jobId: id, set: fields, job: brief(j) });
       } catch (e) { out({ ok: false, error: e.message }); process.exit(1); }
       return;

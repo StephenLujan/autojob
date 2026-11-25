@@ -5,8 +5,9 @@
  * MWE is an ASP.NET "VOS" site with a session guard: deep links to search,
  * menu or results pages bounce to a time-out page and log you out. Safe to open
  * directly: the login page, the search FORM (searchFormUrl), and job detail
- * links (jobdetails.aspx?enc=...). So searching is form-based, and paging is
- * client-side JavaScript (the URL doesn't change).
+ * links (jobdetails.aspx?enc=...; durable across sessions, even signed out).
+ * So searching is form-based, and paging is client-side JavaScript (the URL
+ * doesn't change).
  *
  * Observed 2026-11-25 (results page joblistsplit.aspx):
  *   card  = div.JCard#JCard_<MWE job id> (also in onclick selectJobCard(this, <id>, ...))
@@ -29,8 +30,9 @@ module.exports = {
   signedIn: () => !Array.from(document.querySelectorAll('a, button')).some(a => /^sign in$/i.test((a.innerText || '').trim())),
 
   searchUrl: null,
-  // MWE job URLs only come from a results card ("View Full Details"); there is
-  // no URL built from the id alone. Re-find a job by searching its title.
+  // MWE job URLs come only from a results card ("View Full Details"): there is
+  // no URL built from the id alone. The card's link is durable, though (it works
+  // in a new session and signed out), and extractCards stores it as job.url.
   jobUrl: () => null,
 
   nextPageSelector: 'a[id^="nextPage"][id$="_cardList"]',

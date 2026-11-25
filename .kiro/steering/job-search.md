@@ -92,7 +92,9 @@ blocker such as a persistent anti-bot wall. This task applies to nothing.
    Keep only open jobs that meet all of these:
    - `workplace` is in `search.workplace` and `employment` is in `search.employment`;
    - remote: no commute check needed. Otherwise `commute.reachable === true`
-     AND `commute.precision === 'street'` (any job when mode is `OFF`);
+     AND `commute.precision === 'street'` (any job when mode is `OFF`). With
+     per-workplace limits, annotate the workplace first, because `reachable`
+     depends on it;
    - fit the applicant (`profile.js`, `notes.md`, `search.avoid`);
    - have no hard requirement the applicant lacks.
    - **One posting, one application.** When two jobs share title, company and
@@ -114,9 +116,22 @@ blocker such as a persistent anti-bot wall. This task applies to nothing.
 
 ## Commute rules
 
-The applicant's rule lives in `profile.commute`: mode, `maxMinutes`, and
-`maxTransfers` (transit only). `check_commute.js` enforces it with the Google
-Routes API.
+The applicant's rule lives in `profile.commute`: mode, `arriveBy`, `maxMinutes`,
+`maxMiles`, and `maxTransfers` (transit only). `check_commute.js` enforces it
+with the Google Routes API.
+
+- **Arrive-by timing.** With `arriveBy` set (e.g. `'09:00'`), each trip is judged
+  as a real commute on a typical weekday (the next Tue–Thu, avoiding holiday
+  weeks). Transit routes must arrive by that time. Driving is traffic-aware,
+  leaving at the arrival time minus the most lenient limit (8:00 for a 9:00
+  arrival with a 60-minute limit). Without `arriveBy`, trips are "leave now",
+  and driving uses free-flow times.
+- **Limits per workplace type.** `maxMinutes` can be `{ onsite: 40, hybrid: 60 }`.
+  Until the posting confirms the type, `reachable` uses the most lenient limit
+  (the `basis` field says so, and `jobs.js list` marks it `(?)`).
+  `reachableFor` shows the verdict for each type.
+  `jobs.js annotate --workplace onsite|hybrid` re-judges the stored trip
+  against that type's limit, with no new API call.
 
 - **Street address or it doesn't count.** A `zip-centroid` verdict routes to the
   middle of a ZIP code and is PROVISIONAL. Never shortlist on it. Real cases that
@@ -132,8 +147,8 @@ Routes API.
   security badge; street-verify the terminal or drop the job.
 - **Changing the rule:** edit `profile.commute`, note the decision and date in
   `notes.md`, then run `check_commute.js --all` (one Routes request per job).
-- **Drivers:** set mode `DRIVE`. Transfers don't apply. Times are free-flow (no
-  traffic), so leave margin for rush-hour shifts.
+- **Drivers:** set mode `DRIVE`. Transfers don't apply. Set `arriveBy` to get
+  rush-hour traffic; without it, times are free-flow and run short at rush hour.
 - `node scripts/check_commute.js --test "<address>"` routes one address without
   touching any data. Use it for what-if checks.
 - `commute.maxMiles` limits route distance (driving miles run a little longer
