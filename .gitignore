@@ -1,0 +1,16 @@
+node_modules/
+
+# Secrets. Only the .example files are tracked.
+.env
+.env.*
+!.env.example
+
+# Applicant data: every applicant folder is private (profile, resume, secrets,
+# Chrome profile with live logins, job tracking). Only the template is tracked.
+applicants/*
+!applicants/_template/
+!applicants/README.md
+
+# Screenshots and scratch output
+*.png
+*.tmp

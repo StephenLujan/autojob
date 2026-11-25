@@ -1,0 +1,130 @@
+/**
+ * applicant.js — manage applicant folders.
+ *
+ *   node scripts/applicant.js list               all applicants (* = active) with their Chrome ports
+ *   node scripts/applicant.js use <id>           make <id> the active applicant
+ *   node scripts/applicant.js new <id>           create applicants/<id>/ from the template and make it active
+ *   node scripts/applicant.js show [<id>]        summary + what is still TODO / unknown
+ *
+ * <id> is lowercase letters, digits and hyphens, e.g. "jane-doe".
+ */
+const fs = require('fs');
+const path = require('path');
+const A = require('./lib/applicant');
+
+const out = obj => process.stdout.write(JSON.stringify(obj, null, 2) + '\n');
+const [cmd, arg] = process.argv.slice(2);
+
+function ports() {
+  const map = {};
+  for (const id of A.listApplicants()) {
+    try { map[id] = A.cdpPort(A.loadProfile(id)); } catch { map[id] = null; }
+  }
+  return map;
+}
+
+function copyTemplate(dest) {
+  fs.mkdirSync(dest, { recursive: true });
+  for (const name of fs.readdirSync(A.TEMPLATE_DIR)) {
+    const target = name === '.env.example' ? '.env' : name === 'private.example.js' ? 'private.js' : name;
+    fs.copyFileSync(path.join(A.TEMPLATE_DIR, name), path.join(dest, target));
+  }
+  fs.mkdirSync(path.join(dest, 'jobs'), { recursive: true });
+}
+
+/** Walk the profile and collect 'TODO' strings and null values by dotted path. */
+function gaps(obj, prefix = '', acc = { todo: [], unknown: [] }) {
+  for (const [k, v] of Object.entries(obj || {})) {
+    const p = prefix ? `${prefix}.${k}` : k;
+    if (v === null) acc.unknown.push(p);
+    else if (typeof v === 'string' && /\bTODO\b/.test(v)) acc.todo.push(p);
+    else if (v && typeof v === 'object' && !Array.isArray(v)) gaps(v, p, acc);
+  }
+  return acc;
+}
+
+function show(id) {
+  const profile = A.loadProfile(id);
+  const P = A.applicantPaths(id);
+  A.loadEnv(id);
+  const resume = A.resumePath(id, profile);
+  const g = gaps(profile);
+  if ((profile.policies || {}).eeo === 'decline') g.unknown = g.unknown.filter(k => !k.startsWith('policies.eeoAnswers.'));
+  const portMap = ports();
+  const port = A.cdpPort(profile);
+  const clash = Object.entries(portMap).filter(([other, p]) => other !== id && p === port).map(([o]) => o);
+  const problems = [];
+  if (g.todo.length) problems.push(`Fill in: ${g.todo.join(', ')}`);
+  if (!resume || !fs.existsSync(resume)) problems.push(`Resume file missing: ${profile.resumeFile}`);
+  if (!fs.existsSync(P.resumeText)) problems.push('resume_text.txt missing (run: node scripts/extract_resume.js)');
+  if (clash.length) problems.push(`browser.cdpPort ${port} is also used by: ${clash.join(', ')}. Give each applicant its own port.`);
+  if ((profile.commute || {}).mode !== 'OFF' && !process.env.GOOGLE_MAPS_API_KEY) problems.push('GOOGLE_MAPS_API_KEY not set (repo-root .env or applicant .env)');
+  if (!fs.existsSync(P.chromeProfile)) problems.push('No Chrome profile yet (run: node scripts/launch_chrome.js, then sign in to Indeed)');
+  const jobsCount = fs.existsSync(P.jobs) ? JSON.parse(fs.readFileSync(P.jobs, 'utf8') || '[]').length : 0;
+  out({
+    ok: problems.length === 0,
+    applicant: id,
+    active: A.readActiveFile() === id,
+    name: `${profile.firstName} ${profile.lastName}`,
+    folder: P.dir,
+    resume: profile.resumeFile,
+    cdpPort: port,
+    commute: profile.commute,
+    search: profile.search,
+    policies: profile.policies,
+    jobsTracked: jobsCount,
+    secrets: {
+      GOOGLE_MAPS_API_KEY: process.env.GOOGLE_MAPS_API_KEY ? 'set' : 'missing',
+      ATS_USERNAME: process.env.ATS_USERNAME ? 'set' : 'missing',
+      ATS_PASSWORD: process.env.ATS_PASSWORD ? 'set' : 'missing',
+    },
+    problems,
+    unknownAskWhenNeeded: g.unknown,
+  });
+}
+
+switch (cmd) {
+  case 'list': {
+    const active = A.readActiveFile();
+    const map = ports();
+    out({ ok: true, active, applicants: A.listApplicants().map(id => ({ id, active: id === active, cdpPort: map[id] })) });
+    break;
+  }
+  case 'use': {
+    if (!arg) { out({ ok: false, error: 'usage: applicant.js use <id>' }); process.exit(1); }
+    if (!A.listApplicants().includes(arg)) { out({ ok: false, error: `no applicant "${arg}"`, known: A.listApplicants() }); process.exit(1); }
+    fs.writeFileSync(A.ACTIVE_FILE, arg + '\n');
+    out({ ok: true, active: arg });
+    break;
+  }
+  case 'new': {
+    if (!arg || !A.ID_RE.test(arg)) { out({ ok: false, error: 'usage: applicant.js new <id>   (lowercase letters, digits, hyphens; e.g. jane-doe)' }); process.exit(1); }
+    const dest = A.applicantPaths(arg).dir;
+    if (fs.existsSync(dest)) { out({ ok: false, error: `${dest} already exists` }); process.exit(1); }
+    copyTemplate(dest);
+    const used = new Set(Object.values(ports()).filter(Boolean));
+    let port = A.DEFAULT_CDP_PORT;
+    while (used.has(port)) port++;
+    const profileFile = A.applicantPaths(arg).profile;
+    fs.writeFileSync(profileFile, fs.readFileSync(profileFile, 'utf8').replace(/cdpPort:\s*\d+/, `cdpPort: ${port}`));
+    fs.writeFileSync(A.ACTIVE_FILE, arg + '\n');
+    out({ ok: true, created: dest, active: arg, cdpPort: port,
+      next: [
+        `Put the resume PDF in ${dest}`,
+        'node scripts/extract_resume.js',
+        'Draft profile.js from resume_text.txt, then interview the applicant for the rest (see applicant-setup steering)',
+        'node scripts/launch_chrome.js  (the applicant signs in to Indeed in that window)',
+        'node scripts/applicant.js show',
+      ] });
+    break;
+  }
+  case 'show': {
+    let id = arg;
+    try { id = A.resolveApplicantId(arg); } catch (e) { out({ ok: false, error: e.message }); process.exit(1); }
+    show(id);
+    break;
+  }
+  default:
+    out({ ok: false, error: `unknown command "${cmd || ''}"`, usage: 'list | use <id> | new <id> | show [<id>]' });
+    process.exit(1);
+}

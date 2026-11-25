@@ -1,0 +1,127 @@
+---
+inclusion: auto
+name: Applicant setup (resume to profile, Chrome profile, keys)
+description: Creating a new applicant from a resume, interviewing them for what a resume can't answer, updating an applicant from a new resume, creating or recreating an applicant's dedicated Chrome profile and Indeed login, and setting up the Google Maps key. Load for any setup, onboarding, or "new person" task.
+---
+# Applicant setup
+
+## A. New applicant from a resume
+
+1. **Create the folder.** Pick an id like `jane-doe` (lowercase, hyphens) and run
+   `node scripts/applicant.js new <id>`. This copies `applicants/_template/`, picks a
+   Chrome port no other applicant uses, and makes the new applicant active.
+2. **Get the resume.** Ask the user for the file and copy it into
+   `applicants/<id>/`. Employers see the filename, so prefer
+   "Firstname Lastname Resume.pdf". A Word file must be exported to PDF first.
+   Set `resumeFile` in `profile.js`.
+3. **Extract the text.** Run `node scripts/extract_resume.js`, then read
+   `resume_text.txt` in full. Fix extraction garble only (split words such as
+   "ef fi cient", merged columns). Add nothing that isn't on the resume. A
+   warning about very little text means a scanned image: ask for a text-based PDF.
+4. **Draft `profile.js` from the resume.** Fill identity and contact,
+   `workHistory` (most recent first, `start`/`end` as `YYYY-MM`, or `YYYY` when the
+   resume shows years only), `education`, `highestEducation`, `certifications`,
+   `skills`, and a 2–4 sentence `summary` paraphrased from the resume.
+   Compute `experienceYears` from the dates: count overlapping jobs once per skill
+   area, round down, and show the arithmetic in the interview. Draft
+   `search.titles` from their history, as suggestions to confirm.
+5. **Interview the applicant.** A resume can't answer these. Ask in one compact,
+   grouped message in plain language. Anything they skip stays `null`, and the
+   agent will ask again when a form needs it.
+   - **Contact:** are the resume's email, phone and address current? Preferred name?
+   - **Getting to work:** home address (commute start). Transit, drive, bike or
+     walk? Longest acceptable commute in minutes? For transit, are transfers OK?
+     Do they have a car and a driver's license? These fill the `commute` block.
+     Mode `OFF` disables the filter.
+   - **Eligibility:** authorized to work in the US? Need visa sponsorship now or
+     later? 18 or older? 21 or older (only for alcohol-serving roles)?
+   - **Schedule:** days and hours available, shifts they can't work, full or part
+     time, earliest start date.
+   - **Pay:** desired pay, or a minimum.
+   - **Targets:** roles and areas they want, and anything to avoid (employers,
+     roles, industries, shifts).
+   - **Policies:** approve each Submit, or let Kiro submit once every field is
+     sourced? EEO questions: decline, or answer (and if so, their answers)? Type
+     their name into e-signature fields, or stop so they sign? When a truthful
+     answer fails an Indeed screener, "Apply anyway": ask each time, yes, or no?
+   - **Gaps:** how long they've done any listed skill the resume dates don't show.
+   Don't ask for SSN, date of birth or similar now. `private.js` is filled only
+   when a portal requires it and the applicant agrees.
+6. **Write it down.** Put answers in `profile.js`. Put experience facts and standing
+   decisions in `notes.md` (e.g. "Barista: about 3 months. Answer '1+ year barista?'
+   with No.").
+7. **Read it back.** Show the applicant a short summary: name, contact, work
+   history with dates, commute rule, schedule, pay, and policies. Get a "looks
+   right" before the first application.
+8. **Secrets** go in `applicants/<id>/.env` (copied from the template):
+   - `ATS_USERNAME` (usually their email) and `ATS_PASSWORD`. This must be a NEW
+     password used only for job-site accounts (Workday, iCIMS and others make one
+     account per employer). It must never be their email password. Best: ask the
+     applicant to type it into the file themselves.
+   - The Maps key comes from the repo-root `.env` by default. Set
+     `GOOGLE_MAPS_API_KEY` here only if this applicant brings their own key.
+9. **Chrome profile:** do section B.
+10. Run `node scripts/applicant.js show`. It should report `ok: true`. The
+    `unknownAskWhenNeeded` list is fine to leave.
+
+## B. Create or recreate the applicant's Chrome profile
+
+**Why a dedicated profile:**
+- Google blocks sign-in in browsers that automation launched ("this browser may
+  not be secure", because `navigator.webdriver` is set). So Kiro never automates
+  the login. The applicant signs in once by hand in a normal Chrome started with
+  remote debugging, and Kiro attaches to it over CDP.
+- Since Chrome 136, Chrome ignores `--remote-debugging-port` on the everyday
+  default profile, so each applicant gets their own user-data dir:
+  `applicants/<id>/chrome-profile`.
+- Copying a profile from another machine or user doesn't work, because Chrome
+  encrypts cookies per Windows user.
+
+**Create:**
+1. `node scripts/launch_chrome.js` opens Chrome at Indeed. Set `CHROME_PATH` if
+   Chrome is installed somewhere unusual.
+2. The applicant signs in to Indeed in that window ("Continue with Google" or an
+   email code) and handles any 2FA. Never type or store their Google password.
+3. Check their Indeed profile: the current resume is uploaded and contact info is
+   right. Easy Apply pulls from it. You can drive this with `pw.js`
+   (`upload` defaults to the applicant's resume).
+4. Optional: they also sign in to their email in a tab of the same window, so
+   verification links are one click away. They still click the links themselves.
+5. Verify as in `job-hunting.md` → "Bring up the browser", including the
+   right-person check.
+
+**Recreate** (broken profile, wrong account, or handing over to someone new):
+1. Close every window of that Chrome profile. If `launch_chrome.js` reports
+   `alreadyRunning`, it's still open.
+2. With the user's OK, delete `applicants/<id>/chrome-profile`. This signs the
+   applicant out of everything in that profile. In PowerShell:
+   `Remove-Item -Recurse -Force applicants\<id>\chrome-profile`
+3. Do **Create** again.
+
+**Ports:** each applicant has a unique `browser.cdpPort`. If `launch_chrome.js`
+reports `alreadyRunning` but the window belongs to someone else, close it or give
+this applicant a different port. `applicant.js show` warns about duplicate ports.
+
+**Privacy:** `chrome-profile/` holds the applicant's live logins. When you stop
+helping someone, delete their whole `applicants/<id>/` folder (ask first).
+
+## C. Update an existing applicant from a new resume
+
+1. Copy the new PDF into their folder and set `resumeFile`.
+2. Run `node scripts/extract_resume.js`.
+3. Compare the new `resume_text.txt` with `profile.js` (work history, dates,
+   education, skills, certifications) and with `notes.md`. List the differences
+   for the applicant and update only after they confirm.
+4. Upload the new resume to their Indeed profile too.
+
+## D. Google Maps key (new operator or applicant with their own key)
+
+1. In Google Cloud Console, create or choose a project and enable the
+   **Routes API**.
+2. Under Credentials, create an API key. Restrict it to the Routes API (API
+   restrictions) and set a quota or budget alert.
+3. Put it in the repo-root `.env` as `GOOGLE_MAPS_API_KEY=...` (copy `.env.example`).
+   For one applicant's own key, use `applicants/<id>/.env`, which wins over the root.
+
+Each job checked is one Routes request. A shortlist run is typically tens to a
+few hundred.

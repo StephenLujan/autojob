@@ -1,0 +1,105 @@
+---
+inclusion: always
+---
+# Job hunting (autojob): START HERE
+
+This repo is a Playwright-based job search and application helper. Kiro drives a
+real, logged-in Chrome over CDP for one **applicant** at a time. People only do
+what software can't or shouldn't: sign-ins, 2FA, CAPTCHAs, and whatever the
+applicant's policies reserve for them (by default, approving each Submit).
+
+Terms used in these docs:
+- **applicant**: the job seeker whose folder `applicants/<id>/` is active.
+- **user**: the person chatting with Kiro. Often the applicant, sometimes a helper.
+
+## Step 0 (every session): pick the applicant and read their files
+
+1. `node scripts/applicant.js list` shows every applicant and which one is active.
+   If the user means someone else: `node scripts/applicant.js use <id>`.
+   No applicants yet, or the user wants a new one: follow `applicant-setup.md`.
+2. Read the active applicant's `profile.js`, `notes.md` and `resume_text.txt`
+   (all in `applicants/<id>/`). Together with these steering docs they are the
+   ONLY sources of answers you may type into an application.
+3. `node scripts/applicant.js show`. Fix or report anything under `problems`.
+
+Never mix applicants. Every script acts on the active applicant (or the one
+named with `--applicant <id>`) using that applicant's Chrome window, port, job
+tracker and secrets.
+
+## Which task?
+
+| Task | When | Read |
+|---|---|---|
+| SETUP | new applicant; new resume; recreate a Chrome profile; new Maps key | `applicant-setup.md` |
+| TASK 1: build a shortlist | find jobs, check commute, write a dated shortlist | `job-search.md` |
+| TASK 2: apply | work through the shortlist, one job at a time | `job-application.md` + one section of `ats-playbooks.md` |
+
+## Bring up the browser (TASK 1 and TASK 2)
+
+1. `node scripts/launch_chrome.js` starts the applicant's own Chrome (profile
+   `applicants/<id>/chrome-profile`, port `profile.browser.cdpPort`) and returns
+   at once. The window stays open. Run it yourself; never ask the user to run commands.
+2. Check the Indeed session: `node scripts/pw.js goto https://myjobs.indeed.com/`,
+   then `node scripts/pw.js url`. Still on `myjobs.indeed.com/...` means signed in.
+   Bounced to `secure.indeed.com/auth` means ask the applicant to sign in in the
+   open window (they handle Google/2FA; you can't).
+3. Confirm it is the right person: the account shown (`node scripts/pw.js read`)
+   must match the applicant's name/email. If not, STOP: wrong window or profile.
+
+## Non-negotiables
+
+- **Truthful answers only.** Never fabricate experience, dates, titles,
+  credentials or references. It's the applicant's name on every application. A
+  knockout screener gets the true answer even when it filters them out; tell the
+  user the tradeoff.
+- **Source every answer** from profile.js / notes.md / resume_text.txt / these
+  docs. A value that is `null` or missing means ASK the applicant. Then save the
+  answer to profile.js (recurring questions go in `answers.other`) so it's never
+  asked twice.
+- **Submit follows `policies.submit`.** `approve-each` (default): stop at the final
+  review and get the applicant's OK before Submit, on Indeed and on company sites.
+  `autonomous`: click Submit yourself once every field is sourced.
+- **Hard stops** (pause and say exactly what you need; never work around them):
+  CAPTCHAs and anti-bot walls, email-verification links, 2FA/OTP codes, SSO-only
+  sign-in, and any field you can't source.
+- **One CDP process at a time.** Run browser scripts one after another, never two
+  at once (e.g. never resolve_addresses.js while you're mid-way through pw.js steps).
+- **Job statuses change only through `node scripts/jobs.js`.** Never hand-edit
+  `jobs.json` or `apply_log.json`.
+- **Secrets stay in files.** Never print values from `.env`, `applicants/<id>/.env`
+  or `private.js` into chat or logs. Never store anyone's email/Google password.
+
+## File map
+
+| Path | Purpose |
+|---|---|
+| `scripts/applicant.js` | list / use / new / show applicants |
+| `scripts/launch_chrome.js` | start the applicant's debug Chrome |
+| `scripts/pw.js` | single-action browser driver (search and apply) |
+| `scripts/jobs.js` | job tracker: `next`, `list`, `stats`, `show`, `shortlist`, `set` |
+| `scripts/resolve_addresses.js` | read real street addresses from Indeed job pages |
+| `scripts/check_commute.js` | Google Routes commute check against the applicant's rules |
+| `scripts/verify_shortlist.js` | expired / Easy Apply / company-site check of the shortlist |
+| `scripts/extract_resume.js` | resume PDF to `resume_text.txt` |
+| `scripts/lib/` | shared code (applicant resolution, job store) |
+| `applicants/_template/` | template for new applicants (the only tracked applicant folder) |
+| `applicants/<id>/` | one applicant, gitignored: `profile.js`, `notes.md`, `private.js`, `.env`, resume, `resume_text.txt`, `chrome-profile/`, `screenshots/`, `jobs/` |
+| `applicants/<id>/jobs/` | `jobs.json`, `apply_log.json`, `shortlist-YYYY-MM-DD.md` |
+| `applicants/.active` | which applicant is active (gitignored) |
+| `.env` | operator secrets, e.g. `GOOGLE_MAPS_API_KEY` (gitignored; see `.env.example`) |
+
+## Running scripts (Windows / PowerShell)
+
+Run from the repo root: `node scripts/<name>.js ...`. If `node` isn't on PATH,
+use `& "C:\Program Files\nodejs\node.exe" scripts/<name>.js ...`. Quote any
+argument containing spaces. Every script accepts `--applicant <id>`. If you ever
+write JSON from PowerShell, use `[System.IO.File]::WriteAllText(...)`, not
+`Out-File` (it adds a BOM that breaks JSON parsing).
+
+## Job status lifecycle
+
+`new` → `shortlisted` → `applying:reached-ats` → `applying:form-filled` → `applied`,
+with side exits `skipped` (chose not to apply), `failed-abandoned` (tried and
+couldn't) and `expired`. The `applying:*` statuses are breadcrumbs: if a session
+dies mid-application, `node scripts/jobs.js next` hands the next session the same
+job and says where to resume.

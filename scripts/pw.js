@@ -1,0 +1,578 @@
+/**
+ * pw.js — single-action Playwright helper over CDP.
+ *
+ * The AGENT (Kiro) is the driver and makes all decisions. This helper only
+ * performs ONE primitive action against the active applicant's already-running
+ * debug Chrome (their logged-in session, port = profile.browser.cdpPort) and
+ * prints the result as JSON, then exits. No loops, no multi-step logic, no
+ * guessing. Kiro looks at the result and chooses the next action.
+ *
+ * Reads/clicks use evaluate() because Indeed's smartapply SPA detaches the
+ * main-frame execution context on route changes, which breaks Playwright's
+ * title()/locator/ariaSnapshot APIs. evaluate() works reliably.
+ *
+ * Usage (one action per call):
+ *   node scripts/pw.js url                                  current URL + title (+ which applicant/port)
+ *   node scripts/pw.js scan                                 fields + buttons + validation errors + heading + iframes
+ *   node scripts/pw.js read                                 visible body text (question wording scan can't show)
+ *   node scripts/pw.js goto <url>
+ *   node scripts/pw.js click "<visible text>"               button/link/radio/label by text (contains match)
+ *   node scripts/pw.js clickExact "<visible text>"          exact text match
+ *   node scripts/pw.js clickSelector "<css>"                precise element by selector/id
+ *   node scripts/pw.js clickAccept "<css>"                  click and ACCEPT the confirm() it triggers
+ *   node scripts/pw.js fill "<label/name regex>" "<value>"  set a text/textarea input
+ *   node scripts/pw.js selectRadio "<question text>" "<option text>"   radio option scoped to that question ("*" = any)
+ *   node scripts/pw.js check "<label>"  |  uncheck "<label>"
+ *   node scripts/pw.js selectOption "<label>" "<option>"    choose from a real <select>
+ *   node scripts/pw.js comboPickReal "<css>" "<option>"     open an ARIA combobox and choose (real mouse events)
+ *   node scripts/pw.js comboPick "<css>" "<option>"         same, via in-page events
+ *   node scripts/pw.js upload [path] [input-css]            file input; default = the applicant's resume
+ *   node scripts/pw.js screenshot [name.png]                full page -> applicants/<id>/screenshots/
+ *   node scripts/pw.js extractJobs                          Indeed result cards on this page -> jobs.json
+ *   node scripts/pw.js pages | keepOne | keepOnly "<url part>" | gotoHere <url>
+ *   node scripts/pw.js probeSelects | probe "<text>" | listOptions   diagnostics for odd controls
+ *
+ * Global flags (anywhere on the command line):
+ *   --applicant <id>      act for a non-active applicant (uses their Chrome/port)
+ *   --frame <target>      run the action inside an iframe: CSS selector of the
+ *                         <iframe>, a substring of its URL, or its name (iCIMS etc.)
+ *   --accept-dialogs      accept confirm()/beforeunload dialogs (default: dismiss).
+ *                         alert() dialogs are always accepted. Every dialog seen is
+ *                         reported in the result's "dialogs" field.
+ *
+ * It never clicks a submit button on its own; "submit" is just a normal click
+ * the agent issues deliberately, following the applicant's submit policy.
+ */
+const fs = require('fs');
+const path = require('path');
+const { chromium } = require('playwright');
+const { getContext } = require('./lib/context');
+const { connectCdp } = require('./lib/cdp');
+const S = require('./lib/jobstore');
+const { localDate } = require('./lib/applicant');
+
+const ctx = getContext();
+
+// Pull global flags out of argv, leaving [action, arg1, arg2].
+const argv = [...ctx.argv];
+let frameTarget = null;
+let acceptDialogs = false;
+for (let i = 0; i < argv.length; i++) {
+  if (argv[i] === '--frame') { frameTarget = argv[i + 1]; argv.splice(i, 2); i--; continue; }
+  if (argv[i] === '--accept-dialogs') { acceptDialogs = true; argv.splice(i, 1); i--; continue; }
+}
+const [action, arg1, arg2] = argv;
+
+const out = (obj) => { process.stdout.write(JSON.stringify(obj, null, 2) + '\n'); };
+const delay = ms => new Promise(r => setTimeout(r, ms));
+
+function pickPage(context) {
+  const isJunk = u => !u || u === 'about:blank' || /^(chrome|chrome-extension|blob|devtools):/.test(u) || /recaptcha|gstatic/i.test(u);
+  const cands = context.pages().filter(p => { try { return !p.isClosed(); } catch { return false; } });
+  const real = cands.filter(p => { let u=''; try{u=p.url();}catch{} return !isJunk(u) && /^https?:/.test(u); });
+  const list = real.length ? real : cands;
+  return list[list.length - 1];
+}
+
+const JUNK_FRAME = /doubleclick|googletagmanager|google-analytics|facebook\.com\/tr|bat\.bing|adservice|pixel/i;
+const CAPTCHA_FRAME = /recaptcha|hcaptcha|turnstile|challenges\.cloudflare|arkoselabs|funcaptcha/i;
+
+function listFrames(page) {
+  return page.frames()
+    .filter(f => f !== page.mainFrame())
+    .map(f => { let u = ''; try { u = f.url(); } catch {} return { url: u.slice(0, 160), name: f.name() }; })
+    .filter(f => f.url && f.url !== 'about:blank' && !JUNK_FRAME.test(f.url))
+    .map(f => (CAPTCHA_FRAME.test(f.url) ? { ...f, captcha: true } : f));
+}
+
+async function resolveFrame(page, want) {
+  const frames = page.frames().filter(f => f !== page.mainFrame());
+  const byUrl = frames.find(f => { try { return f.url().includes(want) || f.name() === want; } catch { return false; } });
+  if (byUrl) return byUrl;
+  try {
+    const handle = await page.$(want);
+    if (handle) { const cf = await handle.contentFrame(); if (cf) return cf; }
+  } catch {}
+  return null;
+}
+
+async function main() {
+  if (!action) { out({ ok:false, error:'no action (see the usage comment at the top of scripts/pw.js)' }); process.exit(1); }
+  let browser;
+  try {
+    browser = await connectCdp(chromium, ctx);
+  } catch (e) {
+    out({ ok:false, error: e.message, detail: e.detail });
+    process.exit(1);
+  }
+  const context = browser.contexts()[0] || await browser.newContext();
+
+  const dialogs = [];
+  context.on('dialog', async d => {
+    const type = d.type();
+    const accept = type === 'alert' || acceptDialogs;
+    dialogs.push({ type, message: d.message().slice(0, 200), action: accept ? 'accepted' : 'dismissed' });
+    try { accept ? await d.accept() : await d.dismiss(); } catch {}
+  });
+
+  let page = pickPage(context);
+  if (!page) { out({ ok:false, error:'no page' }); await browser.close(); return; }
+
+  // Let the current page settle (route changes).
+  if (action !== 'url') {
+    try { await page.waitForLoadState('domcontentloaded', { timeout: 6000 }); } catch {}
+    await delay(300);
+    page = pickPage(context); // re-pick after settle
+  }
+
+  // `target` is where DOM actions run: the page, or the iframe given by --frame.
+  let target = page;
+  if (frameTarget) {
+    target = await resolveFrame(page, frameTarget);
+    if (!target) {
+      out({ ok:false, error:`no iframe matching "${frameTarget}"`, frames: listFrames(page) });
+      await browser.close();
+      return;
+    }
+  }
+
+  let result;
+  switch (action) {
+
+    case 'url':
+      result = { ok:true, applicant: ctx.id, cdp: ctx.cdpUrl, url: safeUrl(page), title: await page.evaluate(()=>document.title).catch(()=> '') };
+      break;
+
+    case 'pages': {
+      const all = [];
+      for (const p of context.pages()) {
+        let u=''; let t='';
+        try { u = p.url(); } catch {}
+        try { t = await p.evaluate(()=>document.title).catch(()=> ''); } catch {}
+        all.push({ url:u, title:t, closed: (()=>{ try{return p.isClosed();}catch{return true;} })() });
+      }
+      result = { ok:true, pages: all };
+      break;
+    }
+
+    case 'gotoHere':
+    case 'goto':
+      await page.goto(arg1, { waitUntil:'domcontentloaded', timeout:30000 });
+      await delay(1500);
+      result = { ok:true, url: safeUrl(page) };
+      break;
+
+    case 'clickAccept': {
+      // Click an element (by CSS selector in arg1) while ACCEPTING any JS
+      // dialog (confirm/alert) the click triggers. Used for portals whose
+      // submit fires a confirm() that the default dismiss would cancel.
+      acceptDialogs = true;
+      const found = await target.evaluate((sel) => {
+        const el = document.querySelector(sel);
+        if (!el) return false;
+        el.click();
+        return true;
+      }, arg1).catch(() => false);
+      await delay(2500);
+      result = { ok: !!found, found, url: safeUrl(page) };
+      break;
+    }
+
+    case 'keepOne': {
+      // Keep only the last open tab; close all others.
+      const ps = context.pages();
+      let closed = 0;
+      for (let i = 0; i < ps.length - 1; i++) {
+        try { await ps[i].close(); closed++; } catch {}
+      }
+      result = { ok:true, closed, remaining: context.pages().length };
+      break;
+    }
+
+    case 'keepOnly': {
+      // Close every tab whose URL does NOT include arg1 (substring); keep the rest.
+      let closed = 0, kept = 0;
+      for (const p of context.pages()) {
+        let u=''; try { u = p.url(); } catch {}
+        if (arg1 && u.includes(arg1)) { kept++; continue; }
+        try { await p.close(); closed++; } catch {}
+      }
+      result = { ok:true, closed, kept };
+      break;
+    }
+
+    case 'read':
+      result = { ok:true, text: (await target.evaluate(()=>document.body.innerText||'').catch(()=> '')).slice(0, 6000) };
+      break;
+
+    case 'scan': {
+      const frames = frameTarget ? [] : listFrames(page);
+      result = { ok:true, url: safeUrl(page), ...(frameTarget ? { frame: target.url() } : {}), ...(await scan(target)) };
+      if (frames.length) {
+        result.frames = frames;
+        result.frameHint = 'This page has iframes. If the form fields you expect are missing, re-run with --frame "<url part or iframe css>".';
+      }
+      break;
+    }
+
+    case 'click':
+    case 'clickExact': {
+      const clicked = await target.evaluate(({ text, exact }) => {
+        const norm = s => (s||'').replace(/\s+/g,' ').trim().toLowerCase();
+        const want = norm(text);
+        const els = Array.from(document.querySelectorAll(
+          'button, a, [role="button"], [role="radio"], [role="tab"], [role="option"], label, input[type="submit"], input[type="button"]'
+        )).filter(e => e.offsetParent !== null || e.getClientRects().length);
+        let el = els.find(e => norm(e.innerText||e.textContent||e.value) === want);
+        if (!el && !exact) el = els.find(e => norm(e.innerText||e.textContent||e.value).includes(want));
+        if (!el) return { found:false };
+        el.scrollIntoView({ block:'center' });
+        el.click();
+        return { found:true, on: (el.innerText||el.textContent||el.value||'').replace(/\s+/g,' ').trim().slice(0,60) };
+      }, { text: arg1, exact: action === 'clickExact' });
+      await delay(1000);
+      result = clicked.found ? { ok:true, clicked: clicked.on } : { ok:false, error:`no element matching "${arg1}"` };
+      break;
+    }
+
+    case 'fill': {
+      const r = await target.evaluate(({ rx, value }) => {
+        const re = new RegExp(rx, 'i');
+        const labelFor = (el) => {
+          if (el.id) { const l = document.querySelector(`label[for="${CSS.escape(el.id)}"]`); if (l) return l.innerText; }
+          const w = el.closest('label'); if (w) return w.innerText;
+          return (el.getAttribute('aria-label')||el.name||el.placeholder||'');
+        };
+        const setVal = (el, v) => {
+          const proto = el.tagName==='TEXTAREA'?window.HTMLTextAreaElement.prototype:window.HTMLInputElement.prototype;
+          Object.getOwnPropertyDescriptor(proto,'value').set.call(el, v);
+          el.dispatchEvent(new Event('input',{bubbles:true}));
+          el.dispatchEvent(new Event('change',{bubbles:true}));
+        };
+        const el = Array.from(document.querySelectorAll('input:not([type="hidden"]):not([type="radio"]):not([type="checkbox"]):not([type="file"]), textarea'))
+          .find(e => re.test(labelFor(e)) || re.test(e.name||'') || re.test(e.id||''));
+        if (!el) return { found:false };
+        setVal(el, value);
+        return { found:true, label: labelFor(el).replace(/\s+/g,' ').trim().slice(0,50), id: el.id || '', name: el.name || '' };
+      }, { rx: arg1, value: arg2 });
+      result = r.found ? { ok:true, filled: r.label, id: r.id, name: r.name, value: arg2 } : { ok:false, error:`no field matching /${arg1}/` };
+      break;
+    }
+
+    case 'selectRadio': {
+      // arg1 = question/group text (scopes the search to that question; "*" or "" = whole page)
+      // arg2 = option label. Among radios whose label matches, pick the one whose
+      // CLOSEST ancestor contains the question text, so two Yes/No questions on
+      // one page can't be confused.
+      const r = await target.evaluate(({ group, option }) => {
+        const norm = s => (s||'').replace(/\s+/g,' ').trim().toLowerCase();
+        const wantOpt = norm(option);
+        const wantGroup = group === '*' ? '' : norm(group);
+        const radios = Array.from(document.querySelectorAll('input[type="radio"], [role="radio"]'));
+        const labelOf = (el) => {
+          if (el.id) { const l = document.querySelector(`label[for="${CSS.escape(el.id)}"]`); if (l) return l.innerText; }
+          const w = el.closest('label'); if (w) return w.innerText;
+          return el.getAttribute('aria-label') || el.innerText || el.value || '';
+        };
+        let cands = radios.filter(x => norm(labelOf(x)) === wantOpt);
+        if (!cands.length) cands = radios.filter(x => norm(labelOf(x)).includes(wantOpt));
+        if (!cands.length) return { found:false, reason:`no radio option matching "${option}"` };
+        let el = cands[0], ambiguous = false;
+        if (wantGroup) {
+          const groupText = (x) => {
+            const g = x.closest('[role="radiogroup"], fieldset');
+            if (!g) return '';
+            const ids = (g.getAttribute('aria-labelledby') || '').split(/\s+/).filter(Boolean);
+            return norm([g.getAttribute('aria-label') || '', ...ids.map(id => (document.getElementById(id) || {}).innerText || '')].join(' '));
+          };
+          const scored = cands.map(x => {
+            let a = x, depth = 0;
+            while (a && depth < 15) {
+              if (norm(a.innerText || a.textContent).includes(wantGroup)) return { x, depth };
+              a = a.parentElement; depth++;
+            }
+            return groupText(x).includes(wantGroup) ? { x, depth: 99 } : null;
+          }).filter(Boolean).sort((a, b) => a.depth - b.depth);
+          if (!scored.length) return { found:false, reason:`no "${option}" option near question text "${group}"` };
+          ambiguous = scored.length > 1 && scored[0].depth === scored[1].depth;
+          el = scored[0].x;
+        } else {
+          ambiguous = cands.length > 1;
+        }
+        el.scrollIntoView({ block:'center' });
+        el.click();
+        return { found:true, option: labelOf(el).replace(/\s+/g,' ').trim().slice(0,50), checked: el.checked ?? el.getAttribute('aria-checked'), id: el.id || '', ambiguous };
+      }, { group: arg1 || '', option: arg2 });
+      await delay(500);
+      result = r.found ? { ok:true, ...r, ...(r.ambiguous ? { warning:'several matching options; verify with scan that the right question changed, else use clickSelector "#id"' } : {}) }
+                       : { ok:false, error:r.reason };
+      break;
+    }
+
+    case 'check':
+    case 'uncheck': {
+      const want = action === 'check';
+      const r = await target.evaluate(({ label, want }) => {
+        const norm = s => (s||'').replace(/\s+/g,' ').trim().toLowerCase();
+        const needle = norm(label);
+        const boxes = Array.from(document.querySelectorAll('input[type="checkbox"], [role="checkbox"]'));
+        const labelOf = (el) => { if (el.id){const l=document.querySelector(`label[for="${CSS.escape(el.id)}"]`);if(l)return l.innerText;} const w=el.closest('label'); if(w)return w.innerText; return el.getAttribute('aria-label')||el.innerText||''; };
+        const isOn = el => el.checked ?? (el.getAttribute('aria-checked') === 'true');
+        const el = boxes.find(b => norm(labelOf(b)).includes(needle));
+        if (!el) return { found:false, available: boxes.map(b => labelOf(b).replace(/\s+/g,' ').trim().slice(0,60)).filter(Boolean).slice(0,12) };
+        if (isOn(el) !== want) el.click();
+        return { found:true, label: labelOf(el).replace(/\s+/g,' ').trim().slice(0,60), checked: isOn(el) };
+      }, { label: arg1, want });
+      result = r.found ? { ok:true, ...r } : { ok:false, error:`no checkbox matching "${arg1}"`, available: r.available };
+      break;
+    }
+
+    case 'selectOption': {
+      const r = await target.evaluate(({ label, option }) => {
+        const norm = s => (s||'').replace(/\s+/g,' ').trim().toLowerCase();
+        const sels = Array.from(document.querySelectorAll('select'));
+        const labelOf = (el) => { if (el.id){const l=document.querySelector(`label[for="${CSS.escape(el.id)}"]`);if(l)return l.innerText;} const w=el.closest('label'); if(w)return w.innerText; return el.getAttribute('aria-label')||el.name||''; };
+        const sel = sels.find(s => norm(labelOf(s)).includes(norm(label)) || norm(s.id) === norm(label) || norm(s.name) === norm(label));
+        if (!sel) return { found:false, reason:'no <select> with that label', selects: sels.map(s => labelOf(s).replace(/\s+/g,' ').trim().slice(0,60) || s.name || s.id).slice(0,12) };
+        const opts = Array.from(sel.options);
+        const opt = opts.find(o => norm(o.text) === norm(option)) || opts.find(o => norm(o.text).includes(norm(option)) || norm(o.value) === norm(option));
+        if (!opt) return { found:false, reason:'option not in list', options: opts.map(o=>o.text).slice(0,40) };
+        sel.value = opt.value;
+        sel.dispatchEvent(new Event('input',{bubbles:true}));
+        sel.dispatchEvent(new Event('change',{bubbles:true}));
+        return { found:true, select: labelOf(sel).replace(/\s+/g,' ').trim().slice(0,60), chose: opt.text };
+      }, { label: arg1, option: arg2 });
+      result = r.found ? { ok:true, ...r } : { ok:false, error:`selectOption failed: ${r.reason}`, detail:r };
+      break;
+    }
+
+    case 'upload': {
+      let file = arg1 || ctx.resumePath;
+      if (file && !path.isAbsolute(file) && !fs.existsSync(file) && fs.existsSync(path.join(ctx.paths.dir, file))) file = path.join(ctx.paths.dir, file);
+      if (!file || !fs.existsSync(file)) { result = { ok:false, error:`file not found: ${file || '(profile.resumeFile not set)'}` }; break; }
+      const inp = target.locator(arg2 || 'input[type="file"]').first();
+      if (await inp.count() === 0) { result = { ok:false, error:'no file input', hint:'some sites hide the input until you click "Upload"; click it first, then retry, or pass the input css as the 2nd argument' }; break; }
+      await inp.setInputFiles(file);
+      await delay(4000); // parsers often fire an alert() a few seconds after upload
+      result = { ok:true, uploaded: path.basename(file) };
+      break;
+    }
+
+    case 'screenshot': {
+      fs.mkdirSync(ctx.paths.screenshots, { recursive: true });
+      const name = arg1 || 'pw_shot.png';
+      const file = path.isAbsolute(name) ? name : path.join(ctx.paths.screenshots, path.basename(name));
+      try { await page.screenshot({ path: file, fullPage: true }); result = { ok:true, screenshot: file }; }
+      catch (e) { result = { ok:false, error: e.message }; }
+      break;
+    }
+
+    case 'comboPickReal': {
+      // Use Playwright's real input events (faithful mouse/keyboard) to open an
+      // ARIA combobox and choose an option. Better for portaled React listboxes
+      // and for widgets that only populate on a real click (iCIMS).
+      try {
+        const combo = target.locator(arg1).first();
+        await combo.scrollIntoViewIfNeeded().catch(()=>{});
+        await combo.click({ timeout: 8000 });
+        await delay(500);
+        const opt = target.getByRole('option', { name: arg2, exact: false }).first();
+        if (await opt.count() === 0) {
+          // Fallback: type to filter then Enter (combobox-with-typeahead)
+          await page.keyboard.type(arg2, { delay: 40 });
+          await delay(500);
+          const opt2 = target.getByRole('option', { name: arg2, exact: false }).first();
+          if (await opt2.count() > 0) { await opt2.click(); result = { ok:true, chose: arg2, via:'typeahead' }; break; }
+          await page.keyboard.press('Enter');
+          result = { ok:true, chose: arg2, via:'typeahead+enter', warning:'no matching option element was seen; verify with scan' };
+          break;
+        }
+        await opt.click();
+        result = { ok:true, chose: arg2, via:'click' };
+      } catch (e) {
+        result = { ok:false, error: e.message.split('\n')[0] };
+      }
+      break;
+    }
+
+    case 'comboPick': {
+      // Open an ARIA combobox (arg1 = selector) and pick the option whose text
+      // matches arg2, all within one page interaction so the popup doesn't close.
+      const r = await target.evaluate(async ({ sel, option }) => {
+        const norm = s => (s||'').replace(/\s+/g,' ').trim().toLowerCase();
+        const want = norm(option);
+        const combo = document.querySelector(sel);
+        if (!combo) return { ok:false, reason:'combobox not found' };
+        combo.scrollIntoView({ block:'center' });
+        combo.click();
+        const wait = ms => new Promise(r=>setTimeout(r,ms));
+        let opts = [];
+        for (let i=0;i<20;i++){
+          await wait(100);
+          opts = Array.from(document.querySelectorAll('[role="option"], li[role="option"]'))
+            .filter(e => e.offsetParent !== null || e.getClientRects().length);
+          if (opts.length) break;
+        }
+        if (!opts.length) return { ok:false, reason:'no options rendered after open' };
+        let opt = opts.find(o => norm(o.innerText) === want) || opts.find(o => norm(o.innerText).includes(want));
+        if (!opt) return { ok:false, reason:'option not found', sample: opts.slice(0,8).map(o=>o.innerText.trim()) };
+        opt.scrollIntoView({ block:'center' });
+        opt.click();
+        await wait(300);
+        return { ok:true, chose: opt.innerText.replace(/\s+/g,' ').trim().slice(0,40) };
+      }, { sel: arg1, option: arg2 });
+      result = r.ok ? { ok:true, chose:r.chose } : { ok:false, error:r.reason, detail:r.sample };
+      break;
+    }
+
+    case 'clickSelector': {
+      const r = await target.evaluate((sel) => {
+        const el = document.querySelector(sel);
+        if (!el) return { found:false };
+        el.scrollIntoView({ block:'center' });
+        el.click();
+        return { found:true, text:(el.innerText||el.textContent||'').replace(/\s+/g,' ').trim().slice(0,40), expanded: el.getAttribute('aria-expanded') };
+      }, arg1);
+      await delay(700);
+      result = r.found ? { ok:true, ...r } : { ok:false, error:`no element for selector ${arg1}` };
+      break;
+    }
+
+    case 'listOptions': {
+      // After opening a combobox, list the visible option elements.
+      const r = await target.evaluate(() => {
+        const opts = Array.from(document.querySelectorAll('[role="option"], li[role="option"]'))
+          .filter(e => e.offsetParent !== null || e.getClientRects().length)
+          .map(e => ({ id:e.id||'', text:(e.innerText||'').replace(/\s+/g,' ').trim().slice(0,40) }))
+          .filter(o => o.text);
+        return { options: opts.slice(0, 60) };
+      });
+      result = { ok:true, ...r };
+      break;
+    }
+
+    case 'probeSelects': {
+      const r = await target.evaluate(() => {
+        const sels = Array.from(document.querySelectorAll('select')).map(s => ({
+          id: s.id, name: s.name,
+          hidden: s.offsetParent === null,
+          optionCount: s.options.length,
+          firstOptions: Array.from(s.options).slice(0,5).map(o=>o.text),
+        }));
+        const combos = Array.from(document.querySelectorAll('[role="combobox"], [aria-haspopup="listbox"], [class*="select" i] button, button[aria-expanded]')).map(c => ({
+          tag: c.tagName.toLowerCase(), id: c.id, role: c.getAttribute('role')||'',
+          ariaLabel: c.getAttribute('aria-label')||'', ariaExpanded: c.getAttribute('aria-expanded')||'',
+          text: (c.innerText||'').replace(/\s+/g,' ').trim().slice(0,40),
+        })).slice(0,15);
+        return { selects: sels, combos };
+      });
+      result = { ok:true, ...r };
+      break;
+    }
+
+    case 'probe': {
+      // Dump structure of interactive elements whose text/label matches arg1,
+      // plus any listbox/option elements currently in the DOM.
+      const r = await target.evaluate((needle) => {
+        const norm = s => (s||'').replace(/\s+/g,' ').trim();
+        const want = (needle||'').toLowerCase();
+        const describe = el => ({
+          tag: el.tagName.toLowerCase(),
+          role: el.getAttribute('role') || '',
+          type: el.getAttribute('type') || '',
+          id: el.id || '',
+          name: el.getAttribute('name') || '',
+          ariaLabel: el.getAttribute('aria-label') || '',
+          ariaExpanded: el.getAttribute('aria-expanded') || '',
+          text: norm(el.innerText || el.textContent || el.value).slice(0, 50),
+          dataAttrs: Object.fromEntries(Array.from(el.attributes).filter(a=>a.name.startsWith('data-')).map(a=>[a.name,a.value]).slice(0,6)),
+        });
+        const all = Array.from(document.querySelectorAll('button, [role], select, input, div, span'));
+        const matches = all.filter(el => {
+          const t = norm(el.innerText||el.textContent||el.value).toLowerCase();
+          const al = (el.getAttribute('aria-label')||'').toLowerCase();
+          return (t && t.includes(want)) || al.includes(want);
+        }).slice(0, 8).map(describe);
+        const options = Array.from(document.querySelectorAll('[role="option"], li[role="option"], [role="listbox"] *'))
+          .filter(e => e.offsetParent).slice(0, 15).map(e => norm(e.innerText).slice(0,40)).filter(Boolean);
+        return { matches, options };
+      }, arg1);
+      result = { ok:true, ...r };
+      break;
+    }
+
+    case 'extractJobs': {
+      // Scrape the Indeed result cards on the CURRENT live page and merge any
+      // new jobIds into the active applicant's jobs.json (existing ones untouched).
+      const scraped = await page.evaluate(() => {
+        const cards = document.querySelectorAll('.job_seen_beacon, [data-testid="slider_item"]');
+        return Array.from(cards).map(card => {
+          const titleEl = card.querySelector('[data-testid="jobTitle"], h2.jobTitle a, .jcs-JobTitle');
+          const companyEl = card.querySelector('[data-testid="company-name"], .companyName');
+          const locationEl = card.querySelector('[data-testid="text-location"], .companyLocation');
+          const salaryEl = card.querySelector('[data-testid="attribute_snippet_testid"], .salary-snippet-container');
+          const linkEl = card.querySelector('a[data-jk], a[id^="job_"]');
+          const title = (titleEl && titleEl.innerText || '').trim();
+          const company = (companyEl && companyEl.innerText || '').trim();
+          const location = (locationEl && locationEl.innerText || '').trim();
+          const salary = (salaryEl && salaryEl.innerText || '').trim();
+          const href = (linkEl && linkEl.href) || '';
+          const jk = (linkEl && linkEl.dataset && linkEl.dataset.jk) || (href.match(/jk=([^&]+)/) || [])[1] || '';
+          return { title, company, location, salary, url: jk ? `https://www.indeed.com/viewjob?jk=${jk}` : href, jobId: jk, source: 'indeed' };
+        }).filter(j => j.title && j.jobId);
+      });
+
+      const all = S.loadJobs(ctx.paths);
+      const existing = new Set(all.map(j => j.jobId).filter(Boolean));
+      const added = [];
+      for (const j of scraped) {
+        if (existing.has(j.jobId)) continue;
+        existing.add(j.jobId);
+        const rec = { ...j, status: 'new', foundDate: localDate(), foundVia: safeUrl(page) };
+        all.push(rec);
+        added.push(rec);
+      }
+      S.saveJobs(ctx.paths, all);
+      result = { ok:true, scraped: scraped.length, added: added.length, total: all.length,
+        addedJobs: added.map(j => ({ title:j.title, company:j.company, location:j.location, jobId:j.jobId })) };
+      break;
+    }
+
+    default:
+      result = { ok:false, error:`unknown action "${action}"` };
+  }
+
+  if (dialogs.length) result.dialogs = dialogs;
+  out(result);
+  await browser.close(); // CDP detach; leaves Chrome running
+}
+
+function safeUrl(p) { try { return p.url(); } catch { return ''; } }
+
+async function scan(target) {
+  return target.evaluate(() => {
+    const vis = el => el.offsetParent !== null || el.getClientRects().length;
+    const labelFor = (el) => {
+      if (el.id) { const l = document.querySelector(`label[for="${CSS.escape(el.id)}"]`); if (l) return l.innerText.trim(); }
+      const w = el.closest('label'); if (w) return w.innerText.trim();
+      const fs = el.closest('fieldset'); const lg = fs && fs.querySelector('legend'); if (lg) return lg.innerText.trim();
+      return (el.getAttribute('aria-label')||'').trim();
+    };
+    const fields = [];
+    document.querySelectorAll('input, select, textarea').forEach(el => {
+      const type = (el.type||el.tagName).toLowerCase();
+      if (type==='hidden' || el.name==='g-recaptcha-response' || el.name==='h-captcha-response') return;
+      if (!vis(el) && type !== 'file') return;
+      fields.push({ type, name:el.name||'', id:el.id||'', label:labelFor(el).slice(0,80), value:(el.value||'').slice(0,60), checked:el.checked??null, required:el.required??false });
+    });
+    const buttons = Array.from(document.querySelectorAll('button, [role="button"], input[type="submit"]'))
+      .filter(vis).map(b => (b.innerText||b.value||'').replace(/\s+/g,' ').trim()).filter(Boolean);
+    // validation errors
+    const errors = Array.from(document.querySelectorAll('[role="alert"], .error, [class*="error" i], [aria-invalid="true"], [aria-live]'))
+      .filter(vis).map(e => (e.innerText||'').replace(/\s+/g,' ').trim()).filter(t => t && t.length < 160);
+    const heading = (document.querySelector('h1, h2')||{}).innerText || '';
+    return { heading: heading.replace(/\s+/g,' ').trim(), fields, buttons, errors: [...new Set(errors)].slice(0,6) };
+  });
+}
+
+main().catch(e => { out({ ok:false, error:e.message.split('\n')[0] }); process.exit(1); });

@@ -1,0 +1,24 @@
+{
+  "name": "autojob",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Kiro-driven job search and application helper: Indeed search, employer ATS playbooks, a commute filter, and per-applicant profiles.",
+  "type": "commonjs",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "applicant": "node scripts/applicant.js",
+    "chrome": "node scripts/launch_chrome.js",
+    "jobs": "node scripts/jobs.js",
+    "resolve": "node scripts/resolve_addresses.js",
+    "commute": "node scripts/check_commute.js",
+    "verify": "node scripts/verify_shortlist.js",
+    "resume": "node scripts/extract_resume.js"
+  },
+  "dependencies": {
+    "dotenv": "^18.0.9",
+    "pdf-parse": "^2.4.5",
+    "playwright": "^1.64.1"
+  }
+}

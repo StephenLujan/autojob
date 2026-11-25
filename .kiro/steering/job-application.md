@@ -1,0 +1,203 @@
+---
+inclusion: auto
+name: Job application (apply from the shortlist, resumable)
+description: TASK 2, applying to jobs on the active applicant's shortlist through Indeed Easy Apply or an employer ATS. Covers the resumable status steps, the pw.js driving loop, filling rules (sourcing, resume upload, education, EEO, signatures, knockout screeners, logins), the submit policy, hard stops, and recording results. Load whenever filling out or submitting an application.
+---
+# TASK 2: apply to jobs on the shortlist
+
+One job at a time, start to finish. Answers come only from the applicant's
+`profile.js`, `notes.md` and `resume_text.txt` (read them in Step 0 of
+`job-hunting.md`). The resume to upload is `profile.resumeFile`; `pw.js upload`
+uses it by default.
+
+## The procedure
+
+**STEP 1: Pick the job.** Run `node scripts/jobs.js next` and branch on the
+returned status:
+- `shortlisted`: a new application. Go to STEP 2.
+- `applying:reached-ats`: a previous session reached the form. Open `ats.url` (or
+  the job URL), sign in if asked, and go to STEP 3. Don't restart from search.
+- `applying:form-filled`: a previous session filled everything. Open the form,
+  check every page is still filled, and go to STEP 4.
+- `next: null`: the shortlist is empty. Tell the user and offer TASK 1.
+
+**STEP 2: Open the job and reach the application.**
+1. Run `node scripts/pw.js goto https://www.indeed.com/viewjob?jk=<jobId>`, then
+   `read`. If it says "This job has expired", run
+   `node scripts/jobs.js set <jobId> expired` and go back to STEP 1.
+2. Re-check hard requirements in the posting: license, certification, required
+   years, age, needing a car. If the applicant clearly can't meet one, run
+   `jobs.js set <jobId> skipped --note "<why>"`, tell the user, and go to STEP 1.
+3. Click Apply.
+   - **Easy Apply** ("Apply now") opens Indeed smartapply. Run
+     `node scripts/jobs.js set <jobId> applying:reached-ats --ats-type indeed`.
+   - **"Apply on company site"** opens a new tab. Run `pw.js pages`, and
+     `keepOnly "<employer host>"` if the extra tabs confuse things. Identify the ATS
+     from the URL (table in `ats-playbooks.md`), then run
+     `node scripts/jobs.js set <jobId> applying:reached-ats --ats-type <Type> --ats-url "<url>"`.
+     Add `--req-id <id>` if a requisition number is visible.
+4. Read only the matching section of `ats-playbooks.md`.
+
+**STEP 3: Fill the form.** Use the driving loop and filling rules below, plus the
+ATS section. When every page is complete and valid, run
+`node scripts/jobs.js set <jobId> applying:form-filled`.
+
+**STEP 4: Review, then Submit.**
+1. Run `node scripts/pw.js screenshot review-<jobId>.png` and look at the image.
+   Check that the name, email, phone and work history are right, and that every
+   required section is present and not garbled. The text scan doesn't reliably
+   show prefilled values; the screenshot does.
+2. Apply the submit policy (`policies.submit`):
+   - `approve-each`: show the user what will be submitted: key answers, anything
+     inferred, judgment calls, and the screenshot path. Wait for their OK.
+   - `autonomous`: proceed.
+3. Click Submit, then confirm it worked. On Indeed, success is the URL
+   `…/post-apply` with "Your application has been submitted". On an ATS, look for
+   the confirmation text or page and take a screenshot of it.
+   - A CAPTCHA appearing on Submit is a hard stop (see below).
+
+**STEP 5: Record it.** Run
+`node scripts/jobs.js set <jobId> applied --method <indeed-easy-apply | company-site-<ats>> --note "<one line>"`.
+This updates `jobs.json`, `apply_log.json` and the shortlist row together.
+- Couldn't finish (broken posting, a wall that won't clear): run
+  `set <jobId> failed-abandoned --note "<reason>"`.
+- Decided not to apply: run `set <jobId> skipped --note "<reason>"`.
+
+**STEP 6: Report and continue.** Summarize for the user: what you entered,
+anything inferred, judgment calls (education branch, "Apply anyway", new answers
+saved to the profile). If `policies.confirmBeforeNextJob` is true, ask before
+starting the next job. Otherwise go to STEP 1.
+
+## The pw.js driving loop (every page)
+
+`pw.js` does ONE primitive per call and exits. You make every decision. Never put
+decision logic into a script loop: an old run-to-completion auto-filler failed by
+blindly re-clicking "Continue" into a validation error it couldn't see.
+
+1. Run `scan`. If a required field is missing from the list, or a value looks
+   off, run `read` to see the full text. `scan` misses custom controls and
+   question wording. If `scan` lists `frames`, the form may be inside an iframe:
+   repeat with `--frame "<url part>"`.
+2. Decide each value from the sources. Never fabricate.
+3. Act with the smallest primitive: `fill`, `selectRadio "<question>" "<option>"`,
+   `selectOption`, `check`/`uncheck`, `comboPickReal`, `clickSelector`.
+4. Click the advance button (Continue / Next / Save and Continue / Review), then
+   run `scan` or `url` to confirm it advanced. An unchanged URL or heading means it
+   did NOT advance: a required field is blocking. Find it with `read` and the
+   `errors` list. **Never re-click the same advance button blindly.**
+
+Control tips:
+- Custom dropdowns are often `div[role="combobox"]` or a button plus a listbox, and
+  don't appear as a `<select>`. A sign is that `read` shows "Choose an option"
+  but `scan` has no such field. Use `probeSelects` to find it, then
+  `comboPickReal "#id" "<option>"`. `listOptions` shows the options after opening.
+- `selectRadio` scopes to the question text you give. If it returns
+  `ambiguous`, or `scan` shows the wrong question changed, click the exact radio
+  with `clickSelector "#<id>"`.
+- `check` and `uncheck` match by label and fail when no label matches. They never
+  guess.
+- Dialogs: while `pw.js` is attached, `alert()` is accepted automatically and
+  reported under `dialogs`. A `confirm()` is dismissed unless you add
+  `--accept-dialogs`, or use `clickAccept "<css>"`.
+  A dialog that opens AFTER `pw.js` exits blocks the tab. Every later call then
+  fails with "a tab is not responding". Ask the user to click OK on the box in
+  the Chrome window, then continue. `upload` waits 4 s to catch late parser
+  alerts; after other actions that may alert late, wait a moment and run `scan`.
+- Keep one real content tab. Ignore recaptcha/blob/chrome:// tabs.
+
+## Filling rules
+
+**F1. Never invent.** Every value must come from `profile.js`, `notes.md`,
+`resume_text.txt`, or a rule in these docs. No source means STOP and ask the
+user. Quote exactly what the form asks. Never invent a date, number, employer,
+certification, degree, reference, or a yes/no about their history. A truthful "I
+don't know, please advise" always beats a confident wrong answer.
+
+**F2. Resume upload.**
+1. Prefer "Autofill with resume" or "Upload resume" over typing. Run `pw.js upload`;
+   pass the input's CSS as the second argument if there are several file inputs.
+2. Then take a screenshot and check first name, last name and email.
+   - All three filled: the parse worked. Fix only blanks and garble.
+   - Any blank: the parse failed. Fill contact fields from the profile.
+3. Work-history blocks are filled from `profile.workHistory` (title, employer,
+   dates), with duties paraphrased from `resume_text.txt`. Delete blocks the parser
+   invented.
+
+**F3. Common fields.**
+- Name, email, phone: when prefilled, confirm them; don't retype.
+- Address, work authorization, sponsorship, age, availability, start date: use
+  `profile.answers`.
+- Pay: use `answers.desiredPay`. When a number is required, give the number
+  stated there. With a range dropdown, pick the band containing it.
+- "How did you hear about us?": the truthful source, usually Indeed. Pick
+  "Indeed", or the job-board option closest to it.
+- Referral: `answers.referredByEmployee` (normally No).
+- Marketing, "contact me about other jobs" and SMS consent: follow
+  `answers.marketingConsent` (default No, never a knockout). Use `uncheck` on
+  pre-ticked boxes.
+- Acknowledgment boxes ("I have read…", "the information is accurate"): you may
+  tick these. They attest the applicant read a notice, and the facts come from
+  the profile.
+- Honeypot or anti-bot fields ("leave blank if human", odd hidden names like
+  `beecatcher`): leave BLANK.
+- Free-text experience answers: paraphrase the resume. Add no new facts.
+
+**F4. Education.** Never claim more than `highestEducation`.
+- If a "High School" option exists, use it.
+- If the degree list has only college degrees and the applicant has none, add no
+  entry. Selecting a degree they don't hold is falsification.
+- "Do you have a Bachelor's/Associate's degree?": answer from the profile.
+- Say which branch you took in the STEP 6 summary.
+
+**F5. EEO / self-identification.** Follow `policies.eeo`.
+- `decline`: pick "Decline to self-identify" / "I don't wish to answer" / "Prefer
+  not to say" on gender, race, ethnicity, veteran and disability.
+- `answer`: use `policies.eeoAnswers`. When ONE combined race/ethnicity field lists
+  "Hispanic or Latino" and `hispanicLatino` is yes, pick "Hispanic or Latino".
+  When there are TWO fields (race, plus a separate Hispanic/Latino question),
+  answer both.
+
+**F6. Knockout screeners.**
+- "How many years of X?": the literal truthful number from `experienceYears` or
+  the work history dates, even `0`.
+- Yes/no qualification questions get the truthful answer even if it filters the
+  applicant out.
+- Indeed may then show "Qualification check… Apply anyway". Follow
+  `policies.applyDespiteFailedScreener` (`ask` = ask the user). Applying anyway is
+  not misrepresentation; the honest answer stands. A following "Reason for
+  applying" box (`…/supporting-info`) is optional and not shared with the
+  employer: leave it blank.
+
+**F7. Signatures.** Follow `policies.typedSignature`.
+- `type-full-name`: type the applicant's real full name.
+- `ask`: stop and let the applicant sign.
+
+**F8. Logins and account walls** (usually not a stop).
+1. Sign in with `ATS_USERNAME` / `ATS_PASSWORD` from the applicant's `.env`. Load
+   them inside a script; never echo them.
+2. If no account exists, create one with the same credentials. Workday and iCIMS
+   accounts are per employer, so this is expected.
+3. If a site rejects the password's length or complexity, make a site-specific
+   one. Ask the user to save it in the applicant `.env` as `ATS_PASSWORD_<SITE>`
+   and note the site in `private.js` accounts (user ID only).
+4. Hand over to the applicant only for email verification, CAPTCHA, 2FA/OTP, or
+   SSO-only sign-in.
+5. Identity fragments (DOB, last 4 of SSN) live in `private.js`. Use them only
+   for portals that require them, never anywhere else.
+
+**F9. Save new standing answers.** When the applicant answers a question that
+will recur, add it to `profile.answers.other` (or the matching field) before
+moving on.
+
+## Hard stops and getting stuck
+
+- **Hard stops:** CAPTCHA/hCaptcha, email-verification links, 2FA/OTP, SSO-only
+  sign-in, a signature when the policy is `ask`, and any unsourceable field.
+  Pause and say exactly what you need.
+  - hCaptcha tokens expire in about 2 minutes. The applicant must solve it AND
+    click the Submit that triggered it.
+- **Stuck:** if the same action fails 2–3 times after fresh `scan`s, stop trying
+  variations. Report what you were doing, the error text, and the current URL,
+  and let the user decide. Blind retry loops burn the context window.
+- **Session died?** The `applying:*` status is the breadcrumb. Set it as soon as
+  it's true, so the next session's `jobs.js next` resumes in the right place.

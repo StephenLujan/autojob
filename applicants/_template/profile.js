@@ -1,0 +1,110 @@
+/**
+ * Applicant profile: the machine-readable source of truth for filling
+ * applications. Together with resume_text.txt (experience wording) and
+ * notes.md (applicant-specific decisions), it is the ONLY place the agent may
+ * take answers from.
+ *
+ * Conventions
+ *   'TODO'  = not filled in yet. `node scripts/applicant.js show` lists these.
+ *   null    = unknown. The agent must ASK the applicant when a form needs it,
+ *             never guess. Once answered, write the answer here.
+ *
+ * This file lives in applicants/<id>/, which is gitignored. Never commit it.
+ */
+module.exports = {
+  // ── Identity & contact ───────────────────────────────────────────────
+  firstName: 'TODO',
+  lastName: 'TODO',
+  preferredName: null,          // only if they go by something else
+  email: 'TODO',
+  phone: 'TODO',                // e.g. '(555) 555-0100'
+  phoneType: 'Mobile',
+  address: { street: 'TODO', city: 'TODO', state: 'TODO', zip: 'TODO' },
+  linkedin: null,
+
+  // Resume file in this folder. Employers see this filename, so a name like
+  // "Firstname Lastname Resume.pdf" looks better than "resume (3).pdf".
+  resumeFile: 'TODO.pdf',
+
+  // ── Experience (resume_text.txt is the ground truth for wording) ──────
+  workHistory: [
+    // Most recent first. end: 'YYYY-MM' or 'present'.
+    // { title: 'Shift Leader', employer: 'Example Co', location: 'City, ST', start: '2020-07', end: '2024-07' },
+  ],
+  education: [
+    // { school: 'Example High School', credential: 'High School Diploma', year: 2018, notes: '' },
+  ],
+  // Highest completed credential. Degree screeners are answered from this.
+  // Never claim more than this, even if a dropdown has no matching option.
+  highestEducation: 'TODO',
+  certifications: [],           // e.g. ['ServSafe Food Handler (exp. 2027-05)']
+  skills: [],
+  // Truthful years for "How many years of X experience?" screeners.
+  // Answer the literal number, even 0. Add entries as screeners come up.
+  experienceYears: {
+    // 'customer service': 6,
+  },
+  summary: '',                  // 2–4 sentences, paraphrased from the resume only
+
+  // ── Job search (TASK 1) ──────────────────────────────────────────────
+  search: {
+    titles: [],                 // Indeed queries, e.g. ['Cashier', 'Customer Service']
+    locations: [],              // e.g. ['Baltimore, MD']
+    radiusMiles: 25,
+    jobType: 'any',             // full-time | part-time | any
+    minPay: null,               // e.g. '$16/hr'; null = no filter
+    avoid: [],                  // roles/industries/employers they don't want
+  },
+
+  // ── Commute filter (check_commute.js) ────────────────────────────────
+  commute: {
+    origin: 'TODO',             // full street address the commute starts from
+    mode: 'TRANSIT',            // TRANSIT | DRIVE | BICYCLE | WALK | OFF (no filter)
+    maxMinutes: 45,
+    maxTransfers: 0,            // TRANSIT only. 0 = a single vehicle, no switching
+    hasCar: null,               // matters for "reliable transportation" screeners and mobile jobs
+    driversLicense: null,
+  },
+
+  // ── Standing screener answers ────────────────────────────────────────
+  answers: {
+    workAuthorized: null,       // legally authorized to work in the US?
+    requiresSponsorship: null,  // now or in the future?
+    over18: null,
+    over21: null,               // bartending/alcohol roles
+    availability: null,         // e.g. 'Any day, any shift, including holidays and weekends'
+    shiftsUnavailable: null,    // e.g. 'No Sundays before noon'; null = ask
+    startDate: 'Immediately',
+    desiredPay: null,           // e.g. "The posted range; if none, about $17/hr"
+    referredByEmployee: false,  // per job: answer No unless the applicant says otherwise
+    willingToRelocate: false,
+    marketingConsent: false,    // "contact me about other jobs / texts": default No
+    // Recurring questions the applicant has answered once go here, worded as
+    // the question, e.g. 'Have you worked for this company before?': 'No'.
+    // (Employer-specific questions still need a per-job check.)
+    other: {},
+  },
+
+  // ── Policies: how the agent behaves for THIS applicant ───────────────
+  policies: {
+    // approve-each: stop at every final Submit and show the applicant.
+    // autonomous:   the agent may click Submit once every field is sourced.
+    submit: 'approve-each',
+    confirmBeforeNextJob: true,
+    // decline: choose "decline to self-identify" on EEO questions.
+    // answer:  use eeoAnswers below.
+    eeo: 'decline',
+    eeoAnswers: { gender: null, race: null, hispanicLatino: null, veteran: null, disability: null },
+    // type-full-name: type "<firstName> <lastName>" into e-signature fields.
+    // ask:            stop and let the applicant sign.
+    typedSignature: 'ask',
+    // Indeed "Qualification check / Apply anyway" after a truthful knockout answer:
+    // ask | yes | no
+    applyDespiteFailedScreener: 'ask',
+  },
+
+  // ── Browser ──────────────────────────────────────────────────────────
+  // Each applicant needs a DIFFERENT port so two people's Chrome logins can
+  // never be confused. `applicant.js new` picks a free one.
+  browser: { cdpPort: 9222 },
+};
