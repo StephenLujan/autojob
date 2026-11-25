@@ -19,29 +19,34 @@ and job history.
 ## Requirements
 
 - Windows 10/11 (the steering assumes PowerShell; the scripts also run on macOS/Linux)
-- [Node.js](https://nodejs.org) 18 or newer
-- Google Chrome
 - Kiro
 - A Google Maps Platform API key with the **Routes API** enabled, if you use the
   commute filter
 
+Kiro installs the rest (Node.js 18+, the project's packages, Google Chrome) if
+they're missing.
+
 ## Setup
 
-```powershell
-git clone <this repo> C:\autojob
-cd C:\autojob
-npm install
-copy .env.example .env     # then put your GOOGLE_MAPS_API_KEY in .env
-```
+You don't need to be a developer.
 
-Open the folder in Kiro and say something like: **"Set up a new applicant from
-this resume"**, attaching or pointing at the PDF. Kiro creates
-`applicants/<id>/`, extracts the resume, drafts the profile, and asks the
-applicant what a resume can't answer: commute, availability, pay, work
-authorization, and how much autonomy Kiro gets. Then it opens a dedicated Chrome
-window for the applicant to sign in to Indeed.
+1. Get this folder onto the computer. Either clone it with Git, or on GitHub
+   click **Code → Download ZIP** and unzip it somewhere like `C:\autojob`. While
+   the repo is private, you need to be added as a collaborator to see it.
+2. Open the folder in Kiro and say: **"Set up autojob for me."** Kiro checks the
+   computer and installs anything missing (Node.js, then the project's packages
+   with `npm install`), explaining each step as it goes. It asks before
+   installing any program, and it creates the `.env` file for the Maps key.
+3. Kiro then sets up the applicant. Attach or point to their resume PDF. Kiro
+   creates `applicants/<id>/`, extracts the resume, drafts the profile, and asks
+   what a resume can't answer: commute, availability, pay, work authorization,
+   and how much autonomy Kiro gets. Then it opens a dedicated Chrome window for
+   the applicant to sign in to Indeed.
 
-Then:
+Developers can do step 2 by hand: `npm install`, then `copy .env.example .env`
+and add `GOOGLE_MAPS_API_KEY`.
+
+After setup:
 - **"Build a new shortlist"** searches, checks commutes, and writes
   `applicants/<id>/jobs/shortlist-YYYY-MM-DD.md`.
 - **"Apply to the next job on the shortlist"** works through it, one job at a

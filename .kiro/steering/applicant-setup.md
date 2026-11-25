@@ -1,9 +1,52 @@
 ---
 inclusion: auto
-name: Applicant setup (resume to profile, Chrome profile, keys)
-description: Creating a new applicant from a resume, interviewing them for what a resume can't answer, updating an applicant from a new resume, creating or recreating an applicant's dedicated Chrome profile and Indeed login, and setting up the Google Maps key. Load for any setup, onboarding, or "new person" task.
+name: Setup (new machine, new applicant, Chrome profile, keys)
+description: First-time machine setup for non-developers (installing Node.js/npm, running npm install, Chrome, the .env file), creating a new applicant from a resume, interviewing them for what a resume can't answer, updating an applicant from a new resume, creating or recreating an applicant's dedicated Chrome profile and Indeed login, and setting up the Google Maps key. Load for any setup, onboarding, or "new person" task.
 ---
-# Applicant setup
+# Setup
+
+## 0. First-time machine setup
+
+The people using this are usually not developers. Do every step yourself. Before
+each step, tell the user in one or two plain sentences what you're doing and
+why. For example: "I'm installing Node.js, the free program these scripts run
+on. Windows will ask you to allow it." Never ask them to type commands. Get
+their OK before installing any program on their computer.
+
+1. **Node.js 18 or newer** (npm comes with it).
+   - Check with `node --version`.
+   - If it's missing or older than v18, install it with
+     `winget install --id OpenJS.NodeJS.LTS -e --accept-source-agreements --accept-package-agreements`.
+     Windows shows a permission prompt, and the user clicks Yes.
+   - **No `winget`** (older Windows): run
+     `Start-Process "https://nodejs.org/en/download"`. Walk the user through
+     downloading and running the Windows Installer (.msi) with the default options.
+   - **Refresh PATH.** The open terminal won't see the new install. Refresh it with
+     `$env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')`,
+     then check `node --version` again. If it still isn't found, use the full path
+     `& "C:\Program Files\nodejs\node.exe"`, or ask the user to close and reopen Kiro.
+2. **Project packages.** In the repo root, run `npm.cmd install`.
+   - Tell the user it downloads the libraries the scripts need (Playwright and a
+     few others) into this folder's `node_modules`. Nothing is installed
+     system-wide. It takes a minute or two.
+   - Use `npm.cmd`, not `npm`. In PowerShell, plain `npm` is a script that Windows
+     often blocks ("running scripts is disabled on this system"). Don't change
+     the execution policy to get around that.
+   - Warnings are normal. Only lines starting with `npm error` mean it failed.
+   - Run it again after updating the repo if `package.json` changed.
+3. **Google Chrome.** Check that it's installed:
+   `Test-Path "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"`, and the
+   same under `${env:ProgramFiles(x86)}` and `$env:LOCALAPPDATA`. If none exist,
+   install it with
+   `winget install --id Google.Chrome -e --accept-source-agreements --accept-package-agreements`.
+4. **Secrets file.** If `.env` is missing, run `Copy-Item .env.example .env`.
+   - The Google Maps key comes from whoever runs this setup; it may be a helper's
+     key. Open the file for them (`notepad .env`) so they can paste it in, or
+     write it yourself if they give it to you.
+   - Without a key, everything works except the commute filter. Section D
+     explains how to get one.
+5. **Check:** `node scripts/applicant.js list` prints `"ok": true`. Tell the user
+   the computer is ready, then continue with section A.
 
 ## A. New applicant from a resume
 

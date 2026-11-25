@@ -14,6 +14,8 @@ Terms used in these docs:
 
 ## Step 0 (every session): pick the applicant and read their files
 
+0. **Is this computer set up?** If `node_modules/` or `.env` is missing, or
+   `node --version` fails, do section 0 of `applicant-setup.md` first.
 1. `node scripts/applicant.js list` shows every applicant and which one is active.
    If the user means someone else: `node scripts/applicant.js use <id>`.
    No applicants yet, or the user wants a new one: follow `applicant-setup.md`.
@@ -30,7 +32,7 @@ tracker and secrets.
 
 | Task | When | Read |
 |---|---|---|
-| SETUP | new applicant; new resume; recreate a Chrome profile; new Maps key | `applicant-setup.md` |
+| SETUP | new computer (install Node.js, packages); new applicant; new resume; recreate a Chrome profile; new Maps key | `applicant-setup.md` |
 | TASK 1: build a shortlist | find jobs, check commute, write a dated shortlist | `job-search.md` |
 | TASK 2: apply | work through the shortlist, one job at a time | `job-application.md` + one section of `ats-playbooks.md` |
 
@@ -91,7 +93,8 @@ tracker and secrets.
 ## Running scripts (Windows / PowerShell)
 
 Run from the repo root: `node scripts/<name>.js ...`. If `node` isn't on PATH,
-use `& "C:\Program Files\nodejs\node.exe" scripts/<name>.js ...`. Quote any
+use `& "C:\Program Files\nodejs\node.exe" scripts/<name>.js ...`. Run npm as
+`npm.cmd` (plain `npm` is often blocked by PowerShell's script policy). Quote any
 argument containing spaces. Every script accepts `--applicant <id>`. If you ever
 write JSON from PowerShell, use `[System.IO.File]::WriteAllText(...)`, not
 `Out-File` (it adds a BOM that breaks JSON parsing).
