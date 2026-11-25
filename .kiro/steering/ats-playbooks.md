@@ -91,6 +91,15 @@ Accept or close them first.
   click. Use `comboPickReal "<css>" "<option>" --frame "icims.com"`. The `<select>`
   underneath is empty until the widget opens; don't set it directly. If it still
   won't populate, ask the applicant to pick those 3 fields by hand.
+- **Returning candidate, signed out** (Navitus/Lumicera, 2026-11-25): Apply first
+  asks for Email + Phone, plus a Country Code widget (`comboPickReal "#dropdown"
+  "United States"`). Next then raised an hCaptcha challenge: a hand-over to the
+  applicant. After that you land on the iCIMS dashboard, not the job. Open
+  `/jobs/<id>/<slug>/candidate?from=login` to continue the application.
+- **Some question dropdowns are real `<select>`s** behind the widget (e.g.
+  Navitus Q18/Q80). `selectOption "<select id>" "<option text>"` sets them. Read
+  the full option list first: these questions often have several
+  near-identical options.
 - **Warm re-apply** (an account already exists at this employer) is smooth:
   - The profile is prefilled and there's NO hCaptcha (the button reads "Update
     Profile").
