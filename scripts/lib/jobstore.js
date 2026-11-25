@@ -5,6 +5,11 @@
  * different boards never collide. Records also carry `board` and `nativeId`.
  * `dupKey` (title|company|city) flags the same posting found on two boards.
  *
+ * Follow-ups: when a job becomes `applied`, every follow-up its board declares
+ * (board.afterApply, e.g. MWEJobs' "record the application in MWE") is added
+ * to job.followUps as pending. `jobs.js next` serves pending follow-ups before
+ * any new application, so a session that dies after Submit can't lose them.
+ *
  * jobs.json is the source of truth for every job's status. Change status ONLY
  * through setStatus() (or `node scripts/jobs.js set ...`), which:
  *   - updates EVERY record with that jobId (duplicates can exist),
@@ -28,6 +33,20 @@ const STATUSES = [
   'expired',
 ];
 const CLOSED = new Set(['applied', 'skipped', 'failed-abandoned', 'expired']);
+const FOLLOWUP_STATES = ['pending', 'done', 'not-needed', 'not-possible'];
+
+// Facts verified from a posting, settable with `jobs.js annotate`. value check = allowed values or null (free).
+const ANNOTATIONS = {
+  workplace: ['remote', 'hybrid', 'onsite', 'unknown'],
+  employment: ['permanent', 'contract', 'contract-to-hire', 'temporary', 'part-time', 'unknown'],
+  clearance: ['none', 'must-obtain', 'active-required', 'unknown'],
+  degree: ['not-required', 'preferred', 'or-equivalent', 'required', 'unknown'],
+  matchScore: null,
+  fitNote: null,
+  boardRef: null,       // the board's own reference number (e.g. an MWE job order id)
+};
+// Card fields a board may not overwrite.
+const RESERVED = new Set(['jobId', 'board', 'nativeId', 'status', 'statusDate', 'statusNote', 'followUps', 'dupKey', 'foundDate']);
 
 function readJson(file, fallback) {
   if (!fs.existsSync(file)) return fallback;
@@ -59,6 +78,61 @@ function appendLog(paths, entry) {
   writeJson(paths.applyLog, log);
 }
 
+/** Follow-ups a board requires after applying (empty for unknown boards). */
+function boardFollowUps(boardId) {
+  try {
+    return (require('./boards').get(boardId).afterApply || []).map(f => ({ id: f.id, label: f.label, state: 'pending' }));
+  } catch { return []; }
+}
+
+function mergeFollowUps(existing, wanted) {
+  const list = Array.isArray(existing) ? existing.map(f => ({ ...f })) : [];
+  for (const f of wanted) if (!list.some(x => x.id === f.id)) list.push(f);
+  return list;
+}
+
+/** [{ job, followUp }] for every pending follow-up, oldest application first. */
+function pendingFollowUps(jobs) {
+  const out = [];
+  for (const j of uniqueJobs(jobs)) for (const f of j.followUps || []) if (f.state === 'pending') out.push({ job: j, followUp: f });
+  return out.sort((a, b) => String(a.job.appliedDate || '').localeCompare(String(b.job.appliedDate || '')));
+}
+
+/** Mark one follow-up done / not-needed / not-possible on every record with this jobId. */
+function setFollowUp(paths, jobs, jobId, followUpId, state, note) {
+  if (!FOLLOWUP_STATES.includes(state)) throw new Error(`Follow-up state must be one of: ${FOLLOWUP_STATES.join(', ')}`);
+  const matches = jobs.filter(j => j.jobId === jobId);
+  if (!matches.length) throw new Error(`No job with jobId "${jobId}"`);
+  const has = (matches[0].followUps || []).some(f => f.id === followUpId);
+  if (!has) throw new Error(`Job ${jobId} has no follow-up "${followUpId}". It has: ${(matches[0].followUps || []).map(f => f.id).join(', ') || '(none)'}`);
+  for (const j of matches) {
+    j.followUps = j.followUps.map(f => f.id === followUpId ? { ...f, state, date: localDate(), ...(note ? { note } : {}) } : f);
+  }
+  saveJobs(paths, jobs);
+  appendLog(paths, { jobId, board: matches[0].board, title: matches[0].title, company: matches[0].company, followUp: followUpId, state, ...(note ? { note } : {}) });
+  return matches[0];
+}
+
+/** Record facts verified from the posting (see ANNOTATIONS) on every record with this jobId. */
+function annotate(paths, jobs, jobId, fields) {
+  const matches = jobs.filter(j => j.jobId === jobId);
+  if (!matches.length) throw new Error(`No job with jobId "${jobId}"`);
+  for (const [k, v] of Object.entries(fields)) {
+    if (!(k in ANNOTATIONS) && k !== 'ats') throw new Error(`Unknown annotation "${k}". Known: ${Object.keys(ANNOTATIONS).join(', ')}, ats`);
+    const allowed = ANNOTATIONS[k];
+    if (allowed && !allowed.includes(v)) throw new Error(`${k} must be one of: ${allowed.join(', ')}`);
+  }
+  for (const j of matches) {
+    for (const [k, v] of Object.entries(fields)) {
+      if (k === 'ats') j.ats = { ...(j.ats || {}), ...v };
+      else j[k] = k === 'matchScore' ? Number(String(v).replace('%', '')) : v;
+    }
+  }
+  saveJobs(paths, jobs);
+  appendLog(paths, { jobId, board: matches[0].board, title: matches[0].title, company: matches[0].company, annotate: fields });
+  return matches[0];
+}
+
 /** Normalized title|company|city, used to spot one posting listed on several boards. */
 function dupKey(job) {
   const norm = v => String(v || '').toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]+/g, ' ').trim();
@@ -85,7 +159,10 @@ function addJobs(paths, board, cards, extra = {}) {
     const jobId = `${board.id}:${c.nativeId}`;
     if (byId.has(jobId)) continue;
     byId.add(jobId);
+    const extraCardFields = Object.fromEntries(Object.entries(c).filter(([k, v]) =>
+      !RESERVED.has(k) && !['nativeId', 'title', 'company', 'location', 'salary', 'url'].includes(k) && v !== '' && v != null));
     const rec = {
+      ...extraCardFields,
       jobId, board: board.id, nativeId: String(c.nativeId),
       title: c.title || '', company: c.company || '', location: c.location || '', salary: c.salary || '',
       url: c.url || board.jobUrl(c.nativeId),
@@ -150,7 +227,10 @@ function setStatus(paths, jobs, jobId, status, extra = {}) {
     if (extra.note !== undefined) j.statusNote = extra.note;
     if (extra.ats) j.ats = { ...(j.ats || {}), ...extra.ats };
     if (extra.method) j.applyMethod = extra.method;
-    if (status === 'applied') j.appliedDate = localDate();
+    if (status === 'applied') {
+      j.appliedDate = localDate();
+      j.followUps = mergeFollowUps(j.followUps, boardFollowUps(j.board));
+    }
     if (extra.shortlistRank !== undefined) j.shortlistRank = extra.shortlistRank;
     if (extra.shortlistDate !== undefined) j.shortlistDate = extra.shortlistDate;
   }
@@ -202,6 +282,7 @@ function updateShortlistRow(paths, jobId, status) {
 }
 
 module.exports = {
-  STATUSES, CLOSED, readJson, writeJson, loadJobs, saveJobs, appendLog,
+  STATUSES, CLOSED, FOLLOWUP_STATES, ANNOTATIONS, readJson, writeJson, loadJobs, saveJobs, appendLog,
   dupKey, addJobs, activeTwins, uniqueJobs, statusOf, setStatus, updateShortlistRow,
+  boardFollowUps, mergeFollowUps, pendingFollowUps, setFollowUp, annotate,
 };

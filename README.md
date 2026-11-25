@@ -57,12 +57,18 @@ After setup:
 | Board | id | Notes |
 |---|---|---|
 | Indeed | `indeed` | Search, address lookup, Easy Apply |
+| MWEJobs (Maryland Workforce Exchange) | `mwejobs` | Form-based search, hands off to employer sites, records each application on MWE afterwards |
 
 Each board is one module in `scripts/boards/<id>.js` plus one steering doc,
 `.kiro/steering/board-<id>.md`. To add one, ask Kiro to "add support for
 <board>"; the pattern and checklist are in
 `.kiro/steering/adding-a-job-board.md`. Applicants choose boards with
 `search.boards` in their profile.
+
+Optional **screening filters** (`scripts/filters/<id>.js`, enabled per applicant
+with `search.filters`) sort jobs before anyone reads them. `clearance` sets aside
+jobs that need an active security clearance, which is most software jobs near
+DC/Baltimore.
 
 ## How it's organized
 

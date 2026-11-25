@@ -1,0 +1,105 @@
+/**
+ * MWEJobs (Maryland Workforce Exchange, mwejobs.maryland.gov) board module.
+ * Interface: scripts/boards/_template.js. Steering: .kiro/steering/board-mwejobs.md
+ *
+ * MWE is an ASP.NET "VOS" site with a session guard: deep links to search,
+ * menu or results pages bounce to a time-out page and log you out. Safe to open
+ * directly: the login page, the search FORM (searchFormUrl), and job detail
+ * links (jobdetails.aspx?enc=...). So searching is form-based, and paging is
+ * client-side JavaScript (the URL doesn't change).
+ *
+ * Observed 2026-11-25 (results page joblistsplit.aspx):
+ *   card  = div.JCard#JCard_<MWE job id> (also in onclick selectJobCard(this, <id>, ...))
+ *   title = .JCardHeader2, employer = .JCardEmployer, salary = .Salary,
+ *   "<occupation> - <City, ST>" = .JCardOccArea, "<source type> - <age>" = .JCardSrcPst,
+ *   snippet = .JCardDescription, "View Full Details" = a[href*="jobdetails.aspx"] inside the card,
+ *   "Expressed Interest" badge = .JCardApplied .badge (visibility hidden when not applied)
+ */
+module.exports = {
+  id: 'mwejobs',
+  name: 'MWEJobs',
+  hosts: ['mwejobs.maryland.gov'],
+
+  loginUrl: 'https://mwejobs.maryland.gov/vosnet/LoginIntro2.aspx',
+  accountUrl: 'https://mwejobs.maryland.gov/vosnet/jobbanks/jobsearchcriteriaquick.aspx',
+  searchFormUrl: 'https://mwejobs.maryland.gov/vosnet/jobbanks/jobsearchcriteriaquick.aspx',
+  signedOutUrl: /LoginIntro2\.aspx|timeout|sessionexpired/i,
+  // Guests see a "Sign In" item in the top menu. (A dropped session can still
+  // show "Sign Out", so that link proves nothing.)
+  signedIn: () => !Array.from(document.querySelectorAll('a, button')).some(a => /^sign in$/i.test((a.innerText || '').trim())),
+
+  searchUrl: null,
+  // MWE job URLs only come from a results card ("View Full Details"); there is
+  // no URL built from the id alone. Re-find a job by searching its title.
+  jobUrl: () => null,
+
+  nextPageSelector: 'a[id^="nextPage"][id$="_cardList"]',
+  blockedText: /session (?:has )?(?:timed out|expired)|your session timed out/i,
+  expiredText: /no longer available|job order (?:is |has been )?closed|has been filled|this job has expired/i,
+  pageDelayMs: [3000, 6000],
+  settleMs: 2500,
+
+  extractCards: () => Array.from(document.querySelectorAll('.JCard[id^="JCard_"]')).map(card => {
+    const txt = sel => ((card.querySelector(sel) || {}).innerText || '').replace(/\s+/g, ' ').trim();
+    const occ = txt('.JCardOccArea');
+    const dash = occ.lastIndexOf(' - ');
+    const src = txt('.JCardSrcPst');
+    const sdash = src.lastIndexOf(' - ');
+    const link = card.querySelector('a[href*="jobdetails.aspx"]');
+    const badge = card.querySelector('.JCardApplied .badge');
+    const match = (card.innerText.match(/You match (\d+)% of the Skills Required/) || [])[1];
+    return {
+      nativeId: card.id.replace('JCard_', ''),
+      title: txt('.JCardHeader2'),
+      company: txt('.JCardEmployer'),
+      location: dash > -1 ? occ.slice(dash + 3) : occ,
+      occupation: dash > -1 ? occ.slice(0, dash) : '',
+      salary: /not available/i.test(txt('.Salary')) ? '' : txt('.Salary'),
+      url: link ? link.href : '',
+      source: sdash > -1 ? src.slice(0, sdash) : src,
+      postedAge: sdash > -1 ? src.slice(sdash + 3) : '',
+      cardText: txt('.JCardDescription').replace(/\\n/g, ' ').slice(0, 800),
+      expressedInterest: !!badge && getComputedStyle(badge).visibility !== 'hidden',
+      ...(match ? { matchScore: Number(match) } : {}),
+    };
+  }).filter(j => j.nativeId && j.title),
+
+  applyControlSelector: '#ctl00_Main_content_JAapplybutton',
+  // MWE's Apply always hands off to the source site (employer ATS or another board).
+  applyType: () => {
+    const btn = document.querySelector('#ctl00_Main_content_JAapplybutton');
+    const texts = Array.from(document.querySelectorAll('input[type="submit"], button, a')).map(e => (e.value || e.innerText || '').trim()).filter(t => /apply/i.test(t));
+    return { type: btn ? 'company-site' : texts.length ? 'unclear' : 'none', texts: [...new Set(texts)].slice(0, 8) };
+  },
+
+  actions: {
+    showAll: {
+      description: 'Results page: show 100 cards per page (fewer pages to read).',
+      waitForNavigation: false,
+      run: () => {
+        const item = document.querySelector('a.dropdown-item[onclick*="pageLen(100)"]');
+        if (!item) return 'no page-size menu on this page';
+        item.click();
+        return 'page size set to 100';
+      },
+    },
+    applyHere: {
+      description: 'Job detail page: run the Apply postback in THIS tab (popup-proof). Registers interest with MWE and goes on to the source site.',
+      waitForNavigation: true,
+      run: () => {
+        if (typeof window.__doPostBack !== 'function' || !document.querySelector('#ctl00_Main_content_JAapplybutton')) {
+          return 'not an MWE job detail page with an Apply button';
+        }
+        if (window.theForm) window.theForm.target = '_self';
+        window.PostToNewWindow = function () { if (window.theForm) window.theForm.target = '_self'; };
+        window.ConfirmRegistration = function () { return true; };
+        setTimeout(() => window.__doPostBack('ctl00$Main_content$JAapplybutton', ''), 50);
+        return 'apply postback sent';
+      },
+    },
+  },
+
+  afterApply: [
+    { id: 'mwe-record', label: 'Record the application in MWEJobs (board-mwejobs.md, "After applying")' },
+  ],
+};

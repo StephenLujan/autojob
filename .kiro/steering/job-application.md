@@ -1,7 +1,7 @@
 ---
 inclusion: auto
 name: Job application (apply from the shortlist, resumable)
-description: TASK 2, applying to jobs on the active applicant's shortlist through a job board's own apply form or an employer ATS. Covers the resumable status steps, the pw.js driving loop, filling rules (sourcing, resume upload, education, EEO, signatures, knockout screeners, logins), the submit policy, hard stops, and recording results. Load whenever filling out or submitting an application.
+description: TASK 2, applying to jobs on the active applicant's shortlist through a job board's own apply form or an employer ATS. Covers the resumable status steps, after-apply follow-ups (e.g. recording on MWEJobs), the pw.js driving loop, filling rules (sourcing, resume upload, education, EEO, signatures, knockout screeners, logins, AI-use attestations), the submit policy, CAPTCHA-on-submit handling, hard stops, and recording results. Load whenever filling out or submitting an application.
 ---
 # TASK 2: apply to jobs on the shortlist
 
@@ -12,8 +12,16 @@ uses it by default.
 
 ## The procedure
 
-**STEP 1: Pick the job.** Run `node scripts/jobs.js next` and branch on the
-returned status:
+**STEP 1: Pick the job.** Run `node scripts/jobs.js next`.
+
+If it returns a `followUp`, the job is ALREADY applied to. Do NOT apply
+again. Do that follow-up as the job's board doc describes (its "After
+applying" section), then run
+`node scripts/jobs.js followup <jobId> <followUpId> done --note "<what you did>"`.
+Use `not-needed` or `not-possible` with a reason if it truly can't be done.
+Then run `next` again.
+
+Otherwise, branch on the returned status:
 - `shortlisted`: a new application. Go to STEP 2.
 - `applying:reached-ats`: a previous session reached the form. Open `ats.url` (or
   the job URL), sign in if asked, and go to STEP 3. Don't restart from search.
@@ -54,7 +62,10 @@ board doc's Apply section or the ATS section. When every page is complete and va
    - `approve-each`: show the user what will be submitted: key answers, anything
      inferred, judgment calls, and the screenshot path. Wait for their OK.
    - `autonomous`: proceed.
-3. Click Submit, then confirm it worked. The board doc or ATS section names
+3. Click Submit, then confirm it worked. (CAPTCHA on Submit: see "CAPTCHA on
+   Submit" below. The applicant clicks Submit in that case.)
+   A click whose navigation times out may still have worked, especially on
+   older ASP.NET sites. Check with `url` or `read` before clicking again. The board doc or ATS section names
    the success signal; otherwise look for a confirmation page or text. Take a
    screenshot of it.
    - A CAPTCHA appearing on Submit is a hard stop (see below).
@@ -63,14 +74,25 @@ board doc's Apply section or the ATS section. When every page is complete and va
 `node scripts/jobs.js set <jobId> applied --method <board>-apply|company-site-<ats> --note "<one line>"`
 (Indeed's form uses `indeed-easy-apply`).
 This updates `jobs.json`, `apply_log.json` and the shortlist row together.
+- If the output shows `followUps` (the job's board requires them, e.g. MWEJobs
+  records every application found there), do each one NOW. Use the board doc's
+  "After applying" section. Mark each with `jobs.js followup <jobId> <id> done`.
+  The follow-ups are required, not optional. If the session dies first,
+  `jobs.js next` hands them to the next session before anything else.
+- Never record an application on a board unless it was actually submitted.
 - Couldn't finish (broken posting, a wall that won't clear): run
   `set <jobId> failed-abandoned --note "<reason>"`.
 - Decided not to apply: run `set <jobId> skipped --note "<reason>"`.
 
 **STEP 6: Report and continue.** Summarize for the user: what you entered,
 anything inferred, judgment calls (education branch, "Apply anyway", new answers
-saved to the profile). If `policies.confirmBeforeNextJob` is true, ask before
-starting the next job. Otherwise go to STEP 1.
+saved to the profile).
+- If `policies.jobsPerSession` is set and reached, STOP. One exception: another
+  job at the SAME employer on an iCIMS or Eightfold site the applicant just used
+  is nearly free (the profile carries over), so it may continue. Keep going
+  past the limit only if the user explicitly asked for a batch.
+- If `policies.confirmBeforeNextJob` is true, ask before starting the next job.
+- Otherwise go to STEP 1.
 
 ## The pw.js driving loop (every page)
 
@@ -177,8 +199,12 @@ don't know, please advise" always beats a confident wrong answer.
 - `ask`: stop and let the applicant sign.
 
 **F8. Logins and account walls** (usually not a stop).
-1. Sign in with `ATS_USERNAME` / `ATS_PASSWORD` from the applicant's `.env`. Load
-   them inside a script; never echo them.
+1. Sign in with `ATS_USERNAME` / `ATS_PASSWORD` from the applicant's `.env`:
+   `pw.js fillSecret "<username field>" ATS_USERNAME`, then
+   `pw.js fillSecret "<password field>" ATS_PASSWORD`. `fillSecret` reads the
+   value from the `.env` and never prints it. Never pass a password to `fill` or
+   paste it into chat. A board's own login (e.g. MWEJobs) uses that board's
+   variables, as its doc says.
 2. If no account exists, create one with the same credentials. Workday and iCIMS
    accounts are per employer, so this is expected.
 3. If a site rejects the password's length or complexity, make a site-specific
@@ -193,13 +219,30 @@ don't know, please advise" always beats a confident wrong answer.
 will recur, add it to `profile.answers.other` (or the matching field) before
 moving on.
 
+**F10. AI-use attestations.** Some forms ask the applicant to promise they
+"will not use AI tools/assistants" to complete the application. An
+agent-filled application can't truthfully say yes. Stop and ask the applicant
+how to answer. Don't tick it to get past a required field.
+
 ## Hard stops and getting stuck
 
 - **Hard stops:** CAPTCHA/hCaptcha, email-verification links, 2FA/OTP, SSO-only
-  sign-in, a signature when the policy is `ask`, and any unsourceable field.
-  Pause and say exactly what you need.
-  - hCaptcha tokens expire in about 2 minutes. The applicant must solve it AND
-    click the Submit that triggered it.
+  sign-in, a signature when the policy is `ask`, an AI-use attestation, and any
+  unsourceable field. Pause and say exactly what you need.
+- **CAPTCHA on Submit** (applies to every applicant and every submit policy):
+  1. Fill everything, so the only things left are the CAPTCHA and the final
+     Submit.
+  2. Then hand over. Tell the applicant: "Please solve the CAPTCHA and click
+     Submit yourself in the Chrome window, then tell me when it's done."
+     CAPTCHA tokens expire in about 2 minutes, and the applicant may not be
+     watching. If you click Submit for them after they solve it, the token can
+     expire in between.
+  3. Don't click Submit again yourself after they've solved it.
+  4. When they say it's done, confirm the success page (`read`/`screenshot`)
+     and continue with STEP 5. If it failed, re-check the form (some sites
+     clear the resume or fields on a failed submit) and hand over again.
+  - The same goes for a CAPTCHA on any step that saves the form (e.g. iCIMS
+    "Submit Profile").
 - **Stuck:** if the same action fails 2–3 times after fresh `scan`s, stop trying
   variations. Report what you were doing, the error text, and the current URL,
   and let the user decide. Blind retry loops burn the context window.

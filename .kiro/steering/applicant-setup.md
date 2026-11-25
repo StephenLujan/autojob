@@ -15,6 +15,9 @@ their OK before installing any program on their computer.
 
 1. **Node.js 18 or newer** (npm comes with it).
    - Check with `node --version`.
+   - On Linux, use the distro's package manager (e.g. `sudo dnf install nodejs`)
+     instead of the Windows steps below. Inside a distrobox or toolbox
+     container, install it in the container.
    - If it's missing or older than v18, install it with
      `winget install --id OpenJS.NodeJS.LTS -e --accept-source-agreements --accept-package-agreements`.
      Windows shows a permission prompt, and the user clicks Yes.
@@ -85,7 +88,18 @@ their OK before installing any program on their computer.
      roles, industries, shifts).
    - **Job boards:** which boards to search. `applicant.js show` lists the
      available ones under `boards.available`. Do they already have accounts on
-     them? This fills `search.boards`.
+     them? This fills `search.boards`. A board with its own username/password
+     login (e.g. MWEJobs) needs those credentials in the applicant `.env`, under
+     the names its board doc gives.
+   - **Workplace and employment:** remote, hybrid, onsite? Permanent only, or
+     contract and temporary too? These fill `search.workplace` and
+     `search.employment`. For hybrid/onsite, the commute questions above apply.
+   - **Screening filters:** list the files in `scripts/filters/` and ask about
+     any that fit. For example `clearance` suits someone without an active
+     security clearance searching near DC/Baltimore. This fills `search.filters`.
+   - **Batch size:** how many keepers per shortlist run (`search.shortlistTarget`)
+     and applications per session (`policies.jobsPerSession`). Leave both `null`
+     for no limit.
    - **Policies:** approve each Submit, or let Kiro submit once every field is
      sourced? EEO questions: decline, or answer (and if so, their answers)? Type
      their name into e-signature fields, or stop so they sign? When a truthful

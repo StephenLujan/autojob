@@ -1,0 +1,192 @@
+---
+inclusion: auto
+name: Job board - MWEJobs (Maryland Workforce Exchange)
+description: MWEJobs (mwejobs.maryland.gov) username/password sign-in, the session guard and silent guest drops, the form-based search and result cards, job detail pages, the popup-proof Apply that hands off to the employer site, and the REQUIRED after-applying step of recording each submitted application in MWEJobs. Load whenever a task searches MWEJobs, opens MWE job pages, applies to a job found on MWEJobs, or records an application in MWEJobs.
+---
+# Job board: MWEJobs (Maryland Workforce Exchange)
+
+Module: `scripts/boards/mwejobs.js` (id `mwejobs`). Job ids are
+`mwejobs:<MWE job id>`; the number is in each result card's id
+(`JCard_<id>`). Job pages are `jobdetails.aspx?enc=…` links taken from result
+cards ("View Full Details").
+
+MWE is an older ASP.NET site. Three things shape everything below:
+- **A session guard.** Opening the wrong page by URL logs the user out.
+- **Silent drops to guest.** Sessions drop to guest without warning.
+- **Postback timeouts.** Postbacks can report a timeout even though they worked.
+
+## Account and sign-in
+
+MWE uses a plain username and password (no Google), so you sign in yourself.
+The credentials are in the applicant's `.env` as `MWE_USERNAME` / `MWE_PASSWORD`.
+1. `node scripts/pw.js goto "https://mwejobs.maryland.gov/vosnet/LoginIntro2.aspx"`
+2. `node scripts/pw.js fillSecret "^User Name" MWE_USERNAME`
+3. `node scripts/pw.js fillSecret "^Password" MWE_PASSWORD`
+4. `node scripts/pw.js clickSelector "#ctl00_Main_content_cmdLoginButt"`, wait a few
+   seconds, then `read`.
+   - **"Your login information is incorrect": STOP after ONE failure.**
+     Repeated failures can lock the account. Ask the applicant to sign in by
+     hand in the Chrome window, or to update the `.env`.
+   - A CAPTCHA or 2FA at login is a hard stop.
+
+`node scripts/pw.js session mwejobs` reports `signedIn: false` while the top menu
+shows "Sign In". (Observed as a guest on 2026-11-25; confirm the signed-in
+reading the first time you're logged in.)
+
+**The session drops to guest silently** every ~10–15 minutes and after any
+time-out bounce, even while a "Sign Out" link still shows.
+- How to tell: `session mwejobs` says `signedIn: false`, or Apply won't register
+  interest.
+- What to do: sign in again and carry on. Several re-logins per session is normal.
+
+Searching works as a guest. Registering interest (Apply) and recording an
+application need a signed-in session.
+
+## Session guard: what you may open by URL
+
+- **Safe:** the login page, the search form
+  `https://mwejobs.maryland.gov/vosnet/jobbanks/jobsearchcriteriaquick.aspx`, and
+  job detail links (`jobdetails.aspx?enc=…`) taken from result cards.
+- **Never type these URLs:** results pages (`joblistsplit.aspx`, `joblist.aspx`
+  with parameters, `jobsearch.aspx`), menu pages, `applicationsx.aspx`, folders.
+  They bounce to a Time Out page and LOG THE USER OUT. Reach them by clicking
+  links on the page.
+- **Postbacks can time out and still work.** An ASP.NET postback (Search, Save,
+  Apply) can report a navigation timeout although it succeeded. Check `url` or
+  `read` before trying again.
+
+## Searching (the form)
+
+1. `node scripts/pw.js search mwejobs "<title>" "<location>"` opens the
+   Standard search form and returns `form: true`.
+2. Fill it. These ids were stable on 2026-11-25:
+   - `pw.js fill "^Job Title, Company" "<title>"`
+   - `pw.js fill "^City, State, County" "Baltimore, MD"`. Include the state. A
+     city alone opens a "Refine Location Search" dialog; then click the button
+     named exactly that city: `pw.js clickExact "Baltimore, MD"`.
+   - `pw.js selectOption ctl00_Main_content_ddlWithin "Last 30 days"` (Today … Last 12 months)
+   - Optional: `pw.js selectOption ctl00_Main_content_ddlOccGroup "Computer and Mathematical Occupations"`
+     (the occupation group for the target roles).
+   - Leave the defaults alone: 25-mile radius, Onsite/Hybrid/Remote all
+     checked, Sources (Gig and Volunteer start unchecked).
+   - Ignore the header search bar (`#univsearchtxtkeyword`, "Keywords" /
+     "Location"). It's a different widget.
+3. Submit: `pw.js clickSelector "#ctl00_Main_content_btnSearch"`, wait about 6
+   seconds, then `pw.js url`. The title should be "MWEJobs - Job Search Results".
+4. `pw.js boardAction mwejobs showAll` switches to 100 cards per page (the
+   default is 10). Wait a few seconds.
+5. `pw.js extractJobs` reads up to 100 cards: title, employer, location, salary,
+   occupation, source type, age, snippet (`cardText`), match score, and whether
+   interest was already expressed.
+6. `pw.js nextPage`, then `extractJobs` again. Paging is JavaScript: the URL
+   never changes, and a 100-card page takes 10–30 s to render. `nextPage` waits
+   until the cards change.
+
+What to expect:
+- A search for "software engineer" within 25 miles of Baltimore over the last
+  30 days returns about 2,000 jobs (21 pages of 100). Most are defense-corridor
+  roles (Fort Meade, Annapolis Junction). With the `clearance` filter, about 80%
+  are screened out (706 jobs → 131 left on 2026-11-25).
+- Results are sorted by relevance. The same posting often appears several times
+  as reposts; `possibleDuplicateOf` flags them.
+- Cards show the source TYPE (Job Distributor, Corporate, Recruiter, Private Job
+  Board, National Labor Exchange), not the site. "Private Job Board" mixes
+  ClearanceJobs and Dice; Dice hides clearance lines in a skills blob.
+- The card summary and its "Work Onsite" icon are unreliable. Verify from the
+  description (`job-search.md` step 6).
+- "You match N% of the Skills Required" compares the job to the applicant's MWE
+  profile. It shows 0% when signed out.
+
+## Job pages
+
+- Open with `pw.js goto "<job url>"` (the card's View Full Details link). Read
+  the "Job Description" section. Ignore the "Other Local Jobs from <employer>"
+  carousel.
+- The page also lists the source ("Source: Job Distributor  Web Site:
+  www.ziprecruiter.com  …  Job #: …"), work type, schedule, job type and posted date.
+- **There are no street addresses, only the city.** `resolve_addresses.js` will
+  report "no street address". For a hybrid or onsite job, look up the employer's
+  office (`job-search.md` step 5).
+- **Stored detail links** reopened fine later in the same session. Whether they
+  survive into a new session is unverified. If one opens the wrong job or an
+  error, re-find the job by searching its exact title (plus the employer).
+
+## Apply (MWE hands off to the source site)
+
+MWE has no application form of its own. Apply registers the applicant's
+interest with MWE, then sends them to the source. That is either the employer's
+application site, or a chain of redirects (e.g. `<employer>.dejobs.org` →
+`rr.jobsyn.org` → the employer's careers page → its ATS, or ZipRecruiter).
+Sign in first.
+
+1. On the job page, run `pw.js boardAction mwejobs applyHere`. It runs MWE's Apply
+   postback in the same tab, because Chromium blocks MWE's popup. `navigated: true`
+   means it left MWE.
+   - `navigated: false`, or you're back on the job page: the session has probably
+     dropped to guest. Sign in again, reopen the job, and repeat. It often takes
+     two passes.
+   - New tabs may open. Run `pw.js pages`; `pw.js` acts on the newest real tab.
+2. Click through each "Apply Now" redirect until you reach the employer's
+   application. Then run
+   `jobs.js set <jobId> applying:reached-ats --ats-type <ATS> --ats-url "<url>"` and
+   follow `ats-playbooks.md`.
+3. **MWE-hosted postings** (source "MWEJobs") lead to a "How to Apply" page with
+   "Apply at Company Website". Click it; the same steps follow.
+4. **Dead employer link** (404, "position filled", or a bounce to a generic
+   search page): run `jobs.js set <jobId> failed-abandoned --note "employer apply link dead"`.
+   Do NOT record it on MWE.
+
+If the applicant applied on the employer's site directly (for example because
+Apply would never register), MWE has no interest on record. Step 2 of "After
+applying" registers it first.
+
+## After applying: record the application on MWEJobs (REQUIRED, follow-up `mwe-record`)
+
+Every job found on MWEJobs that was actually submitted is recorded on MWE as a
+work-search record. `jobs.js` adds this follow-up when the job is marked
+`applied`, and `jobs.js next` keeps serving it until it's done. Only record real
+submissions, never an attempt that didn't go through.
+
+These steps come from the 2026-10/11 sessions. Re-check field names with
+`scan` the first time.
+1. Make sure you're signed in (sign in again if needed). Open the job page from
+   its stored URL, or re-find it by searching.
+2. Click the on-page link: `pw.js click "Track your application status"`. It
+   goes to `applicationsx.aspx`; never type that URL. If the link is missing,
+   interest never registered:
+   1. Run `pw.js boardAction mwejobs applyHere` once. This registers interest
+      and may open the employer's site. Return with `pw.js keepOnly "mwejobs"`.
+   2. Reload the job page (`pw.js goto "<job url>"`). The link should now appear.
+3. On the record form:
+   - **Interest level:** leave "Interested".
+   - **"Did you contact this employer?"** Yes. Click the "Yes" LABEL. That
+     reveals the Application Details section.
+   - **Initial Contact Method:** "Using MWE Website". This is a real select, so
+     use `pw.js selectOption "Initial Contact Method" "Using MWE Website"`.
+   - **First Contacted Employer Representative** is required and starts empty.
+     Click its "Today" link.
+   - **Your current status:** "Applied for Job" is usually already checked with a
+     date.
+     - That date comes from the agent's clock, which may be UTC and already
+       tomorrow in Eastern time late at night. It must be the applicant's
+       Eastern date. If it's wrong, type it as MM/DD/YYYY.
+     - Click "Today" only on a BLANK date. Clicking it on a filled one clears it.
+   - **Notes:** one line, e.g. "Applied online via <ATS URL>, <role>, <YYYY-MM-DD>."
+   - Leave the later status rows (interviews, hired) blank.
+4. Run `pw.js screenshot mwe-record-<id>.png`, then Save. Save is a postback and
+   may report a timeout even when it worked. Before retrying, confirm the URL
+   went from `applicationsx.aspx` back to `jobdetails.aspx`.
+5. Run `node scripts/jobs.js followup <jobId> mwe-record done --note "recorded MM/DD/YYYY, Using MWE Website"`.
+   - If it can't be recorded (no MWE job to record against, or interest won't
+     register), run `followup <jobId> mwe-record not-possible --note "<why>"` and
+     tell the user.
+
+## Known failure modes
+- 2026-11-25: the stored login was rejected ("Your login information is
+  incorrect"). Waiting for the applicant to check the credentials.
+- 2026-11-25: the Standard form's "Job Number" box doesn't filter when you press
+  the Standard Search button (10,000+ results). Re-find jobs by title instead.
+- 2026-11-25: the old shortlist's stored `enc` links were all identical (an
+  artifact of the old browser tool), so the imported history has no MWE links.
+- 2026-10: Chromium blocks Apply's popup. Use `boardAction mwejobs applyHere`.
+- Paging: a 100-card page takes 10–30 s to render after Next.

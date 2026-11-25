@@ -24,6 +24,8 @@
  *   node scripts/pw.js clickSelector "<css>"                precise element by selector/id
  *   node scripts/pw.js clickAccept "<css>"                  click and ACCEPT the confirm() it triggers
  *   node scripts/pw.js fill "<label/name regex>" "<value>"  set a text/textarea input
+ *   node scripts/pw.js fillSecret "<label/name regex>" <ENV_VAR>   type a secret from the applicant's .env
+ *                                                       (e.g. ATS_PASSWORD); the value is never printed
  *   node scripts/pw.js selectRadio "<question text>" "<option text>"   radio option scoped to that question ("*" = any)
  *   node scripts/pw.js check "<label>"  |  uncheck "<label>"
  *   node scripts/pw.js selectOption "<label>" "<option>"    choose from a real <select>
@@ -32,7 +34,9 @@
  *   node scripts/pw.js upload [path] [input-css]            file input; default = the applicant's resume
  *   node scripts/pw.js screenshot [name.png]                full page -> applicants/<id>/screenshots/
  *   node scripts/pw.js session <board>                      open the board's account page; report signed in or not
- *   node scripts/pw.js search <board> "<title>" ["<location>"]   open a results page (radius from profile)
+ *   node scripts/pw.js search <board> "<title>" ["<location>"]   open a results page (radius from profile);
+ *                                                       for form-based boards, opens the search form instead
+ *   node scripts/pw.js boardAction <board> <name> [arg]     run a named in-page action from the board module
  *   node scripts/pw.js extractJobs [board]                  result cards on this page -> jobs.json (board from URL if omitted)
  *   node scripts/pw.js nextPage [board]                     click the board's "next page" control
  *   node scripts/pw.js pages | keepOne | keepOnly "<url part>" | gotoHere <url>
@@ -241,7 +245,14 @@ async function main() {
       break;
     }
 
-    case 'fill': {
+    case 'fill':
+    case 'fillSecret': {
+      let value = arg2;
+      if (action === 'fillSecret') {
+        if (!/^[A-Z][A-Z0-9_]*$/.test(arg2 || '')) { result = { ok:false, error:'usage: fillSecret "<label regex>" <ENV_VAR_NAME>' }; break; }
+        value = process.env[arg2];
+        if (!value) { result = { ok:false, error:`${arg2} is not set in applicants/${ctx.id}/.env (or the repo-root .env)` }; break; }
+      }
       const r = await target.evaluate(({ rx, value }) => {
         const re = new RegExp(rx, 'i');
         const labelFor = (el) => {
@@ -260,8 +271,8 @@ async function main() {
         if (!el) return { found:false };
         setVal(el, value);
         return { found:true, label: labelFor(el).replace(/\s+/g,' ').trim().slice(0,50), id: el.id || '', name: el.name || '' };
-      }, { rx: arg1, value: arg2 });
-      result = r.found ? { ok:true, filled: r.label, id: r.id, name: r.name, value: arg2 } : { ok:false, error:`no field matching /${arg1}/` };
+      }, { rx: arg1, value });
+      result = r.found ? { ok:true, filled: r.label, id: r.id, name: r.name, value: action === 'fillSecret' ? `(${arg2})` : value } : { ok:false, error:`no field matching /${arg1}/` };
       break;
     }
 
@@ -514,10 +525,16 @@ async function main() {
       const finalUrl = safeUrl(page);
       const text = await page.evaluate(() => document.body.innerText || '').catch(() => '');
       const blocked = board.blockedText.test(text);
-      const signedIn = !blocked && !(board.signedOutUrl && board.signedOutUrl.test(finalUrl));
+      let signedIn = !blocked && !(board.signedOutUrl && board.signedOutUrl.test(finalUrl));
+      if (signedIn && board.signedIn) {
+        const v = await page.evaluate(board.signedIn).catch(() => null);
+        if (v === false) signedIn = false;
+      }
       result = { ok:true, board: board.id, signedIn, blocked, url: finalUrl,
         ...(blocked ? { hint:'Anti-bot check on screen: retry once, else ask the user to clear it in the Chrome window.' } : {}),
-        ...(!signedIn && !blocked ? { hint:`Ask the applicant to sign in to ${board.name} in the open Chrome window.` } : {}) };
+        ...(!signedIn && !blocked ? { hint: board.loginUrl
+          ? `Not signed in. Sign in at ${board.loginUrl} as described in board-${board.id}.md.`
+          : `Ask the applicant to sign in to ${board.name} in the open Chrome window.` } : {}) };
       break;
     }
 
@@ -525,6 +542,13 @@ async function main() {
       const board = Boards.get(arg1);
       const query = arg2;
       const location = argv[3] || ((ctx.profile.search || {}).locations || [])[0] || '';
+      if (!board.searchUrl) {
+        await page.goto(board.searchFormUrl, { waitUntil:'domcontentloaded', timeout:30000 });
+        await delay(board.settleMs);
+        result = { ok:true, board: board.id, form: true, url: safeUrl(page),
+          hint: `${board.name} search results can't be opened by URL. Fill this form as described in board-${board.id}.md (query "${query || ''}", location "${location}"), submit it, then run extractJobs.` };
+        break;
+      }
       if (!query) { result = { ok:false, error:'usage: pw.js search <board> "<title>" ["<location>"]' }; break; }
       const url = board.searchUrl({ query, location, radiusMiles: (ctx.profile.search || {}).radiusMiles });
       await page.goto(url, { waitUntil:'domcontentloaded', timeout:30000 });
@@ -537,12 +561,45 @@ async function main() {
     case 'nextPage': {
       const board = arg1 ? Boards.get(arg1) : Boards.forUrl(safeUrl(page));
       if (!board || !board.nextPageSelector) { result = { ok:false, error:'no board nextPageSelector for this page; use click "Next" instead' }; break; }
+      // Some boards page with JavaScript (URL unchanged), so "did it move?" also
+      // compares the first result card before and after.
+      const firstId = async () => ((await page.evaluate(board.extractCards).catch(() => []))[0] || {}).nativeId || null;
       const before = safeUrl(page);
-      const found = await page.evaluate(sel => { const el = document.querySelector(sel); if (!el) return false; el.scrollIntoView({ block:'center' }); el.click(); return true; }, board.nextPageSelector).catch(() => false);
+      const beforeFirst = await firstId();
+      const found = await page.evaluate(sel => { const el = document.querySelector(sel); if (!el || el.closest('.disabled') || el.getAttribute('aria-disabled') === 'true') return false; el.scrollIntoView({ block:'center' }); el.click(); return true; }, board.nextPageSelector).catch(() => false);
       if (!found) { result = { ok:false, board: board.id, error:'no next-page control (last page?)' }; break; }
-      try { await page.waitForLoadState('domcontentloaded', { timeout: 15000 }); } catch {}
+      let changed = false, afterFirst = beforeFirst;
+      for (let i = 0; i < 60 && !changed; i++) { // up to 30 s: big JS-rendered pages (MWE, 100 cards) are slow
+        await delay(500);
+        page = pickPage(context);
+        afterFirst = await firstId();
+        changed = safeUrl(page) !== before || (afterFirst !== null && afterFirst !== beforeFirst);
+      }
       await delay(board.settleMs);
-      result = { ok:true, board: board.id, url: safeUrl(page), changed: safeUrl(page) !== before };
+      result = { ok:true, board: board.id, url: safeUrl(page), changed,
+        ...(changed ? {} : { hint:'The page did not change. It may still be rendering (read/scan to check), or this was the last page.' }) };
+      break;
+    }
+
+    case 'boardAction': {
+      const board = Boards.get(arg1);
+      const act = board.actions && board.actions[arg2];
+      if (!act) { result = { ok:false, error:`board ${board.id} has no action "${arg2 || ''}"`, actions: Object.fromEntries(Object.entries(board.actions || {}).map(([k, v]) => [k, v.description || ''])) }; break; }
+      const before = safeUrl(page);
+      const value = await target.evaluate(act.run, argv[3] === undefined ? null : argv[3]).catch(e => ({ error: e.message.split('\n')[0] }));
+      let navigated = false;
+      if (act.waitForNavigation) {
+        for (let i = 0; i < 40 && !navigated; i++) {
+          await delay(500);
+          page = pickPage(context);
+          navigated = safeUrl(page) !== before;
+        }
+        try { await page.waitForLoadState('domcontentloaded', { timeout: 10000 }); } catch {}
+      } else {
+        await delay(1000);
+      }
+      result = { ok: !(value && value.error), board: board.id, action: arg2, result: value, urlBefore: before, url: safeUrl(page),
+        ...(act.waitForNavigation ? { navigated } : {}), tabs: context.pages().length };
       break;
     }
 

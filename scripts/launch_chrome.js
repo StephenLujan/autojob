@@ -44,6 +44,14 @@ function findChrome() {
     for (const bin of ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser']) {
       try { candidates.push(execFileSync('which', [bin], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()); } catch {}
     }
+    // Fallback: the Chrome for Testing build that Playwright downloads (newest first).
+    // Fine for sites with email/password logins; Google sign-in may refuse it.
+    const pw = path.join(require('os').homedir(), '.cache', 'ms-playwright');
+    if (fs.existsSync(pw)) {
+      for (const d of fs.readdirSync(pw).filter(n => /^chromium-\d+$/.test(n)).sort((a, b) => Number(b.split('-')[1]) - Number(a.split('-')[1]))) {
+        candidates.push(path.join(pw, d, 'chrome-linux64', 'chrome'), path.join(pw, d, 'chrome-linux', 'chrome'));
+      }
+    }
   }
   return candidates.find(p => p && fs.existsSync(p)) || null;
 }

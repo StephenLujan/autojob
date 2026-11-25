@@ -1,7 +1,7 @@
 ---
 inclusion: auto
-name: ATS playbooks (Workday, iCIMS, Lever, Phenom, Eightfold, JobAps)
-description: Per-employer-application-system quirks and procedures for filling job applications with pw.js - Workday, iCIMS, Lever, Phenom, Eightfold, Maryland JobAps, and what to do on an unknown ATS. Job boards' own apply forms are in board-<id>.md. Load when an application reaches an employer's application site; read only the section that matches.
+name: ATS playbooks (Workday, iCIMS, Lever, Phenom, Eightfold, Greenhouse, Talemetry, Paylocity, SmartRecruiters, Pinpoint, JobAps)
+description: Per-employer-application-system quirks and procedures for filling job applications with pw.js - Workday, iCIMS, Lever, Phenom, Eightfold, Greenhouse, Talemetry (ttcportals), Paylocity, SmartRecruiters, Pinpoint, Maryland JobAps, and what to do on an unknown ATS. Job boards' own apply forms are in board-<id>.md. Load when an application reaches an employer's application site; read only the section that matches.
 ---
 # ATS playbooks
 
@@ -19,9 +19,22 @@ board's `board-<id>.md`, not here.
 | `careers.<employer>.com` / `jobs.<employer>.com` with Phenom front end | Phenom | D |
 | `hiring.<employer>.edu`, `*.eightfold.ai` | Eightfold | E |
 | `jobapscloud.com` | JobAps (government) | F |
-| anything else | unknown | G |
+| `job-boards.greenhouse.io`, `boards.greenhouse.io`, `?gh_jid=` | Greenhouse | G |
+| `*.ttcportals.com`, `apply.talemetry.com` | Talemetry | H |
+| `recruiting.paylocity.com` | Paylocity | I |
+| `jobs.smartrecruiters.com`, `careers.smartrecruiters.com` | SmartRecruiters | J |
+| `*.pinpointhq.com` | Pinpoint | K |
+| anything else | unknown | L |
 
-Difficulty, easiest first: Phenom, Eightfold (warm), Lever, iCIMS, Workday.
+Difficulty, easiest first: Greenhouse, Phenom, Pinpoint, Eightfold (warm),
+SmartRecruiters, Talemetry, Lever, Paylocity, iCIMS, Workday.
+
+**Applied there before?** Some applicants have an archive of past
+applications in `applicants/<id>/archive/`. Search it for the employer or ATS
+name; the notes often hold the exact quirks of that employer's form.
+
+**Cookie banners** (OneTrust and similar) can cover the Apply button or form.
+Accept or close them first.
 
 ## A. Workday (`*.myworkdayjobs.com`): hardest, expect cleanup
 
@@ -90,8 +103,8 @@ Difficulty, easiest first: Phenom, Eightfold (warm), Lever, iCIMS, Workday.
 - **Form:** a single page. Resume upload autofills name, email, phone and
   location; then custom question cards, then EEO selects, then Submit
   (`#btn-submit`).
-- **hCaptcha** stays invisible until Submit, then a challenge appears: a hard
-  stop for the applicant.
+- **hCaptcha** stays invisible until Submit, then a challenge appears. The
+  applicant solves it and clicks Submit (`job-application.md`, "CAPTCHA on Submit").
 - **Each FAILED Submit strips the uploaded resume.** Re-upload it and verify it's
   attached before retrying.
 - **Broken-posting failure:** Submit sometimes returns HTTP 400 "error verifying
@@ -109,6 +122,10 @@ Difficulty, easiest first: Phenom, Eightfold (warm), Lever, iCIMS, Workday.
 - **"Upload Resume"** fires an `alert()` ("You have Uploaded Resume
   Successfully"). `pw.js` accepts alerts automatically and lists them under
   `dialogs`.
+- **Employer-specific direct apply URL.** Some Phenom employers let you skip the
+  job page. Franklin Templeton:
+  `https://careers.franklintempleton.com/us/en/apply?jobSeqNo=FTGFTMUS<req>EXTERNALENUS`
+  (no login, no CAPTCHA; accept the OneTrust cookie banner first).
 - **Fields the parse leaves blank:** it fills name, email, phone, city and zip,
   but often leaves address line 1, State, Phone Device Type and "How Did You
   Hear" blank. Set them.
@@ -145,7 +162,75 @@ Notes from one application (2026-10):
 - **Final submit** fires a `confirm()`. Use `clickAccept "<submit css>"`, or add
   `--accept-dialogs` to the click.
 
-## G. Unknown ATS
+## G. Greenhouse (`job-boards.greenhouse.io`, embedded `?gh_jid=`): easy
+
+- No account or login. A single page: resume upload, contact, location,
+  country, LinkedIn, custom questions, voluntary self-ID, Submit.
+- Often embedded in the employer's careers page
+  (`job-boards.greenhouse.io/embed/job_app?for=<employer>&token=<id>`). Work in
+  that page, or open the embed URL directly.
+- An invisible reCAPTCHA usually passes on Submit with no challenge.
+- Self-ID layouts vary: separate Gender / Hispanic-Latino / Veteran fields, often
+  no standalone race field. See F5.
+- Free-text clearance questions get the profile's clearance answer word for word.
+- Success: "Thank you for applying" or similar.
+
+## H. Talemetry (`*.ttcportals.com` → `apply.talemetry.com`): medium
+
+Notes from CareFirst, 2026-10:
+- **8 steps:** Terms → Resume upload → Contact → Work History → Education →
+  Questions → Disability self-ID → Veterans self-ID → Final (gender). There is
+  no race/ethnicity field.
+- **The parser is mostly clean.** Fix blocks marked "Requires Attention", e.g.
+  freelance roles with a blank Company or Title; set them from
+  `profile.workHistory`. Year-only dates take Jan for the start and Dec for the
+  end month.
+- **Street address often comes in blank.** Fill it.
+- **Step 4 may ask you to promise not to use AI assistants.** That is filling
+  rule F10: stop and ask the applicant.
+- No signature and no CAPTCHA. Success: "Thank You for Applying".
+
+## I. Paylocity (`recruiting.paylocity.com`): medium to heavy
+
+- No account (public apply).
+- **A simple posting has 3 steps:** Info → screening Yes/No → Review.
+  - The resume parse is usually clean, but First/Last/Email/Mobile can come in
+    blank. Set them.
+  - Skills chips are auto-added. Desired salary is a number.
+  - "How did you hear" is a custom widget. An Education entry is often
+    required: a high-school entry is accurate when there's no degree dropdown
+    forcing a college degree.
+- **Some postings are much heavier:** every work-history block needs start/end
+  dates, a reference and city/state, plus custom SMS, how-heard and EEO widgets.
+  Budget for it, or deprioritize a weak-fit job with a heavy form.
+- **"3+ years of X?" screeners:** answer honestly per technology (F6).
+- Success: "Application Successful".
+
+## J. SmartRecruiters (`jobs.smartrecruiters.com`): medium
+
+- **"Easy Apply":** upload the resume, then fix what the parse missed.
+  - Confirm-email is often blank.
+  - Set LinkedIn and Website.
+- **Work-history parse errors:** it can create a blank-title block (set it from
+  the profile) and a bogus title-less block from client names inside another
+  job (delete it).
+- **Screening questions come at the final step.** They often include salary
+  bands, AI-experience multiple choice, and "how did you hear" with no
+  job-board option ("Other" is honest then). Answer honestly from the
+  resume, and flag any judgment call in the summary.
+- No signature. Success: "Application submitted!".
+
+## K. Pinpoint (`<employer>.pinpointhq.com`): easy, but CAPTCHA
+
+- No account (public apply). Resume, LinkedIn/portfolio, required essay
+  answers, then radios.
+  - Draft the essays only from the resume, honestly.
+  - Ask the applicant to review them when the policy is `approve-each`.
+- **A reCAPTCHA v2 "I'm not a robot" checkbox sits before Submit.** It's a
+  human-only step: the applicant ticks it and clicks Submit ("CAPTCHA on Submit").
+- Success: "Your application was received successfully".
+
+## L. Unknown ATS
 
 1. Use the generic driving loop. Map fields from the profile, upload the resume,
    and advance page by page.
@@ -153,5 +238,5 @@ Notes from one application (2026-10):
    clicking through.
 3. When done (or stuck), **add a short section to this file**: the URL pattern,
    steps, quirks, and what worked, dated. This file grows from real
-   applications. Common systems not documented yet: Taleo/Oracle, Greenhouse,
-   SuccessFactors, UKG, Paradox ("Olivia" chat apply).
+   applications. Common systems not documented yet: Taleo/Oracle,
+   SuccessFactors, UKG, Dayforce, Paradox ("Olivia" chat apply).

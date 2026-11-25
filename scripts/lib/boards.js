@@ -7,9 +7,13 @@ const fs = require('fs');
 const path = require('path');
 
 const DIR = path.join(__dirname, '..', 'boards');
-const REQUIRED = ['id', 'name', 'hosts', 'accountUrl', 'searchUrl', 'jobUrl', 'extractCards'];
+const REQUIRED = ['id', 'name', 'hosts', 'accountUrl', 'jobUrl', 'extractCards'];
 const DEFAULTS = {
+  searchUrl: null,             // fn({query, location, radiusMiles}) -> results URL. Either this or searchFormUrl.
+  searchFormUrl: null,         // boards whose results can't be deep-linked: open this form, fill it per the board doc
+  loginUrl: null,              // where to sign in, when it differs from accountUrl
   signedOutUrl: null,          // RegExp: URL after visiting accountUrl means "not signed in"
+  signedIn: null,              // in-page fn -> true | false | null (unknown); checked after visiting accountUrl
   nextPageSelector: null,      // CSS for the results "next page" control
   blockedText: /verify you are human|unusual traffic|access denied|just a moment/i,
   expiredText: /no longer (?:available|accepting applications)|this job has expired|job (?:is )?closed/i,
@@ -18,6 +22,8 @@ const DEFAULTS = {
   applyControlSelector: null,  // CSS to wait for before applyType() runs
   applyType: null,             // in-page fn -> { type, texts }
   addressFromText: null,       // node fn (text, cityHint) -> street address | null
+  actions: {},                 // { name: { description, run: in-page fn(arg), waitForNavigation } } for `pw.js boardAction`
+  afterApply: [],              // [{ id, label }] follow-ups every job from this board needs once applied
 };
 
 let cache = null;
@@ -31,6 +37,7 @@ function load() {
     if (missing.length) throw new Error(`scripts/boards/${file} is missing: ${missing.join(', ')}`);
     if (`${mod.id}.js` !== file) throw new Error(`scripts/boards/${file}: id "${mod.id}" must match the file name`);
     if (!/^[a-z0-9-]+$/.test(mod.id)) throw new Error(`scripts/boards/${file}: id must be lowercase letters, digits, hyphens`);
+    if (!mod.searchUrl && !mod.searchFormUrl) throw new Error(`scripts/boards/${file} needs searchUrl or searchFormUrl`);
     cache.set(mod.id, { ...DEFAULTS, ...mod });
   }
   return cache;

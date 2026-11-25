@@ -36,6 +36,11 @@ module.exports = {
       salary: pick('[data-testid="attribute_snippet_testid"], .salary-snippet-container'),
       // Store the stable viewjob URL, not the /rc/clk tracking link.
       url: jk ? `https://www.indeed.com/viewjob?jk=${jk}` : href,
+      // Whole card text, for screening filters (scripts/filters/).
+      cardText: (card.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 800),
+      // From the card only; verify in the posting body before relying on it.
+      workplaceHint: /hybrid/i.test(pick('[data-testid="text-location"], .companyLocation')) ? 'hybrid'
+        : /\bremote\b/i.test(pick('[data-testid="text-location"], .companyLocation')) ? 'remote' : undefined,
     };
   }).filter(j => j.nativeId && j.title),
 

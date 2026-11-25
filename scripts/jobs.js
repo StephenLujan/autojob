@@ -3,12 +3,17 @@
  * The ONLY supported way to change a job's status (keeps jobs.json,
  * apply_log.json and the shortlist file in sync). Don't hand-edit jobs.json.
  *
- *   node scripts/jobs.js next                         what to work on now (resumes in-progress first)
- *   node scripts/jobs.js list [--status s1,s2] [--board id] [--reachable] [--limit N]
+ *   node scripts/jobs.js next                         what to work on now: pending follow-ups, then in-progress, then shortlisted
+ *   node scripts/jobs.js list [--status s1,s2] [--board id] [--reachable] [--followups] [--limit N]
  *   node scripts/jobs.js stats
  *   node scripts/jobs.js show <jobId>
  *   node scripts/jobs.js shortlist <jobId> [<jobId> ...]   mark shortlisted, ranked in the order given
  *   node scripts/jobs.js set <jobId> <status> [--note "..."] [--ats-type T] [--ats-url U] [--req-id R] [--method M]
+ *   node scripts/jobs.js annotate <jobId> [--workplace remote|hybrid|onsite] [--employment permanent|contract|...]
+ *        [--clearance none|must-obtain|active-required] [--degree not-required|preferred|or-equivalent|required]
+ *        [--match 78] [--fit "one line"] [--board-ref <id>] [--ats-type T] [--ats-url U] [--req-id R]
+ *                                                      record facts verified from the posting body
+ *   node scripts/jobs.js followup <jobId> <followUpId> done|not-needed|not-possible [--note "..."]
  *
  * Job ids look like "<board>:<id on that board>", e.g. indeed:adc47613790761af.
  * Statuses: new, shortlisted, applying:reached-ats, applying:form-filled,
@@ -39,12 +44,15 @@ function commuteBadge(j) {
 }
 
 function brief(j) {
+  const verified = Object.fromEntries(Object.keys(S.ANNOTATIONS).filter(k => j[k] != null).map(k => [k, j[k]]));
   return {
     jobId: j.jobId, board: j.board, status: S.statusOf(j), title: j.title, company: j.company,
     location: j.resolvedAddress || j.location, pay: j.salary || undefined,
     commute: commuteBadge(j), url: j.url,
+    ...(Object.keys(verified).length ? { verified } : {}),
     ...(j.ats ? { ats: j.ats } : {}),
     ...(j.statusNote ? { note: j.statusNote } : {}),
+    ...(j.followUps && j.followUps.length ? { followUps: j.followUps } : {}),
   };
 }
 
@@ -62,6 +70,19 @@ function main() {
   switch (cmd) {
     case 'next': {
       const uniq = S.uniqueJobs(jobs);
+      const follow = S.pendingFollowUps(jobs);
+      if (follow.length) {
+        const { job, followUp } = follow[0];
+        out({
+          ok: true, applicant: ctx.id,
+          next: brief(job),
+          followUp,
+          hint: `Already APPLIED (${job.appliedDate || 'date unknown'}). Do NOT apply again. Finish this follow-up first: ${followUp.label}. ` +
+            `Then: node scripts/jobs.js followup ${job.jobId} ${followUp.id} done --note "..." (or not-needed / not-possible with a reason).`,
+          remaining: { followUps: follow.length },
+        });
+        return;
+      }
       const inProgress = uniq.filter(j => S.statusOf(j).startsWith('applying:'));
       const queue = uniq.filter(j => S.statusOf(j) === 'shortlisted')
         .sort((a, b) => (b.shortlistDate || '').localeCompare(a.shortlistDate || '') ||
@@ -82,13 +103,18 @@ function main() {
       const boardArg = takeOpt(argv, '--board');
       const limit = Number(takeOpt(argv, '--limit')) || 0;
       const reachable = argv.includes('--reachable');
+      const followups = argv.includes('--followups');
       let list = S.uniqueJobs(jobs);
       if (statusArg) { const want = new Set(statusArg.split(',')); list = list.filter(j => want.has(S.statusOf(j))); }
       if (boardArg) list = list.filter(j => j.board === boardArg);
       if (reachable) list = list.filter(j => j.commute && j.commute.reachable === true);
+      if (followups) list = list.filter(j => (j.followUps || []).some(f => f.state === 'pending'));
       if (limit) list = list.slice(0, limit);
       for (const j of list) {
-        console.log(`${S.statusOf(j).padEnd(22)} ${commuteBadge(j).padEnd(22)} ${j.title} @ ${j.company} | ${j.resolvedAddress || j.location || ''} | ${j.jobId}${j.possibleDuplicateOf ? `  (maybe same as ${j.possibleDuplicateOf})` : ''}`);
+        const pend = (j.followUps || []).filter(f => f.state === 'pending').map(f => f.id);
+        const where = j.workplace ? `[${j.workplace}] ` : '';
+        console.log(`${S.statusOf(j).padEnd(22)} ${commuteBadge(j).padEnd(22)} ${where}${j.title} @ ${j.company} | ${j.resolvedAddress || j.location || ''} | ${j.jobId}` +
+          `${j.possibleDuplicateOf ? `  (maybe same as ${j.possibleDuplicateOf})` : ''}${pend.length ? `  FOLLOW-UP PENDING: ${pend.join(', ')}` : ''}`);
       }
       console.log(`\n${list.length} job(s)`);
       return;
@@ -107,7 +133,8 @@ function main() {
         else if (j.commute.reachable === false) c.unreachable++;
         else c.error++;
       }
-      out({ ok: true, applicant: ctx.id, totalRecords: jobs.length, uniqueJobs: uniq.length, byStatus, byBoard, commute: c });
+      out({ ok: true, applicant: ctx.id, totalRecords: jobs.length, uniqueJobs: uniq.length, byStatus, byBoard, commute: c,
+        followUpsPending: S.pendingFollowUps(jobs).length });
       return;
     }
 
@@ -160,8 +187,36 @@ function main() {
       return;
     }
 
+    case 'annotate': {
+      const fields = {};
+      const map = { '--workplace': 'workplace', '--employment': 'employment', '--clearance': 'clearance', '--degree': 'degree',
+        '--match': 'matchScore', '--fit': 'fitNote', '--board-ref': 'boardRef' };
+      for (const [flag, key] of Object.entries(map)) { const v = takeOpt(argv, flag); if (v !== undefined) fields[key] = v; }
+      const ats = Object.fromEntries(Object.entries({ type: takeOpt(argv, '--ats-type'), url: takeOpt(argv, '--ats-url'), reqId: takeOpt(argv, '--req-id') }).filter(([, v]) => v));
+      if (Object.keys(ats).length) fields.ats = ats;
+      const id = argv[0];
+      if (!id || !Object.keys(fields).length) { out({ ok: false, error: 'usage: jobs.js annotate <jobId> --workplace remote ... (see the header of scripts/jobs.js)' }); process.exit(1); }
+      try {
+        const j = S.annotate(ctx.paths, jobs, id, fields);
+        out({ ok: true, jobId: id, set: fields, job: brief(j) });
+      } catch (e) { out({ ok: false, error: e.message }); process.exit(1); }
+      return;
+    }
+
+    case 'followup': {
+      const note = takeOpt(argv, '--note');
+      const [id, followUpId, state] = argv;
+      if (!id || !followUpId || !state) { out({ ok: false, error: 'usage: jobs.js followup <jobId> <followUpId> done|not-needed|not-possible [--note "..."]' }); process.exit(1); }
+      if (state !== 'done' && !note) { out({ ok: false, error: `"${state}" needs --note with the reason` }); process.exit(1); }
+      try {
+        const j = S.setFollowUp(ctx.paths, jobs, id, followUpId, state, note);
+        out({ ok: true, jobId: id, followUp: followUpId, state, remainingPending: S.pendingFollowUps(jobs).length, job: brief(j) });
+      } catch (e) { out({ ok: false, error: e.message }); process.exit(1); }
+      return;
+    }
+
     default:
-      out({ ok: false, error: `unknown command "${cmd || ''}"`, usage: 'next | list | stats | show <id> | shortlist <ids...> | set <id> <status>' });
+      out({ ok: false, error: `unknown command "${cmd || ''}"`, usage: 'next | list | stats | show <id> | shortlist <ids...> | set <id> <status> | annotate <id> ... | followup <id> <followUpId> <state>' });
       process.exit(1);
   }
 }

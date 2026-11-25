@@ -21,6 +21,7 @@ module.exports = {
   phoneType: 'Mobile',
   address: { street: 'TODO', city: 'TODO', state: 'TODO', zip: 'TODO' },
   linkedin: null,
+  website: null,
 
   // Resume file in this folder. Employers see this filename, so a name like
   // "Firstname Lastname Resume.pdf" looks better than "resume (3).pdf".
@@ -54,6 +55,10 @@ module.exports = {
     radiusMiles: 25,
     jobType: 'any',             // full-time | part-time | any
     minPay: null,               // e.g. '$16/hr'; null = no filter
+    workplace: ['remote', 'hybrid', 'onsite'],   // which workplace types they'll take
+    employment: ['permanent', 'contract', 'contract-to-hire', 'temporary', 'part-time'],  // employment types they'll take
+    filters: [],                // opt-in screening filters from scripts/filters/, e.g. ['clearance']
+    shortlistTarget: null,      // stop a shortlist run at this many keepers (e.g. 8); null = as many as qualify
     avoid: [],                  // roles/industries/employers they don't want
   },
 
@@ -61,7 +66,8 @@ module.exports = {
   commute: {
     origin: 'TODO',             // full street address the commute starts from
     mode: 'TRANSIT',            // TRANSIT | DRIVE | BICYCLE | WALK | OFF (no filter)
-    maxMinutes: 45,
+    maxMinutes: 45,             // null = no time limit
+    maxMiles: null,             // route distance limit, e.g. 25; null = no distance limit
     maxTransfers: 0,            // TRANSIT only. 0 = a single vehicle, no switching
     hasCar: null,               // matters for "reliable transportation" screeners and mobile jobs
     driversLicense: null,
@@ -92,6 +98,9 @@ module.exports = {
     // autonomous:   the agent may click Submit once every field is sourced.
     submit: 'approve-each',
     confirmBeforeNextJob: true,
+    // Stop after this many applications per session (keeps long sessions from
+    // running out of context); null = no limit.
+    jobsPerSession: null,
     // decline: choose "decline to self-identify" on EEO questions.
     // answer:  use eeoAnswers below.
     eeo: 'decline',

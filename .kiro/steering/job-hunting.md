@@ -44,10 +44,13 @@ tracker and secrets.
    `applicants/<id>/chrome-profile`, port `profile.browser.cdpPort`) and returns
    at once. The window stays open. Run it yourself; never ask the user to run commands.
 2. Check each board the task needs (`profile.search.boards`, or the job's
-   board): `node scripts/pw.js session <board>`. If it reports
-   `signedIn: false`, ask the applicant to sign in to that board in the open
-   window. They handle Google and 2FA; you can't. `blocked: true` means an
-   anti-bot check: see that board's doc.
+   board): `node scripts/pw.js session <board>`.
+   - `signedIn: false`: follow the board doc. Boards with a plain
+     username/password login (e.g. MWEJobs) are signed in by you, with
+     `pw.js fillSecret` and the credentials in the applicant's `.env`. Boards
+     that use Google or another account sign-in need the applicant to sign in
+     in the open window; they handle Google and 2FA, you can't.
+   - `blocked: true`: an anti-bot check. See that board's doc.
 3. Confirm it is the right person: the account page (`node scripts/pw.js read`)
    must show the applicant's name/email. If not, STOP: wrong window or profile.
 
@@ -87,11 +90,14 @@ tracker and secrets.
 | `scripts/check_commute.js` | Google Routes commute check against the applicant's rules |
 | `scripts/verify_shortlist.js` | expired / board-apply / company-site check of the shortlist |
 | `scripts/extract_resume.js` | resume PDF to `resume_text.txt` |
-| `scripts/lib/` | shared code (applicant resolution, job store, board registry, address parsing) |
+| `scripts/screen_jobs.js` | run the applicant's opt-in screening filters over tracked jobs |
+| `scripts/filters/<id>.js` | one module per screening filter (`_template.js` = interface); doc `filter-<id>.md` |
+| `scripts/lib/` | shared code (applicant resolution, job store, board and filter registries, address parsing) |
 | `.kiro/steering/board-<id>.md` | how to use one job board: sign-in, walls, searching, its own apply form |
 | `applicants/_template/` | template for new applicants (the only tracked applicant folder) |
 | `applicants/<id>/` | one applicant, gitignored: `profile.js`, `notes.md`, `private.js`, `.env`, resume, `resume_text.txt`, `chrome-profile/`, `screenshots/`, `jobs/` |
 | `applicants/<id>/jobs/` | `jobs.json`, `apply_log.json`, `shortlist-YYYY-MM-DD.md` |
+| `applicants/<id>/archive/` | optional: notes from an applicant's earlier job-search system, for reference |
 | `applicants/.active` | which applicant is active (gitignored) |
 | `.env` | operator secrets, e.g. `GOOGLE_MAPS_API_KEY` (gitignored; see `.env.example`) |
 
@@ -104,9 +110,28 @@ argument containing spaces. Every script accepts `--applicant <id>`. If you ever
 write JSON from PowerShell, use `[System.IO.File]::WriteAllText(...)`, not
 `Out-File` (it adds a BOM that breaks JSON parsing).
 
+## Running scripts (Linux)
+
+The same commands work in bash. Notes for this setup:
+- **Chrome.** `launch_chrome.js` uses Google Chrome if it's installed; otherwise
+  it uses the Chrome for Testing build that Playwright downloaded
+  (`~/.cache/ms-playwright/chromium-*`). That browser is fine for sites with
+  email/password logins, but Google may refuse to sign in on it. Set
+  `CHROME_PATH` in `.env` to choose a different browser.
+- **Distrobox/toolbox containers.** Chrome runs inside the container and its
+  window shows on the host desktop. The host and the container share
+  `127.0.0.1`, so the CDP port works from either side.
+- Prefer one command per call, and avoid multi-line shell loops in agent
+  terminals (their output can be lost).
+
 ## Job ids and status lifecycle
 
 Job ids are `<board>:<id on that board>`, e.g. `indeed:adc47613790761af`.
+
+Some boards require **follow-ups** once a job from them is applied to (e.g.
+MWEJobs: record the application on MWEJobs). They are added automatically when
+the job becomes `applied`. `jobs.js next` serves pending follow-ups before
+anything else, and the job is never applied to twice.
 
 `new` → `shortlisted` → `applying:reached-ats` → `applying:form-filled` → `applied`,
 with side exits `skipped` (chose not to apply), `failed-abandoned` (tried and

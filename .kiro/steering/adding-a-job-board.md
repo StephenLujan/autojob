@@ -62,6 +62,22 @@ so never rename a board once jobs from it are tracked.
    - `extractCards` must return `nativeId`.
    - Store a clean, stable `url` with tracking parameters stripped.
    - Start `pageDelayMs` conservative (4–8 s or more). Raise it if walls appear.
+   - Optional parts, documented in `_template.js`:
+     - `searchFormUrl` instead of `searchUrl`, when results can't be opened by URL
+       (session guards, POST-only search). The board doc then explains how to
+       fill the form.
+     - `loginUrl`, plus an in-page `signedIn()` check, when the URL alone can't
+       tell whether you're signed in.
+     - `actions` are named in-page helpers for board-specific tricks, run with
+       `pw.js boardAction <id> <name>`. Use these instead of asking agents to
+       paste JavaScript.
+     - `afterApply` lists follow-ups every job from this board needs once
+       applied (e.g. recording the application on the board). The board doc's
+       "After applying" section explains each one.
+     - Extra card fields: `cardText` (for screening filters), `workplaceHint`,
+       `source`, `postedAge`, `matchScore`.
+   - Credentials for a board's own login go in the applicant `.env` as
+     `<BOARD>_USERNAME` / `<BOARD>_PASSWORD`, typed with `pw.js fillSecret`.
 4. **Check it loads:**
    `node -e "console.log(require('./scripts/lib/boards').get('<id>'))"`. The
    registry rejects a module whose `id` doesn't match its file name, or that
@@ -125,6 +141,10 @@ the job URL is `<pattern>`.
 - Use `--ats-type <id>` for `applying:reached-ats`, and `--method <id>-apply` when
   recording `applied`.
 - "Apply on company site" leaves the board: use `ats-playbooks.md`.
+
+## After applying (only if the module declares `afterApply`)
+- One subsection per follow-up id: what to do, how to confirm it worked, and
+  the `jobs.js followup <jobId> <id> done` call.
 
 ## Known failure modes
 - YYYY-MM-DD: what broke, and the fix.

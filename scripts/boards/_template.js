@@ -24,6 +24,9 @@ module.exports = {
   signedOutUrl: /example\.com\/(login|signin)/i,
 
   // Results page for one query. radiusMiles may be ignored if the board has none.
+  // Boards whose results can't be opened by URL (session guards, POST-only search)
+  // set searchFormUrl instead, and their board doc explains how to fill the form.
+  // searchFormUrl: 'https://www.example.com/search',
   searchUrl: ({ query, location, radiusMiles }) =>
     `https://www.example.com/jobs?q=${encodeURIComponent(query)}&where=${encodeURIComponent(location)}&miles=${radiusMiles || 25}&sort=date`,
 
@@ -44,6 +47,9 @@ module.exports = {
 
   // IN-PAGE: read result cards on the current results page.
   // Return [{ nativeId, title, company, location, salary, url }]; nativeId is required.
+  // Optional extra fields are stored on the job as-is, e.g.:
+  //   cardText (the card's whole text, used by screening filters), workplaceHint
+  //   ('remote' | 'hybrid' | 'onsite', from the card only), source, postedAge, matchScore.
   extractCards: () => Array.from(document.querySelectorAll('.job-card')).map(card => {
     const a = card.querySelector('a[href*="/job/"]');
     const text = sel => ((card.querySelector(sel) || {}).innerText || '').trim();
@@ -68,4 +74,22 @@ module.exports = {
   // Optional NODE: pull the street address out of job-page text when the
   // shared US-address regex (scripts/lib/address.js) isn't enough.
   // addressFromText: (text, cityHint) => null,
+
+  // Optional: where to sign in, when that isn't accountUrl.
+  // loginUrl: 'https://www.example.com/login',
+
+  // Optional IN-PAGE: after visiting accountUrl, return true/false (or null if
+  // unsure) for "signed in". Use it when the URL alone can't tell.
+  // signedIn: () => !!document.querySelector('a[href*="logout"]'),
+
+  // Optional: named in-page actions, run with `pw.js boardAction <id> <name> [arg]`.
+  // For board-specific page tricks that would otherwise need arbitrary JavaScript.
+  // actions: {
+  //   example: { description: 'what it does', waitForNavigation: true, run: arg => { /* DOM code */ return 'ok'; } },
+  // },
+
+  // Optional: follow-ups every job from this board needs after it is applied to.
+  // jobs.js adds them as pending when the job is marked applied, and `jobs.js next`
+  // serves them before any new application. The board doc explains each one.
+  // afterApply: [{ id: 'record-on-board', label: 'Record the application on Example (board doc: After applying)' }],
 };

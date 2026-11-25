@@ -1,7 +1,7 @@
 ---
 inclusion: auto
 name: Job search and shortlisting (all boards, address lookup, commute filter)
-description: TASK 1, building a dated shortlist for the active applicant across their job boards. Covers the board-agnostic search loop (pw.js search, extractJobs, nextPage), duplicates across boards, resolving real street addresses, the commute (transit or driving) filter rules, and the shortlist file template. Board specifics live in board-<id>.md. Load when searching for jobs, checking commutes, or writing a shortlist.
+description: TASK 1, building a dated shortlist for the active applicant across their job boards. Covers the board-agnostic search loop (pw.js search, extractJobs, nextPage), screening filters, verifying postings (workplace, employment type, clearance, degree), duplicates across boards, resolving real street addresses, the commute (transit or driving) filter rules, and the shortlist file template. Board specifics live in board-<id>.md. Load when searching for jobs, checking commutes, or writing a shortlist.
 ---
 # TASK 1: build a fresh dated shortlist
 
@@ -22,7 +22,9 @@ blocker such as a persistent anti-bot wall. This task applies to nothing.
    `profile.search`:
    - `node scripts/pw.js search <board> "<title>" "<location>"` opens a results
      page. The board module builds the URL, and the radius comes from the
-     profile. If it reports `blocked: true`, follow the board doc.
+     profile. If it reports `blocked: true`, follow the board doc. If it
+     reports `form: true`, the board can't open results by URL: fill and
+     submit the form as its board doc says.
    - `node scripts/pw.js extractJobs` merges new jobs into `jobs.json` with
      status `new`. Ids look like `<board>:<id>`, and jobs already tracked are
      left alone. `possibleDuplicateOf` on a new job means the same title +
@@ -34,18 +36,25 @@ blocker such as a persistent anti-bot wall. This task applies to nothing.
      (`adding-a-job-board.md`) instead of copying jobs by hand.
    - Widen the pool with adjacent titles from the applicant's history, and
      searches by employer name (former employers and similar ones).
-2. **Quick triage (optional, saves time).** Run
-   `node scripts/jobs.js list --status new`. Mark obvious misfits skipped with a
-   reason, e.g. `node scripts/jobs.js set <jobId> skipped --note "needs CDL"`.
-   Misfits include:
-   - a different field;
-   - a license or certification they lack;
-   - a level well above theirs;
-   - anything in `search.avoid`;
-   - mobile roles for someone without a car.
+2. **Screen and triage.**
+   - If `profile.search.filters` lists any filters, run
+     `node scripts/screen_jobs.js --skip` and read `filter-<id>.md` for each.
+     Filters sort jobs into buckets from the card text, and `--skip` marks the
+     buckets that filter trusts as skips.
+   - Then run `node scripts/jobs.js list --status new` and mark obvious misfits
+     skipped with a reason, e.g.
+     `node scripts/jobs.js set <jobId> skipped --note "needs CDL"`. Misfits include:
+     - a different field;
+     - a license or certification they lack;
+     - a level well above theirs;
+     - anything in `search.avoid`;
+     - a workplace type not in `search.workplace`, or an employment type not in
+       `search.employment`;
+     - mobile roles for someone without a car.
 
    Each job skipped here saves a slow job-page load in step 3.
-3. **Resolve street addresses** (skip steps 3–5 if `commute.mode` is `OFF`):
+3. **Resolve street addresses** (skip steps 3–5 if `commute.mode` is `OFF`;
+   confirmed-remote jobs are skipped automatically):
    `node scripts/resolve_addresses.js` handles every board; `--board <id>` limits
    it to one. Each board sets its own pace, so this can be slow on purpose.
    - Jobs behind an anti-bot wall: wait about 3 minutes, then re-run. Only those
@@ -60,13 +69,32 @@ blocker such as a persistent anti-bot wall. This task applies to nothing.
    `node scripts/check_commute.js --set-address <jobId> "<full street address>"`.
    Do this for every zip-centroid job you would otherwise shortlist, especially
    near the time limit.
-6. **Assemble.** Keep only open jobs that meet all of these:
-   - `commute.reachable === true` AND `commute.precision === 'street'` (any job
-     when mode is `OFF`);
+6. **Verify from the posting body, then assemble.** Open each candidate
+   (`pw.js goto <url>`, then `read`) and read the job description itself.
+   Summary lines and card icons are often wrong: a "remote" summary can hide a
+   hybrid or contract role. Confirm:
+   - **workplace:** remote, hybrid or onsite;
+   - **employment:** permanent, contract, etc.;
+   - **clearance**, if a clearance filter is on (see `filter-clearance.md`);
+   - **degree:** drop a job ONLY if it hard-requires a degree above
+     `highestEducation` ("Bachelor's required"). Keep "degree OR equivalent
+     experience", "preferred", or no mention. When unsure, keep it and say so in
+     the fit note;
+   - **hard requirements:** licenses, certifications, years required, age 21,
+     needing a car.
+
+   Record what you read with `jobs.js annotate <jobId> --workplace … --employment
+   … [--clearance …] [--degree …] [--match …] --fit "<one line>"`. If the posting
+   links to the employer's application site, add `--ats-type`, `--ats-url` and
+   `--req-id` too. That saves the apply session its hardest step. Base every
+   field on what you actually read; never guess to make an entry look complete.
+
+   Keep only open jobs that meet all of these:
+   - `workplace` is in `search.workplace` and `employment` is in `search.employment`;
+   - remote: no commute check needed. Otherwise `commute.reachable === true`
+     AND `commute.precision === 'street'` (any job when mode is `OFF`);
    - fit the applicant (`profile.js`, `notes.md`, `search.avoid`);
-   - have no hard requirement the applicant lacks. Check the posting
-     (`pw.js goto <url>`, then `read`) for licenses, certifications, years
-     required, age 21, or needing a car.
+   - have no hard requirement the applicant lacks.
    - **One posting, one application.** When two jobs share title, company and
      city, open both. If they are the same job at the same site, keep the one
      with the easier apply path and set the other to
@@ -75,7 +103,8 @@ blocker such as a persistent anti-bot wall. This task applies to nothing.
 
    Rank by fit. Record every dropped job with its reason (minutes over,
    transfer, zip-centroid unverified, requirement missing, duplicate) so
-   decisions stay traceable.
+   decisions stay traceable. If `search.shortlistTarget` is set, stop searching
+   and verifying once that many keepers are confirmed.
 7. **Mark the shortlist:** `node scripts/jobs.js shortlist <id1> <id2> ...`, best
    first. It warns under `possibleDuplicates` about a job that matches one
    already in play; resolve those as in step 6.
@@ -107,6 +136,19 @@ Routes API.
   traffic), so leave margin for rush-hour shifts.
 - `node scripts/check_commute.js --test "<address>"` routes one address without
   touching any data. Use it for what-if checks.
+- `commute.maxMiles` limits route distance (driving miles run a little longer
+  than straight-line miles); `maxMinutes: null` means no time limit.
+- Remote jobs have no commute. A job counts as remote once
+  `jobs.js annotate --workplace remote` is set from the posting body, or when its
+  location is literally "Remote".
+
+## Screening filters
+
+Filters are opt-in pre-filters over result-card text: `scripts/filters/<id>.js`,
+documented in `.kiro/steering/filter-<id>.md`, enabled per applicant in
+`profile.search.filters`. `scripts/screen_jobs.js` runs them. To add one, copy
+`scripts/filters/_template.js` and write its `filter-<id>.md` (what each bucket
+means, which buckets are safe to skip, known failure modes).
 
 ## Shortlist template
 
@@ -119,9 +161,10 @@ Boards: <board ids>. Commute rule: <mode>, ≤ <maxMinutes> min, ≤ <maxTransfe
 > What this run searched (boards, titles, areas), how many listings were found, and how many addresses were resolved.
 
 ## Shortlisted
-| Status | # | Job | Company | Board | Pay | Commute | Address | Fit | Link | jobId |
-|---|---|---|---|---|---|---|---|---|---|---|
-| shortlisted | 1 | **Customer Service Associate** | Example Co | indeed | $15–$19/hr | 20 min, 0 transfers, <line> | 36 Light St, Baltimore 21202 | Why it fits, in one line | [open](<job url>) | indeed:<id> |
+| Status | # | Job | Company | Board | Workplace | Pay | Commute | Address | Fit | Link | jobId |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| shortlisted | 1 | **Customer Service Associate** | Example Co | indeed | onsite | $15–$19/hr | 20 min, 0 transfers, <line> | 36 Light St, Baltimore 21202 | Why it fits, in one line | [open](<job url>) | indeed:<id> |
+| shortlisted | 2 | **Senior Software Engineer** | Example Corp | mwejobs | remote | $120k–$150k | n/a (remote) | n/a | Why it fits; clearance none; degree "or equivalent" | [open](<job url>) | mwejobs:<id> |
 
 ## Reachable but weak fit (not recommended)
 | Job | Company | Board | Pay | Commute | Why flagged | Link |

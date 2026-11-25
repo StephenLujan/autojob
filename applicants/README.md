@@ -17,6 +17,7 @@ applicants/
     chrome-profile/   their dedicated Chrome profile with live logins
     screenshots/      pw.js screenshots
     jobs/             jobs.json, apply_log.json, shortlist-YYYY-MM-DD.md
+    archive/          optional: notes carried over from an earlier job-search setup
 ```
 
 To set someone up, ask Kiro: "set up a new applicant from this resume". The
