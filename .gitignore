@@ -14,3 +14,6 @@ applicants/*
 # Screenshots and scratch output
 *.png
 *.tmp
+
+# Agent task scratch and review output
+.agents/

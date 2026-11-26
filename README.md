@@ -1,6 +1,7 @@
 # autojob
 
-A [Kiro](https://kiro.dev)-driven job search and application helper. Kiro
+A [Kiro](https://kiro.dev)-driven job search and application helper. It also
+works with other coding agents (see [Other agents](#other-agents)). Kiro
 searches job boards from the applicant's own logged-in Chrome, filters jobs by
 commute (public transit or driving, checked against the real street address with
 the Google Routes API), writes a ranked shortlist, and fills out applications on
@@ -19,7 +20,7 @@ and job history.
 ## Requirements
 
 - Windows 10/11 (the steering assumes PowerShell; the scripts also run on macOS/Linux)
-- Kiro
+- Kiro, or another coding agent with a shell (see [Other agents](#other-agents))
 - A Google Maps Platform API key with the **Routes API** enabled, if you use the
   commute filter
 
@@ -53,6 +54,27 @@ After setup:
 - **"Apply to the next job on the shortlist"** works through it, one job at a
   time. If a session dies mid-application, the next one resumes where it stopped.
 
+## Other agents
+The steering lives in `.kiro/steering/`, which Kiro loads on its own. Other
+coding agents (Claude Code, Codex CLI, Cursor, Gemini CLI and similar) start from
+`AGENTS.md`. It holds the core rules and a table that says which steering file to
+read for which task, so the agent loads only what it needs. `CLAUDE.md` and
+`GEMINI.md` each contain just `@AGENTS.md` for the tools that look for those names.
+
+The agent needs a shell and file access, and a model that follows long, strict
+instructions. Chat-only apps can't run the scripts or reach the local Chrome.
+Sandboxed or cloud agents can't reach the applicant's logged-in Chrome either.
+
+`AGENTS.md` is generated from the steering front-matter:
+
+```
+node scripts/gen_agents_md.js          # regenerate
+node scripts/gen_agents_md.js --check  # fail if out of date (also run by npm test)
+```
+
+Its core rules are a reviewed copy of `job-hunting.md`. If that file changes, the
+check fails until you review the copy and update the hash in the generator.
+
 ## Job boards
 
 | Board | id | Notes |
@@ -67,7 +89,9 @@ Each board is one module in `scripts/boards/<id>.js` plus one steering doc,
 `search.boards` in their profile.
 
 Optional **screening filters** (`scripts/filters/<id>.js`, enabled per applicant
-with `search.filters`) sort jobs before anyone reads them. `clearance` sets aside
+with `search.filters`) sort jobs before anyone reads them. `screen_jobs.js` runs
+them over the full saved posting text of each tracked job and gives a verdict
+(`clear`, `flagged` or `unverified`) with quoted evidence. `clearance` sets aside
 jobs that need an active security clearance, which is most software jobs near
 DC/Baltimore.
 
@@ -78,6 +102,8 @@ DC/Baltimore.
 | `.kiro/steering/` | Instructions Kiro follows. `job-hunting.md` is the entry point. |
 | `scripts/` | Small Node scripts Kiro runs: browser driver (`pw.js`), job tracker (`jobs.js`), commute check, address lookup, applicant management |
 | `scripts/boards/` | One module per job board (`_template.js` documents the interface) |
+| `scripts/filters/` | One module per screening filter, run by `screen_jobs.js` |
+| `AGENTS.md` | Generated router for non-Kiro coding agents (`scripts/gen_agents_md.js`; `CLAUDE.md` and `GEMINI.md` import it) |
 | `applicants/_template/` | Template for a new applicant's profile and secrets |
 | `applicants/<id>/` | One applicant's private data (gitignored) |
 
