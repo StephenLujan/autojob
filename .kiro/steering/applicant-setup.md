@@ -13,12 +13,12 @@ why. For example: "I'm installing Node.js, the free program these scripts run
 on. Windows will ask you to allow it." Never ask them to type commands. Get
 their OK before installing any program on their computer.
 
-1. **Node.js 18 or newer** (npm comes with it).
+1. **Node.js 22 or newer** (npm comes with it).
    - Check with `node --version`.
    - On Linux, use the distro's package manager (e.g. `sudo dnf install nodejs`)
      instead of the Windows steps below. Inside a distrobox or toolbox
      container, install it in the container.
-   - If it's missing or older than v18, install it with
+   - If it's missing or older than v22, install it with
      `winget install --id OpenJS.NodeJS.LTS -e --accept-source-agreements --accept-package-agreements`.
      Windows shows a permission prompt, and the user clicks Yes.
    - **No `winget`** (older Windows): run

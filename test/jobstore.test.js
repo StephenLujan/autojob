@@ -1,0 +1,162 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const S = require('../scripts/lib/jobstore');
+const { localDate } = require('../scripts/lib/applicant');
+
+/** A throwaway applicant jobs folder. */
+function tmpPaths(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'autojob-test-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const jobsDir = path.join(dir, 'jobs');
+  fs.mkdirSync(jobsDir);
+  return { dir, jobsDir, jobs: path.join(jobsDir, 'jobs.json'), applyLog: path.join(jobsDir, 'apply_log.json') };
+}
+const board = id => ({ id, jobUrl: n => `https://${id}.example/job/${n}` });
+const card = (nativeId, extra = {}) => ({ nativeId, title: 'Barista', company: 'Starbucks', location: 'Abingdon, MD', ...extra });
+const log = p => S.readJson(p.applyLog, []);
+
+test('addJobs tracks new cards once, with board-prefixed ids', t => {
+  const p = tmpPaths(t);
+  const r1 = S.addJobs(p, board('indeed'), [card('a1'), card('a2', { title: 'Shift Leader' }), { title: 'no id' }]);
+  assert.deepEqual(r1.added.map(j => j.jobId), ['indeed:a1', 'indeed:a2']);
+  const r2 = S.addJobs(p, board('indeed'), [card('a1'), card('a3', { title: 'Cook' })]);
+  assert.deepEqual(r2.added.map(j => j.jobId), ['indeed:a3']);
+  assert.equal(r2.total, 3);
+  const j = S.loadJobs(p)[0];
+  assert.deepEqual([j.status, j.board, j.nativeId, j.foundDate, j.url], ['new', 'indeed', 'a1', localDate(), 'https://indeed.example/job/a1']);
+});
+
+test('addJobs keeps extra card fields but never lets a card set reserved ones', t => {
+  const p = tmpPaths(t);
+  const [j] = S.addJobs(p, board('indeed'), [card('a1', { workplaceHint: 'hybrid', status: 'applied', jobId: 'x:1', followUps: [1] })]).added;
+  assert.equal(j.workplaceHint, 'hybrid');
+  assert.equal(j.status, 'new');
+  assert.equal(j.jobId, 'indeed:a1');
+  assert.equal(j.followUps, undefined);
+});
+
+test('addJobs flags the same title, company and city on another board', t => {
+  const p = tmpPaths(t);
+  S.addJobs(p, board('indeed'), [card('a1')]);
+  const [twin] = S.addJobs(p, board('mwejobs'), [card('m1', { company: 'STARBUCKS', location: 'Abingdon, Maryland' })]).added;
+  assert.equal(twin.possibleDuplicateOf, 'indeed:a1');
+  const [other] = S.addJobs(p, board('mwejobs'), [card('m2', { location: 'Joppa, MD' })]).added;
+  assert.equal(other.possibleDuplicateOf, undefined);
+});
+
+test('setStatus rejects unknown statuses and unknown jobs', t => {
+  const p = tmpPaths(t);
+  S.addJobs(p, board('indeed'), [card('a1')]);
+  const jobs = S.loadJobs(p);
+  assert.throws(() => S.setStatus(p, jobs, 'indeed:a1', 'aplied'), /Unknown status/);
+  assert.throws(() => S.setStatus(p, jobs, 'indeed:nope', 'skipped'), /No job/);
+});
+
+test('setStatus updates every record with the jobId and logs the change', t => {
+  const p = tmpPaths(t);
+  S.addJobs(p, board('indeed'), [card('a1')]);
+  const dup = { ...S.loadJobs(p)[0] };
+  S.saveJobs(p, [...S.loadJobs(p), dup]); // duplicates can exist in jobs.json
+  const jobs = S.loadJobs(p);
+  const r = S.setStatus(p, jobs, 'indeed:a1', 'skipped', { note: 'too far' });
+  assert.equal(r.from, 'new');
+  assert.deepEqual(S.loadJobs(p).map(j => [j.status, j.statusNote]), [['skipped', 'too far'], ['skipped', 'too far']]);
+  assert.deepEqual(log(p).map(e => [e.jobId, e.from, e.to, e.note]), [['indeed:a1', 'new', 'skipped', 'too far']]);
+});
+
+test('applying adds the board follow-ups once, and next serves them', t => {
+  const p = tmpPaths(t);
+  S.addJobs(p, board('mwejobs'), [card('m1')]);
+  S.addJobs(p, board('indeed'), [card('a1', { title: 'Cook' })]);
+  const jobs = S.loadJobs(p);
+  S.setStatus(p, jobs, 'mwejobs:m1', 'applied');
+  S.setStatus(p, jobs, 'mwejobs:m1', 'applied'); // a repeated set must not add a second follow-up
+  S.setStatus(p, jobs, 'indeed:a1', 'applied');
+  const m = S.loadJobs(p).find(j => j.jobId === 'mwejobs:m1');
+  assert.equal(m.appliedDate, localDate());
+  assert.deepEqual(m.followUps.map(f => [f.id, f.state]), [['mwe-record', 'pending']]);
+  assert.deepEqual(S.loadJobs(p).find(j => j.jobId === 'indeed:a1').followUps, []);
+  assert.deepEqual(S.pendingFollowUps(jobs).map(x => x.job.jobId), ['mwejobs:m1']);
+});
+
+test('setFollowUp validates its input and clears the pending follow-up', t => {
+  const p = tmpPaths(t);
+  S.addJobs(p, board('mwejobs'), [card('m1')]);
+  const jobs = S.loadJobs(p);
+  S.setStatus(p, jobs, 'mwejobs:m1', 'applied');
+  assert.throws(() => S.setFollowUp(p, jobs, 'mwejobs:m1', 'mwe-record', 'finished'), /must be one of/);
+  assert.throws(() => S.setFollowUp(p, jobs, 'mwejobs:m1', 'other', 'done'), /has no follow-up "other"/);
+  S.setFollowUp(p, jobs, 'mwejobs:m1', 'mwe-record', 'done', 'recorded');
+  assert.equal(S.pendingFollowUps(S.loadJobs(p)).length, 0);
+  assert.equal(S.loadJobs(p)[0].followUps[0].note, 'recorded');
+});
+
+test('pendingFollowUps serves the oldest application first', () => {
+  const fu = [{ id: 'x', state: 'pending' }];
+  const jobs = [
+    { jobId: 'b:2', appliedDate: '2026-02-01', followUps: fu },
+    { jobId: 'b:1', appliedDate: '2026-01-01', followUps: fu },
+    { jobId: 'b:3', appliedDate: '2026-01-15', followUps: [{ id: 'x', state: 'done' }] },
+  ];
+  assert.deepEqual(S.pendingFollowUps(jobs).map(x => x.job.jobId), ['b:1', 'b:2']);
+});
+
+test('activeTwins finds the same posting in play, unless the street addresses differ', () => {
+  const base = { title: 'Barista', company: 'Starbucks', location: 'Abingdon, MD' };
+  const jobs = [
+    { ...base, jobId: 'indeed:a1', status: 'applied' },
+    { ...base, jobId: 'mwejobs:m1', status: 'new' },
+    { ...base, jobId: 'indeed:a2', status: 'shortlisted', resolvedAddress: '1 Main St, Abingdon, MD 21009' },
+    { ...base, jobId: 'indeed:a3', status: 'skipped' },
+  ];
+  const mine = { ...base, jobId: 'mwejobs:m1', resolvedAddress: '9 Other Rd, Abingdon, MD 21009' };
+  assert.deepEqual(S.activeTwins(jobs, mine).map(j => j.jobId), ['indeed:a1']);
+  assert.deepEqual(S.activeTwins(jobs, { ...mine, resolvedAddress: undefined }).map(j => j.jobId), ['indeed:a1', 'indeed:a2']);
+});
+
+test('annotate validates fields, parses match scores and re-judges the commute', t => {
+  const p = tmpPaths(t);
+  S.addJobs(p, board('indeed'), [card('a1')]);
+  const jobs = S.loadJobs(p);
+  jobs[0].commute = { minutes: 50, transfers: 0, reachable: true };
+  assert.throws(() => S.annotate(p, jobs, 'indeed:a1', { workplace: 'office' }), /workplace must be one of/);
+  assert.throws(() => S.annotate(p, jobs, 'indeed:a1', { color: 'red' }), /Unknown annotation/);
+  const cfg = { mode: 'TRANSIT', maxMinutes: { onsite: 40, hybrid: 60 } };
+  const j = S.annotate(p, jobs, 'indeed:a1', { workplace: 'onsite', matchScore: '78%' }, cfg);
+  assert.equal(j.matchScore, 78);
+  assert.equal(j.commute.reachable, false);
+  assert.match(j.commute.reason, /for onsite/);
+});
+
+test('setStatus rewrites only the status cell in the newest shortlist that lists the job', t => {
+  const p = tmpPaths(t);
+  S.addJobs(p, board('indeed'), [card('a1')]);
+  const older = path.join(p.jobsDir, 'shortlist-2026-01-01.md');
+  const newer = path.join(p.jobsDir, 'shortlist-2026-02-01.md');
+  fs.writeFileSync(older, '| Status | Job |\n|---|---|\n| shortlisted | indeed:a1 |\n');
+  fs.writeFileSync(newer, [
+    '| Status | Job |', '|---|---|', '| shortlisted | Barista indeed:a1 |',
+    '', '## Dropped', '| Reason | Job |', '|---|---|', '| too far | indeed:a1 |', '',
+  ].join('\n'));
+  const r = S.setStatus(p, S.loadJobs(p), 'indeed:a1', 'applied');
+  assert.equal(r.shortlistFile, newer);
+  const text = fs.readFileSync(newer, 'utf8');
+  assert.ok(text.includes(`| applied ${localDate()} | Barista indeed:a1 |`), text);
+  assert.ok(text.includes('| too far | indeed:a1 |'), text);
+  assert.ok(fs.readFileSync(older, 'utf8').includes('| shortlisted | indeed:a1 |'));
+  S.setStatus(p, S.loadJobs(p), 'indeed:a1', 'applying:reached-ats'); // the dated label is still a status cell
+  assert.ok(fs.readFileSync(newer, 'utf8').includes('| applying:reached-ats | Barista indeed:a1 |'));
+});
+
+test('readJson tolerates a BOM and an empty file; writeJson leaves no temp file', t => {
+  const p = tmpPaths(t);
+  fs.writeFileSync(p.jobs, '\uFEFF[{"jobId":"x:1"}]');
+  assert.deepEqual(S.readJson(p.jobs, []), [{ jobId: 'x:1' }]);
+  fs.writeFileSync(p.jobs, '');
+  assert.deepEqual(S.readJson(p.jobs, ['fallback']), ['fallback']);
+  S.writeJson(p.jobs, [1]);
+  assert.deepEqual(fs.readdirSync(p.jobsDir), ['jobs.json']);
+});

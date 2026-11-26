@@ -93,6 +93,7 @@ tracker and secrets.
 | `scripts/screen_jobs.js` | run the applicant's opt-in screening filters over tracked jobs |
 | `scripts/filters/<id>.js` | one module per screening filter (`_template.js` = interface); doc `filter-<id>.md` |
 | `scripts/lib/` | shared code (applicant resolution, job store, board and filter registries, address parsing, resume cleanup and check) |
+| `test/` | unit tests for `scripts/lib/` (`npm test`, or `npm.cmd test` in PowerShell); run them after changing shared code |
 | `.kiro/steering/board-<id>.md` | how to use one job board: sign-in, walls, searching, its own apply form |
 | `applicants/_template/` | template for new applicants (the only tracked applicant folder) |
 | `applicants/<id>/` | one applicant, gitignored: `profile.js`, `notes.md`, `private.js`, `.env`, resume, `resume_raw.txt`, `resume.md`, `chrome-profile/`, `screenshots/`, `jobs/` |

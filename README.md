@@ -23,7 +23,7 @@ and job history.
 - A Google Maps Platform API key with the **Routes API** enabled, if you use the
   commute filter
 
-Kiro installs the rest (Node.js 18+, the project's packages, Google Chrome) if
+Kiro installs the rest (Node.js 22+, the project's packages, Google Chrome) if
 they're missing.
 
 ## Setup
@@ -44,7 +44,8 @@ You don't need to be a developer.
    the applicant to sign in to their job boards.
 
 Developers can do step 2 by hand: `npm install`, then `copy .env.example .env`
-and add `GOOGLE_MAPS_API_KEY`.
+and add `GOOGLE_MAPS_API_KEY`. `npm test` runs the unit tests in `test/` (no
+browser or network needed).
 
 After setup:
 - **"Build a new shortlist"** searches, checks commutes, and writes
