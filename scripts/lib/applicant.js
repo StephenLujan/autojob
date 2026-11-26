@@ -73,7 +73,10 @@ function applicantPaths(id) {
     private: path.join(dir, 'private.js'),
     notes: path.join(dir, 'notes.md'),
     env: path.join(dir, '.env'),
-    resumeText: path.join(dir, 'resume_text.txt'),
+    resumeMd: path.join(dir, 'resume.md'),          // what the agent reads (lib/resume.js)
+    resumeRaw: path.join(dir, 'resume_raw.txt'),    // untouched extraction, for checking resume.md
+    resumePrev: path.join(dir, 'resume.prev.md'),   // resume.md before the last re-extraction
+    resumeLegacy: path.join(dir, 'resume_text.txt'), // old name, no longer read
     chromeProfile: path.join(dir, 'chrome-profile'),
     screenshots: path.join(dir, 'screenshots'),
     jobsDir,

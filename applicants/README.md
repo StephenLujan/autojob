@@ -13,7 +13,9 @@ applicants/
     private.js        identity fragments some portals demand (optional, sensitive)
     .env              ATS username/password, optional own Maps key
     <Resume>.pdf      the file uploaded to applications
-    resume_text.txt   text extracted from the resume (scripts/extract_resume.js)
+    resume_raw.txt    text as extracted from the resume (scripts/extract_resume.js)
+    resume.md         the same text with markdown headings: what the agent reads
+    resume.prev.md    resume.md before the last re-extraction (new resume)
     chrome-profile/   their dedicated Chrome profile with live logins
     screenshots/      pw.js screenshots
     jobs/             jobs.json, apply_log.json, shortlist-YYYY-MM-DD.md

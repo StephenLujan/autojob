@@ -60,10 +60,34 @@ their OK before installing any program on their computer.
    `applicants/<id>/`. Employers see the filename, so prefer
    "Firstname Lastname Resume.pdf". A Word file must be exported to PDF first.
    Set `resumeFile` in `profile.js`.
-3. **Extract the text.** Run `node scripts/extract_resume.js`, then read
-   `resume_text.txt` in full. Fix extraction garble only (split words such as
-   "ef fi cient", merged columns). Add nothing that isn't on the resume. A
-   warning about very little text means a scanned image: ask for a text-based PDF.
+3. **Extract and structure the text.** Run `node scripts/extract_resume.js`. It
+   writes `resume_raw.txt` (the text as extracted; never edit it) and
+   `resume.md` (the same text with bullets as `- `, page breaks and page numbers
+   removed, and most wrapped lines rejoined). A warning about very little text
+   means a scanned image: ask for a text-based PDF. Then read `resume.md` in
+   full and fix its layout. Change layout only, never wording:
+   - Rejoin lines the cleanup missed: a line that continues the bullet or
+     sentence above it, and split words such as "ef fi cient".
+   - Turn existing lines into headings: the name `#`, each section title the
+     resume prints `##`, each job's employer line `###`, and a client or project
+     inside one job `####`. Under a job's heading go its title, location and
+     dates lines, then its bullets. Move a dates line under its job's heading
+     when the resume prints dates first.
+   - Never write new heading text, reword, or drop anything, including text that
+     looks odd (a greeting, a typo). Only join or move lines and add `#` and `-`.
+
+   ```markdown
+   # Jane Doe
+   ## Experience
+   ### Example Co, Springfield - Shift Leader
+   July 2020 - July 2024
+   - Trained new employees on company policies
+   ```
+
+   Run `node scripts/extract_resume.js --check`. It must print `"ok": true`.
+   Otherwise it lists every word added (`line` in `resume.md`) or missing (`line`
+   in `resume_raw.txt`); fix them and run it again. The check ignores line order,
+   so make sure each job's bullets are the ones listed under it in `resume_raw.txt`.
 4. **Draft `profile.js` from the resume.** Fill identity and contact,
    `workHistory` (most recent first, `start`/`end` as `YYYY-MM`, or `YYYY` when the
    resume shows years only), `education`, `highestEducation`, `certifications`,
@@ -178,10 +202,12 @@ helping someone, delete their whole `applicants/<id>/` folder (ask first).
 ## C. Update an existing applicant from a new resume
 
 1. Copy the new PDF into their folder and set `resumeFile`.
-2. Run `node scripts/extract_resume.js`.
-3. Compare the new `resume_text.txt` with `profile.js` (work history, dates,
-   education, skills, certifications) and with `notes.md`. List the differences
-   for the applicant and update only after they confirm.
+2. Run `node scripts/extract_resume.js`. The old `resume.md` is kept as
+   `resume.prev.md`. Structure the new `resume.md` as in A.3 and run
+   `node scripts/extract_resume.js --check` until it prints `"ok": true`.
+3. Compare the new `resume.md` with `resume.prev.md`, `profile.js` (work
+   history, dates, education, skills, certifications) and `notes.md`. List the
+   differences for the applicant and update only after they confirm.
 4. Upload the new resume to their profile on each job board too.
 
 ## D. Google Maps key (new operator or applicant with their own key)

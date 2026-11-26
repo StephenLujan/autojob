@@ -12,6 +12,7 @@ const fs = require('fs');
 const path = require('path');
 const A = require('./lib/applicant');
 const Boards = require('./lib/boards');
+const Resume = require('./lib/resume');
 
 const out = obj => process.stdout.write(JSON.stringify(obj, null, 2) + '\n');
 const [cmd, arg] = process.argv.slice(2);
@@ -71,7 +72,7 @@ function show(id) {
   const problems = [];
   if (g.todo.length) problems.push(`Fill in: ${g.todo.join(', ')}`);
   if (!resume || !fs.existsSync(resume)) problems.push(`Resume file missing: ${profile.resumeFile}`);
-  if (!fs.existsSync(P.resumeText)) problems.push('resume_text.txt missing (run: node scripts/extract_resume.js)');
+  problems.push(...Resume.resumeProblems(P));
   if (clash.length) problems.push(`browser.cdpPort ${port} is also used by: ${clash.join(', ')}. Give each applicant its own port.`);
   if ((profile.commute || {}).mode !== 'OFF' && !process.env.GOOGLE_MAPS_API_KEY) problems.push('GOOGLE_MAPS_API_KEY not set (repo-root .env or applicant .env)');
   const enabled = Boards.enabledIds(profile);
@@ -131,8 +132,8 @@ switch (cmd) {
     out({ ok: true, created: dest, active: arg, cdpPort: port,
       next: [
         `Put the resume PDF in ${dest}`,
-        'node scripts/extract_resume.js',
-        'Draft profile.js from resume_text.txt, then interview the applicant for the rest (see applicant-setup steering)',
+        'node scripts/extract_resume.js, then structure resume.md and run: node scripts/extract_resume.js --check',
+        'Draft profile.js from resume.md, then interview the applicant for the rest (see applicant-setup steering)',
         'node scripts/launch_chrome.js  (the applicant signs in to each job board in that window)',
         'node scripts/applicant.js show',
       ] });

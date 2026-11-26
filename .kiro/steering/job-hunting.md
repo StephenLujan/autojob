@@ -20,7 +20,7 @@ Terms used in these docs:
 1. `node scripts/applicant.js list` shows every applicant and which one is active.
    If the user means someone else: `node scripts/applicant.js use <id>`.
    No applicants yet, or the user wants a new one: follow `applicant-setup.md`.
-2. Read the active applicant's `profile.js`, `notes.md` and `resume_text.txt`
+2. Read the active applicant's `profile.js`, `notes.md` and `resume.md`
    (all in `applicants/<id>/`). Together with these steering docs they are the
    ONLY sources of answers you may type into an application.
 3. `node scripts/applicant.js show`. Fix or report anything under `problems`.
@@ -60,7 +60,7 @@ tracker and secrets.
   credentials or references. It's the applicant's name on every application. A
   knockout screener gets the true answer even when it filters them out; tell the
   user the tradeoff.
-- **Source every answer** from profile.js / notes.md / resume_text.txt / these
+- **Source every answer** from profile.js / notes.md / resume.md / these
   docs. A value that is `null` or missing means ASK the applicant. Then save the
   answer to profile.js (recurring questions go in `answers.other`) so it's never
   asked twice.
@@ -89,13 +89,13 @@ tracker and secrets.
 | `scripts/resolve_addresses.js` | read real street addresses from job pages (any board) |
 | `scripts/check_commute.js` | Google Routes commute check against the applicant's rules |
 | `scripts/verify_shortlist.js` | expired / board-apply / company-site check of the shortlist |
-| `scripts/extract_resume.js` | resume PDF to `resume_text.txt` |
+| `scripts/extract_resume.js` | resume PDF to `resume_raw.txt` and `resume.md`; `--check` confirms resume.md has the resume's words and no others |
 | `scripts/screen_jobs.js` | run the applicant's opt-in screening filters over tracked jobs |
 | `scripts/filters/<id>.js` | one module per screening filter (`_template.js` = interface); doc `filter-<id>.md` |
-| `scripts/lib/` | shared code (applicant resolution, job store, board and filter registries, address parsing) |
+| `scripts/lib/` | shared code (applicant resolution, job store, board and filter registries, address parsing, resume cleanup and check) |
 | `.kiro/steering/board-<id>.md` | how to use one job board: sign-in, walls, searching, its own apply form |
 | `applicants/_template/` | template for new applicants (the only tracked applicant folder) |
-| `applicants/<id>/` | one applicant, gitignored: `profile.js`, `notes.md`, `private.js`, `.env`, resume, `resume_text.txt`, `chrome-profile/`, `screenshots/`, `jobs/` |
+| `applicants/<id>/` | one applicant, gitignored: `profile.js`, `notes.md`, `private.js`, `.env`, resume, `resume_raw.txt`, `resume.md`, `chrome-profile/`, `screenshots/`, `jobs/` |
 | `applicants/<id>/jobs/` | `jobs.json`, `apply_log.json`, `shortlist-YYYY-MM-DD.md` |
 | `applicants/<id>/archive/` | optional: notes from an applicant's earlier job-search system, for reference |
 | `applicants/.active` | which applicant is active (gitignored) |

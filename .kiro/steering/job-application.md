@@ -6,7 +6,7 @@ description: TASK 2, applying to jobs on the active applicant's shortlist throug
 # TASK 2: apply to jobs on the shortlist
 
 One job at a time, start to finish. Answers come only from the applicant's
-`profile.js`, `notes.md` and `resume_text.txt` (read them in Step 0 of
+`profile.js`, `notes.md` and `resume.md` (read them in Step 0 of
 `job-hunting.md`). The resume to upload is `profile.resumeFile`; `pw.js upload`
 uses it by default.
 
@@ -138,7 +138,7 @@ Control tips:
 ## Filling rules
 
 **F1. Never invent.** Every value must come from `profile.js`, `notes.md`,
-`resume_text.txt`, or a rule in these docs. No source means STOP and ask the
+`resume.md`, or a rule in these docs. No source means STOP and ask the
 user. Quote exactly what the form asks. Never invent a date, number, employer,
 certification, degree, reference, or a yes/no about their history. A truthful "I
 don't know, please advise" always beats a confident wrong answer.
@@ -150,8 +150,8 @@ don't know, please advise" always beats a confident wrong answer.
    - All three filled: the parse worked. Fix only blanks and garble.
    - Any blank: the parse failed. Fill contact fields from the profile.
 3. Work-history blocks are filled from `profile.workHistory` (title, employer,
-   dates), with duties paraphrased from `resume_text.txt`. Delete blocks the parser
-   invented.
+   dates), with duties paraphrased from the bullets under that job's heading in
+   `resume.md`. Delete blocks the parser invented.
 
 **F3. Common fields.**
 - Name, email, phone: when prefilled, confirm them; don't retype.

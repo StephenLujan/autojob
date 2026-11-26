@@ -1,6 +1,6 @@
 /**
  * Applicant profile: the machine-readable source of truth for filling
- * applications. Together with resume_text.txt (experience wording) and
+ * applications. Together with resume.md (experience wording) and
  * notes.md (applicant-specific decisions), it is the ONLY place the agent may
  * take answers from.
  *
@@ -27,7 +27,7 @@ module.exports = {
   // "Firstname Lastname Resume.pdf" looks better than "resume (3).pdf".
   resumeFile: 'TODO.pdf',
 
-  // ── Experience (resume_text.txt is the ground truth for wording) ──────
+  // ── Experience (resume.md is the ground truth for wording) ────────────
   workHistory: [
     // Most recent first. end: 'YYYY-MM' or 'present'.
     // { title: 'Shift Leader', employer: 'Example Co', location: 'City, ST', start: '2020-07', end: '2024-07' },
