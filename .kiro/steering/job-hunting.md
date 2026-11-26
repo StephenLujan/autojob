@@ -90,14 +90,15 @@ tracker and secrets.
 | `scripts/check_commute.js` | Google Routes commute check against the applicant's rules |
 | `scripts/verify_shortlist.js` | expired / board-apply / company-site check of the shortlist |
 | `scripts/extract_resume.js` | resume PDF to `resume_raw.txt` and `resume.md`; `--check` confirms resume.md has the resume's words and no others |
-| `scripts/screen_jobs.js` | run the applicant's opt-in screening filters over tracked jobs |
+| `scripts/screen_jobs.js` | run the applicant's opt-in screening filters over the full saved posting text of tracked jobs (card text only when none is saved); each filter gives a verdict (`clear`, `flagged`, `unverified`) with quoted evidence; `--skip` marks flagged `new` jobs `skipped` |
 | `scripts/filters/<id>.js` | one module per screening filter (`_template.js` = interface); doc `filter-<id>.md` |
-| `scripts/lib/` | shared code (applicant resolution, job store, board and filter registries, address parsing, resume cleanup and check) |
+| `scripts/lib/` | shared code (applicant resolution, job store, board and filter registries, address parsing, saved posting text in `postingtext.js`, resume cleanup and check) |
 | `test/` | unit tests for `scripts/lib/` (`npm test`, or `npm.cmd test` in PowerShell); run them after changing shared code |
 | `.kiro/steering/board-<id>.md` | how to use one job board: sign-in, walls, searching, its own apply form |
 | `applicants/_template/` | template for new applicants (the only tracked applicant folder) |
 | `applicants/<id>/` | one applicant, gitignored: `profile.js`, `notes.md`, `private.js`, `.env`, resume, `resume_raw.txt`, `resume.md`, `chrome-profile/`, `screenshots/`, `jobs/` |
 | `applicants/<id>/jobs/` | `jobs.json`, `apply_log.json`, `shortlist-YYYY-MM-DD.md` |
+| `applicants/<id>/jobs/text/` | saved full posting text, one file per job (written by `pw.js read` and `jobs.js text`; read by `screen_jobs.js`) |
 | `applicants/<id>/archive/` | optional: notes from an applicant's earlier job-search system, for reference |
 | `applicants/.active` | which applicant is active (gitignored) |
 | `.env` | operator secrets, e.g. `GOOGLE_MAPS_API_KEY` (gitignored; see `.env.example`) |

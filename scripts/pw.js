@@ -64,6 +64,7 @@ const { getContext } = require('./lib/context');
 const { connectCdp } = require('./lib/cdp');
 const S = require('./lib/jobstore');
 const Boards = require('./lib/boards');
+const PostingText = require('./lib/postingtext');
 
 const ctx = getContext();
 
@@ -225,9 +226,23 @@ async function main() {
       break;
     }
 
-    case 'read':
-      result = { ok:true, text: (await target.evaluate(()=>document.body.innerText||'').catch(()=> '')).slice(0, 6000) };
+    case 'read': {
+      const fullText = await target.evaluate(()=>document.body.innerText||'').catch(()=> '');
+      result = { ok:true, text: fullText.slice(0, 6000) };
+      // Auto-save the full text when this page is a tracked job. A failure here
+      // must never change the normal read output.
+      try {
+        const pageUrl = safeUrl(page);
+        const board = Boards.forUrl(pageUrl);
+        if (board && fullText) {
+          const posting = PostingText.saveForPage(ctx.paths, S.loadJobs(ctx.paths), board, pageUrl, fullText);
+          if (posting) result.postingText = posting;
+        }
+      } catch (e) {
+        // Only report a failure if we got as far as a tracked page; otherwise stay silent.
+      }
       break;
+    }
 
     case 'scan': {
       const frames = frameTarget ? [] : listFrames(page);

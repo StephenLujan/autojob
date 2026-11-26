@@ -17,7 +17,8 @@ function load() {
   for (const file of fs.readdirSync(DIR).filter(f => f.endsWith('.js') && !f.startsWith('_')).sort()) {
     const mod = require(path.join(DIR, file));
     const missing = ['id', 'name', 'classify'].filter(k => mod[k] === undefined);
-    if (missing.length) throw new Error(`scripts/filters/${file} is missing: ${missing.join(', ')}`);
+    if (missing.length) throw new Error(`Filter "${mod.id || file}" (scripts/filters/${file}) is missing: ${missing.join(', ')}. See scripts/filters/_template.js`);
+    if (mod.buckets !== undefined) throw new Error(`Filter "${mod.id}" (scripts/filters/${file}) declares "buckets", which is no longer supported. Return { verdict, evidence } from classify instead. See scripts/filters/_template.js`);
     if (`${mod.id}.js` !== file) throw new Error(`scripts/filters/${file}: id "${mod.id}" must match the file name`);
     cache.set(mod.id, mod);
   }
@@ -39,4 +40,18 @@ function enabledFor(profile) {
   return want.map(get);
 }
 
-module.exports = { DIR, list, ids, get, enabledFor };
+const VERDICTS = ['clear', 'flagged', 'unverified'];
+
+/**
+ * Validate one filter's classify() result and return it as { verdict, evidence }.
+ * The old { bucket, signals } shape is rejected, not converted.
+ */
+function toVerdict(filterModule, rawResult) {
+  if (!rawResult || !VERDICTS.includes(rawResult.verdict)) {
+    const id = (filterModule && filterModule.id) || '(unknown)';
+    throw new Error(`Filter "${id}" must return { verdict: 'clear'|'flagged'|'unverified', evidence: [...] }. See scripts/filters/_template.js`);
+  }
+  return { verdict: rawResult.verdict, evidence: Array.isArray(rawResult.evidence) ? rawResult.evidence : [] };
+}
+
+module.exports = { DIR, list, ids, get, enabledFor, toVerdict };

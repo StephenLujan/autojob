@@ -13,6 +13,14 @@ module.exports = {
   searchUrl: ({ query, location, radiusMiles }) =>
     `https://www.indeed.com/jobs?q=${encodeURIComponent(query)}&l=${encodeURIComponent(location)}&radius=${radiusMiles || 25}&sort=date`,
   jobUrl: jk => `https://www.indeed.com/viewjob?jk=${encodeURIComponent(jk)}`,
+  // NODE: board-native id (jk) from a viewjob URL, else null. Used by `pw.js read` auto-save.
+  nativeIdFromUrl: url => {
+    try {
+      const u = new URL(url);
+      if (!/(^|\.)indeed\.com$/i.test(u.hostname) || !/^\/viewjob\/?$/i.test(u.pathname)) return null;
+      return u.searchParams.get('jk') || null;
+    } catch { return null; }
+  },
   nextPageSelector: '[data-testid="pagination-page-next"]',
 
   blockedText: /additional verification required|just a moment|verify you are human/i,

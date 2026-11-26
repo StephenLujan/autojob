@@ -39,8 +39,10 @@ blocker such as a persistent anti-bot wall. This task applies to nothing.
 2. **Screen and triage.**
    - If `profile.search.filters` lists any filters, run
      `node scripts/screen_jobs.js --skip` and read `filter-<id>.md` for each.
-     Filters sort jobs into buckets from the card text, and `--skip` marks the
-     buckets that filter trusts as skips.
+     Filters return a verdict (`clear`, `flagged` or `unverified`) with quoted
+     evidence. Before postings are read they see only the card text, so
+     `unverified` is the best a filter can say. `--skip` marks `flagged` jobs
+     as skips. Run it again after step 6 reads the postings.
    - Then run `node scripts/jobs.js list --status new` and mark obvious misfits
      skipped with a reason, e.g.
      `node scripts/jobs.js set <jobId> skipped --note "needs CDL"`. Misfits include:
@@ -82,6 +84,19 @@ blocker such as a persistent anti-bot wall. This task applies to nothing.
      the fit note;
    - **hard requirements:** licenses, certifications, years required, age 21,
      needing a car.
+
+   **Reading a posting saves its text.** On a board whose module provides
+   `nativeIdFromUrl` (Indeed does; MWEJobs does not), `pw.js read` on a tracked
+   job's page saves the full page text automatically. When it doesn't (other
+   boards, or text you got another way), save it yourself:
+   `node scripts/jobs.js text <jobId> --file <path>` (or pipe the text on
+   stdin). Text lives in `applicants/<id>/jobs/text/<safeJobId>.txt`, and text
+   over 200000 characters is truncated to that cap.
+
+   After the postings are read, run `node scripts/screen_jobs.js` (add `--skip`
+   to skip flagged `new` jobs). Filters re-screen on the full text and replace
+   their earlier card-only verdicts. Check each `flagged` job's quoted evidence
+   before dropping it.
 
    Record what you read with `jobs.js annotate <jobId> --workplace … --employment
    … [--clearance …] [--degree …] [--match …] --fit "<one line>"`. If the posting
@@ -159,11 +174,12 @@ with the Google Routes API.
 
 ## Screening filters
 
-Filters are opt-in pre-filters over result-card text: `scripts/filters/<id>.js`,
-documented in `.kiro/steering/filter-<id>.md`, enabled per applicant in
-`profile.search.filters`. `scripts/screen_jobs.js` runs them. To add one, copy
-`scripts/filters/_template.js` and write its `filter-<id>.md` (what each bucket
-means, which buckets are safe to skip, known failure modes).
+Filters are opt-in: `scripts/filters/<id>.js`, documented in
+`.kiro/steering/filter-<id>.md`, enabled per applicant in
+`profile.search.filters`. `scripts/screen_jobs.js` runs them over the saved
+posting text, or over card text when none is saved. To add one, copy
+`scripts/filters/_template.js` and write its `filter-<id>.md` (what each rule
+means, what evidence it quotes, known failure modes).
 
 ## Shortlist template
 

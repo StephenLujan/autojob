@@ -74,6 +74,11 @@ so never rename a board once jobs from it are tracked.
      - `afterApply` lists follow-ups every job from this board needs once
        applied (e.g. recording the application on the board). The board doc's
        "After applying" section explains each one.
+     - `nativeIdFromUrl(url)` (node function, returns the board-native id or
+       `null`) lets `pw.js read` save the page text of a tracked job
+       automatically. The auto-save only works for boards that provide it:
+       Indeed does, MWEJobs does not. Without it nothing is saved, and text
+       comes from `jobs.js text <jobId> --file <path>`.
      - Extra card fields: `cardText` (for screening filters), `workplaceHint`,
        `source`, `postedAge`, `matchScore`.
    - Credentials for a board's own login go in the applicant `.env` as
@@ -103,6 +108,24 @@ so never rename a board once jobs from it are tracked.
 **Fixing a broken board** (`scraped: 0` on a page full of jobs, sign-in check
 wrong, new wall wording): repeat steps 2 and 5 for the broken piece, update the
 module, and add a dated line under "Known failure modes" in the board doc.
+
+## Screening filter verdicts
+
+A filter (`scripts/filters/<id>.js`, from `_template.js`) has no `buckets`; a
+module that declares them is rejected at load. `classify({ job, scannedText,
+cardOnly, truncated, options })` returns a Verdict:
+`{ verdict: 'clear' | 'flagged' | 'unverified', evidence: [{ quote, rule, field? }] }`.
+
+- `clear`: the full text was scanned and no rule matched. Never return it when
+  `cardOnly` or `truncated` is true.
+- `flagged`: needs at least one evidence `quote` that is an exact substring of
+  `scannedText` (or of `job[field]` when `field` is set). `screen_jobs.js`
+  stores an unverifiable `flagged` as `unverified`. Only `flagged` jobs are
+  skipped by `--skip`.
+- `unverified`: nothing found but the scan was incomplete, or a softer signal
+  needs a human look.
+
+The old `{ bucket, signals }` return shape is rejected, not converted.
 
 ## Board steering template
 

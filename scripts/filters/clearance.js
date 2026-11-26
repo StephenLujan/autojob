@@ -4,8 +4,10 @@
  * DC–Baltimore defense corridor, where most software listings need one.
  * Steering: .kiro/steering/filter-clearance.md
  *
- * Pre-filter, not a verdict: KEEP/GOOD_EMP only mean "no clearance signal in
- * the card text". Always read the posting's clearance line before shortlisting.
+ * Returns a Verdict { verdict: 'clear'|'flagged'|'unverified', evidence }.
+ * No longer a pre-filter: on full posting text, 'clear' means no clearance
+ * language was found; on card-only or truncated input, no match is 'unverified'.
+ * 'flagged' quotes are exact substrings of the scanned text.
  */
 
 // NOTE: the bare word "clearance" is deliberately NOT a standalone trigger: it also
@@ -58,52 +60,51 @@ const CORRIDOR = new RegExp(
   'linthicum|elkridge|columbia, ?md|fort belvoir|ft\\.? belvoir|quantico|aberdeen proving|' +
   'ridgecrest|chantilly, ?va|herndon, ?va', 'i');
 
-// Commercial / academic / healthcare employers worth surfacing regardless.
-const GOOD_EMP = new RegExp('johns hopkins university|cvs health|oceaneering|university of maryland|' +
-  '\\bt\\. rowe price|mckesson|medstar|merck|gsk|novartis|pfizer|' +
-  'university|hospital|health system', 'i');
+/** Blank NON_SECURITY_CLEAR phrases with same-length spaces so match offsets still index the original text. */
+function mask(text) {
+  return text.replace(NON_SECURITY_CLEAR, m => ' '.repeat(m.length));
+}
+
+/** First match of re in masked text, returned as the exact slice of the original text, or null. */
+function quoteOf(re, masked, original) {
+  const m = re.exec(masked);
+  return m ? original.slice(m.index, m.index + m[0].length) : null;
+}
 
 module.exports = {
   id: 'clearance',
   name: 'Security clearance',
-  description: 'Sorts jobs by security-clearance signals for applicants without an active clearance.',
+  description: 'Flags postings that need an active security clearance, for applicants without one.',
 
-  buckets: {
-    GOOD_EMP: { skip: false, meaning: 'known commercial/academic/health employer, no clearance signal' },
-    KEEP: { skip: false, meaning: 'no clearance signal found' },
-    OBTAIN: { skip: false, meaning: '"able to obtain" language, no day-one signal: eligible, low odds' },
-    REVIEW: { skip: false, meaning: 'clearance-ish signal, not clearly active/day-one: open and read the clearance line' },
-    ACTIVE: { skip: true, meaning: 'active / day-one clearance required' },
-    CORRIDOR: { skip: true, meaning: 'defense-corridor location, no explicit signal: likely cleared' },
-    CJ_UNKNOWN: { skip: true, meaning: 'ClearanceJobs source, no explicit signal: likely cleared' },
-  },
-
-  classify: job => {
+  classify: ({ job, scannedText, cardOnly, truncated }) => {
+    const text = String(scannedText || '');
+    const masked = mask(text);
     const title = String(job.title || '');
-    const body = [job.cardText, job.snippet].filter(Boolean).join(' ');
-    const source = [job.source, job.sourceSite].filter(Boolean).join(' ');
-    const emp = String(job.company || '');
+    const maskedTitle = title && text.startsWith(title) ? masked.slice(0, title.length) : '';
+    const ev = (quote, rule, field) => (field ? { quote, rule, field } : { quote, rule });
+
+    const active = quoteOf(ACTIVE_PAT, masked, text);
+    if (active) return { verdict: 'flagged', evidence: [ev(active, 'active-or-day-one-clearance')] };
+
+    const obtain = quoteOf(OBTAIN_PAT, masked, text);
+    if (obtain) return { verdict: 'unverified', evidence: [ev(obtain, 'able-to-obtain-clearance')] };
+
+    const sig = quoteOf(CLEAR_STRONG, masked, text) || quoteOf(CLEAR_CONTEXT, masked, text) ||
+      (maskedTitle ? quoteOf(TITLE_CLEAR, maskedTitle, text.slice(0, title.length)) : null);
+    if (sig) return { verdict: 'unverified', evidence: [ev(sig, 'clearance-language')] };
+
+    const cjText = quoteOf(/clearancejobs/i, masked, text);
+    if (cjText) return { verdict: 'unverified', evidence: [ev(cjText, 'corridor-or-cj-source')] };
+    const srcField = [['source', job.source], ['source', job.sourceSite]].find(([, v]) => /clearancejobs/i.test(String(v || '')));
+    if (srcField && srcField[1] === job.source) {
+      return { verdict: 'unverified', evidence: [ev(String(job.source), 'corridor-or-cj-source', 'source')] };
+    }
+    if (srcField) return { verdict: 'unverified', evidence: [ev(String(job.sourceSite), 'corridor-or-cj-source')] };
     const loc = String(job.location || '');
-    const cj = /clearancejobs/i.test(source) || /clearancejobs/i.test(body);
+    if (loc && CORRIDOR.test(loc)) {
+      return { verdict: 'unverified', evidence: [ev(loc, 'corridor-or-cj-source', 'location')] };
+    }
 
-    const ts = title.replace(NON_SECURITY_CLEAR, ' ');
-    const ss = body.replace(NON_SECURITY_CLEAR, ' ');
-    const hit = (re, label, list) => { if (re.test(ts) || re.test(ss)) list.push(label); };
-    const signals = [];
-    const sig = CLEAR_STRONG.test(ts) || CLEAR_STRONG.test(ss) || CLEAR_CONTEXT.test(ts) || CLEAR_CONTEXT.test(ss) || TITLE_CLEAR.test(ts);
-    const active = ACTIVE_PAT.test(ts) || ACTIVE_PAT.test(ss);
-    const obtain = OBTAIN_PAT.test(ts) || OBTAIN_PAT.test(ss);
-    if (sig) hit(CLEAR_STRONG, 'clearance phrase', signals);
-    if (active) signals.push('active/day-one');
-    if (obtain) signals.push('able-to-obtain');
-    const good = GOOD_EMP.test(emp) && !/applied physics/i.test(emp);
-
-    if (active) return { bucket: 'ACTIVE', signals };
-    if (obtain && !sig) return { bucket: 'OBTAIN', signals };
-    if (sig || obtain) return { bucket: 'REVIEW', signals };
-    if (good) return { bucket: 'GOOD_EMP', signals: ['known employer'] };
-    if (cj) return { bucket: 'CJ_UNKNOWN', signals: ['ClearanceJobs source'] };
-    if (CORRIDOR.test(loc)) return { bucket: 'CORRIDOR', signals: [`corridor location: ${loc}`] };
-    return { bucket: 'KEEP', signals: [] };
+    return { verdict: cardOnly || truncated ? 'unverified' : 'clear', evidence: [] };
   },
 };

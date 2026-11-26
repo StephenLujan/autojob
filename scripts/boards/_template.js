@@ -33,6 +33,11 @@ module.exports = {
   // Canonical, stable URL for one job given its board-native id.
   jobUrl: nativeId => `https://www.example.com/job/${encodeURIComponent(nativeId)}`,
 
+  // Optional NODE: the inverse of jobUrl. Given a job-page URL, return its
+  // board-native id, or null when the URL isn't a job page. `pw.js read` uses it
+  // to auto-save posting text; boards without it simply skip auto-save.
+  // nativeIdFromUrl: url => (String(url).match(/\/job\/([^/?#]+)/) || [])[1] || null,
+
   // CSS for the "next page" control on results (used by `pw.js nextPage`).
   nextPageSelector: 'a[aria-label="Next"]',
 

@@ -14,6 +14,7 @@
  *        [--match 78] [--fit "one line"] [--board-ref <id>] [--ats-type T] [--ats-url U] [--req-id R]
  *                                                      record facts verified from the posting body
  *   node scripts/jobs.js followup <jobId> <followUpId> done|not-needed|not-possible [--note "..."]
+ *   node scripts/jobs.js text <jobId> [--file <path>]   save the posting text (from the file, or stdin) for screening
  *
  * Job ids look like "<board>:<id on that board>", e.g. indeed:adc47613790761af.
  * Statuses: new, shortlisted, applying:reached-ats, applying:form-filled,
@@ -23,6 +24,7 @@
 const { getContext } = require('./lib/context');
 const S = require('./lib/jobstore');
 const { localDate } = require('./lib/applicant');
+const PostingText = require('./lib/postingtext');
 
 const ctx = getContext();
 const out = obj => process.stdout.write(JSON.stringify(obj, null, 2) + '\n');
@@ -203,6 +205,13 @@ function main() {
       return;
     }
 
+    case 'text': {
+      const { result, exitCode } = PostingText.runTextCommand(ctx.paths, jobs, argv);
+      out(result);
+      if (exitCode) process.exitCode = exitCode;
+      return;
+    }
+
     case 'followup': {
       const note = takeOpt(argv, '--note');
       const [id, followUpId, state] = argv;
@@ -216,7 +225,7 @@ function main() {
     }
 
     default:
-      out({ ok: false, error: `unknown command "${cmd || ''}"`, usage: 'next | list | stats | show <id> | shortlist <ids...> | set <id> <status> | annotate <id> ... | followup <id> <followUpId> <state>' });
+      out({ ok: false, error: `unknown command "${cmd || ''}"`, usage: 'next | list | stats | show <id> | shortlist <ids...> | set <id> <status> | annotate <id> ... | followup <id> <followUpId> <state> | text <id> [--file <path>]' });
       process.exit(1);
   }
 }

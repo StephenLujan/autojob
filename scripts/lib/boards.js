@@ -21,6 +21,7 @@ const DEFAULTS = {
   settleMs: 2000,              // wait after navigation before reading the page
   applyControlSelector: null,  // CSS to wait for before applyType() runs
   applyType: null,             // in-page fn -> { type, texts }
+  nativeIdFromUrl: null,       // node fn (url) -> board-native id | null; optional, enables `pw.js read` posting-text auto-save
   addressFromText: null,       // node fn (text, cityHint) -> street address | null
   actions: {},                 // { name: { description, run: in-page fn(arg), waitForNavigation } } for `pw.js boardAction`
   afterApply: [],              // [{ id, label }] follow-ups every job from this board needs once applied

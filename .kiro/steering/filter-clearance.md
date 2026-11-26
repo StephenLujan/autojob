@@ -13,24 +13,36 @@ around Fort Meade, NSA and BWI. Enable it with
 ## Running it
 
 `node scripts/screen_jobs.js --skip`, after each `extractJobs` batch or once
-before triage. It classifies every new job from its title, company, location
-and card text (`cardText`).
+before triage. It scans the job's saved posting text when present, otherwise
+only the card text (`cardText`), and stores `job.screen.clearance =
+{ verdict, evidence, hash }`.
 
-| Bucket | Meaning | `--skip` |
+| Verdict | Meaning | `--skip` |
 |---|---|---|
-| GOOD_EMP | known commercial/academic/health employer, no clearance signal | keep: open and verify first |
-| KEEP | no clearance signal found | keep: the main pool |
-| OBTAIN | "able to obtain" language, no day-one signal | keep: eligible, low odds |
-| REVIEW | clearance-ish signal, not clearly active/day-one | keep: OPEN EVERY ONE and read the clearance line |
-| ACTIVE | active / day-one clearance required | skipped |
-| CORRIDOR | defense-corridor location, no explicit signal | skipped (likely cleared) |
-| CJ_UNKNOWN | ClearanceJobs source, no explicit signal | skipped (likely cleared) |
+| `clear` | the full posting text was scanned and no clearance language was found | keep |
+| `flagged` | active or day-one clearance required ("active secret", "TS/SCI", "at time of hire", "required to start", ...) | marked `skipped` |
+| `unverified` | not confirmed clear, see below | keep: read the posting |
 
-**It's a pre-filter over terse card text, not a verdict.** KEEP and GOOD_EMP
-only mean no signal matched. Regexes miss new phrasings, and some boards
-(Dice listings, for one) hide the clearance line in a skills blob. ALWAYS
-read the clearance line in the posting body before shortlisting, then record
-it with `jobs.js annotate <jobId> --clearance none|must-obtain|active-required`.
+`evidence` is a list of `{ quote, rule }` entries (plus `field` when the
+quote came from a job field). Each `quote` is an exact substring of the
+scanned text, or the job's `source` / `location` value. Rules:
+`active-or-day-one-clearance` (flagged), `able-to-obtain-clearance`,
+`clearance-language`, `corridor-or-cj-source` (all unverified).
+
+`unverified` is returned when:
+- the text has "able to obtain" language, or other clearance language that
+  is not clearly active or day-one (evidence quotes it);
+- the source is ClearanceJobs, or the location is in the defense corridor
+  (Fort Meade, Annapolis Junction, Hanover, Linthicum, Chantilly, ...). These
+  are no longer skipped automatically, since the posting may say otherwise;
+- only card text was scanned (`cardOnly`) or the text was truncated, and
+  nothing matched. Evidence is empty. A card alone can never give `clear`.
+
+**`clear` is only as good as the text scanned.** Fetch the posting text
+before relying on it; a card-only result stays `unverified`. Regexes miss new
+phrasings, so still read the clearance line in the posting before shortlisting,
+then record it with
+`jobs.js annotate <jobId> --clearance none|must-obtain|active-required`.
 
 The bare word "clearance" is not a trigger on purpose, because finance and
 retail use it too ("trade clearance", "clearance sale"). The filter requires a
@@ -49,6 +61,5 @@ security context.
 
 ## Known failure modes
 - A search for "Software Engineer" within 25 miles of Baltimore returns mostly
-  Annapolis Junction / Fort Meade defense roles (ACTIVE / CORRIDOR). Clean roles
+  Annapolis Junction / Fort Meade defense roles (`flagged` / `unverified`). Clean roles
   are a handful per page, so expect most results to be screened out.
-- `GOOD_EMP` excludes "Applied Physics" (Johns Hopkins APL is largely cleared work).
