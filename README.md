@@ -124,6 +124,23 @@ node scripts/check_commute.js --test "123 Main St, Baltimore, MD 21201"
 gitignored. An applicant folder holds personal data and a Chrome profile with
 live logins. Delete the folder when you stop helping that person.
 
+What to keep and what may go (the rules are tied to events, not dates):
+
+- A job that was never applied to (`skipped`, `expired`, `failed-abandoned`):
+  its posting text, answers log, fill plans and screenshots may be deleted with
+  the applicant's OK.
+- An applied job keeps everything while the applicant may need proof, for
+  example work-search records for unemployment benefits.
+- Staged board fixtures (`fixtures-staging/`) are deleted once a person has
+  reviewed them.
+- The Chrome profile and the whole applicant folder go when you stop helping
+  that person (ask first).
+
+`node scripts/applicant.js cleanup` lists the files these rules allow deleting,
+with counts and sizes, and deletes nothing. `--apply` deletes exactly those. It
+never touches `jobs.json`, `apply_log.json`, `profile.js`, `.env`, `private.js`
+or `chrome-profile/`.
+
 ## Caveats
 
 - Automating job sites may conflict with their terms of service. This tool keeps

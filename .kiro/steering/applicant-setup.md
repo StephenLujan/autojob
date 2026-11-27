@@ -260,6 +260,16 @@ this applicant a different port. `applicant.js show` warns about duplicate ports
 **Privacy:** `chrome-profile/` holds the applicant's live logins. When you stop
 helping someone, delete their whole `applicants/<id>/` folder (ask first).
 
+**Keeping and deleting files.** Files of a job never applied to (`skipped`,
+`expired`, `failed-abandoned`): posting text, answers log, fill plans and
+screenshots may be deleted with the applicant's OK. Applied jobs keep
+everything while the applicant may need proof (work-search records). Staged
+fixtures go once a person has reviewed them. `node scripts/applicant.js cleanup`
+lists what the rules allow deleting and deletes nothing; with the applicant's OK,
+`node scripts/applicant.js cleanup --apply` deletes exactly those files. It never
+touches `jobs.json`, `apply_log.json`, `profile.js`, `.env`, `private.js` or
+`chrome-profile/`.
+
 ## C. Update an existing applicant from a new resume
 
 1. Copy the new PDF into their folder and set `resumeFile`.

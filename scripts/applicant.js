@@ -6,6 +6,10 @@
  *   node scripts/applicant.js new <id>           create applicants/<id>/ from the template and make it active
  *   node scripts/applicant.js show [<id>]        health: problems, what is still TODO / unknown, boards, secrets set/missing
  *   node scripts/applicant.js show [<id>] --full  the same plus the profile summary (commute, search, policies)
+ *   node scripts/applicant.js cleanup [<id>]     list files the retention rules allow deleting (lib/retention.js):
+ *                                                posting text, answers logs, fill plans and screenshots of jobs never
+ *                                                applied to, and staged fixtures. Deletes nothing.
+ *   node scripts/applicant.js cleanup [<id>] --apply   delete exactly those files (only with the applicant's OK)
  *
  * <id> is lowercase letters, digits and hyphens, e.g. "jane-doe".
  */
@@ -17,7 +21,8 @@ const Health = require('./lib/health');
 const { out } = require('./lib/out');
 const cliArgs = process.argv.slice(2);
 const full = cliArgs.includes('--full');
-const [cmd, arg] = cliArgs.filter(a => a !== '--full');
+const applyCleanup = cliArgs.includes('--apply');
+const [cmd, arg] = cliArgs.filter(a => a !== '--full' && a !== '--apply');
 const ports = Health.ports;
 
 function copyTemplate(dest) {
@@ -91,6 +96,26 @@ switch (cmd) {
       ] });
     break;
   }
+  case 'cleanup': {
+    let id = arg;
+    try { id = A.resolveApplicantId(arg); } catch (e) { out({ ok: false, error: e.message }); process.exit(1); }
+    const Retention = require('./lib/retention');
+    const paths = A.applicantPaths(id);
+    const p = Retention.plan(paths, require('./lib/jobstore').loadJobs(paths));
+    const total = p.files.reduce((n, f) => n + f.bytes, 0);
+    const groups = Object.fromEntries(Object.entries(p.groups).map(([k, g]) => [k, `${g.files} file(s), ${Retention.size(g.bytes)}`]));
+    const LIST_MAX = 50;
+    const listed = p.files.slice(0, LIST_MAX).map(f => `${path.relative(paths.dir, f.file)} (${Retention.size(f.bytes)})`);
+    if (!applyCleanup) {
+      out({ ok: true, applicant: id, dryRun: true, files: p.files.length, size: Retention.size(total), groups, list: listed,
+        ...(p.files.length > LIST_MAX ? { more: p.files.length - LIST_MAX } : {}),
+        ...(p.files.length ? { next: `Nothing was deleted. With the applicant's OK (and staged fixtures reviewed): node scripts/applicant.js cleanup ${id} --apply` } : {}) });
+      break;
+    }
+    const r = Retention.remove(paths, p.files);
+    out({ ok: true, applicant: id, deleted: r.deleted, size: Retention.size(r.bytes), groups });
+    break;
+  }
   case 'show': {
     let id = arg;
     try { id = A.resolveApplicantId(arg); } catch (e) { out({ ok: false, error: e.message }); process.exit(1); }
@@ -98,6 +123,6 @@ switch (cmd) {
     break;
   }
   default:
-    out({ ok: false, error: `unknown command "${cmd || ''}"`, usage: 'list | use <id> | new <id> | show [<id>] [--full]' });
+    out({ ok: false, error: `unknown command "${cmd || ''}"`, usage: 'list | use <id> | new <id> | show [<id>] [--full] | cleanup [<id>] [--apply]' });
     process.exit(1);
 }
