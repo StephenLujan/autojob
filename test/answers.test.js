@@ -150,3 +150,42 @@ test('decide: contact, split sponsorship, EEO decline/answer, marketing, honeypo
   const bandOpts = [{ label: '0-1' }, { label: '2-4' }, { label: '5+' }];
   assert.equal(A.decide(p, {}, { control: 'select', label: 'Years of Excel experience', options: bandOpts }).optionText, '2-4');
 });
+
+test('classifyField: contact kinds come from the field itself, not the text around it', () => {
+  const c = f => A.classifyField({ control: 'text', ...f }).kind;
+  // A compact form: the surrounding text holds every label.
+  assert.equal(c({ label: 'City', context: 'Street City Zip code' }), 'city');
+  assert.equal(c({ label: 'Zip code', context: 'Street City Zip code' }), 'zip');
+  assert.equal(c({ label: 'Phone', context: 'Email Phone' }), 'phone');
+  assert.equal(c({ label: 'Will you require sponsorship?', context: 'Questions? Email us at jobs@acme.example' }), 'sponsorAny');
+  // "state" as a verb is not the address State.
+  assert.equal(c({ label: 'Please state your salary expectations' }), null);
+  assert.equal(c({ label: 'If yes, please state the name of your employer' }), null);
+  assert.equal(c({ label: 'Are you legally authorized to work in the state of Maryland?' }), 'workAuthorized');
+  for (const l of ['State', 'State/Province', 'State or Province', 'Home state', 'State of residence', 'State *', 'Province']) {
+    assert.equal(c({ label: l }), 'state', l);
+  }
+  assert.equal(c({ label: '', name: 'address_state' }), 'state');
+  assert.equal(c({ label: 'personalStatement', name: 'personalStatement' }), null);
+  // Question-style kinds still read the context (a bare Yes/No radio).
+  assert.equal(A.classifyField({ control: 'radio', label: 'Yes', name: 'q1', context: 'Will you require sponsorship in the future? Yes No' }).kind, 'sponsorFuture');
+  // A field with no label of its own takes a contact kind from the context only when the context names one kind.
+  assert.equal(c({ label: 'q_12', name: 'q_12', context: 'First name' }), 'firstName');
+  assert.equal(c({ label: 'q_13', name: 'q_13', context: 'Street City Zip code' }), null);
+});
+
+test('decide: the tripwires leave consents, signatures, references and refused answers', () => {
+  const p = prof({ answers: { workAuthStatus: 'authorized', marketingConsent: false, jobRelatedTexts: true } });
+  // A work-authorization box that also carries a background-check consent.
+  assert.match(A.decide(p, {}, { control: 'checkbox', label: 'I am authorized to work in the US and I authorize a background check' }).left, /legal-consent/);
+  // A text-message box that also promises not to use AI.
+  assert.match(A.decide(p, {}, { control: 'checkbox', label: 'You may text me; I will not use AI tools to apply' }).left, /ai-attestation/);
+  // A reference's phone is not the applicant's.
+  assert.match(A.decide(p, {}, { control: 'text', label: 'Reference phone number' }).left, /reference/);
+  // "Type your full name" is a signature.
+  assert.match(A.decide(p, {}, { control: 'text', label: 'Type your full name' }).left, /signature/);
+  // Plain boxes and fields still work.
+  assert.equal(A.decide(p, {}, { control: 'checkbox', label: 'I am legally authorized to work in the US' }).kind, 'check');
+  assert.equal(A.decide(p, {}, { control: 'checkbox', label: 'May we text you about your application?' }).kind, 'check');
+  assert.equal(A.decide(p, {}, { control: 'text', label: 'Phone number' }).value, '(555) 555-0100');
+});

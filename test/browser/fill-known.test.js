@@ -85,3 +85,42 @@ test('fillKnown fills the knowable, leaves the rest, touches no button', { skip 
   assert.notEqual(url.json.title, 'CLICKED');
   assert.ok(url.json.url.endsWith('/apply'));
 });
+
+// Every label sits in one short container, so each field's surrounding text holds all of them.
+const FLAT = `<!doctype html><html><body><h1>Contact</h1><form onsubmit="return false"><div>
+  <label for="st">Street</label><input id="st" name="a1">
+  <label for="ci">City</label><input id="ci" name="a2">
+  <label for="zp">Zip code</label><input id="zp" name="a3">
+  <label for="em">Email</label><input id="em" name="a4">
+  <label for="ph">Phone</label><input id="ph" name="a5">
+  <label for="sa">Please state your salary expectations</label><input id="sa" name="a6">
+  <label for="rs">State</label><input id="rs" name="a7">
+</div></form></body></html>`;
+
+test('fillKnown on a compact form fills each field from its own label', { skip }, async (t) => {
+  const repo = await H.makeRepo({
+    profile: {
+      firstName: 'Jane', lastName: 'Doe', email: 'jane@example.com', phone: '(555) 555-0100',
+      address: { street: '1 Main St', city: 'Baltimore', state: 'MD', zip: '21201' },
+      answers: { workAuthStatus: 'authorized' }, policies: { submit: 'approve-each', eeo: 'decline' },
+    },
+    jobs: [{ jobId: 'indeed:fk2', board: 'indeed', nativeId: 'fk2', title: 'Clerk', company: 'Co',
+      status: 'applying:reached-ats', url: 'about:blank' }],
+  });
+  const chrome = await H.startChrome(repo.root, repo.port);
+  const server = await H.startServer({ '/flat': FLAT });
+  t.after(async () => { await server.close(); await chrome.stop(); H.removeRepo(repo.root); });
+  const pw = (...args) => H.runScript(repo.root, 'pw.js', [...args, '--job', 'indeed:fk2']);
+  assert.equal((await pw('goto', `${server.origin}/flat`)).json.ok, true);
+
+  const r = await pw('fillKnown');
+  assert.equal(r.json.ok, true, r.stdout + r.stderr);
+  assert.ok(r.json.left.some(f => /salary/i.test(f.field)), r.stdout);
+
+  const scan = await pw('scan');
+  const val = id => (scan.json.fields.find(f => f.id === id) || {}).value || '';
+  assert.deepEqual(
+    ['st', 'ci', 'zp', 'em', 'ph', 'sa', 'rs'].map(val),
+    ['1 Main St', 'Baltimore', '21201', 'jane@example.com', '(555) 555-0100', '', 'MD'],
+  );
+});

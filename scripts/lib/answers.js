@@ -185,47 +185,51 @@ function matchYearBand(options, years) {
 
 // ── Field classification ─────────────────────────────────────────────────────
 
-/** Combine a field's label, name, id and question context into one lowercased string. */
-function fieldText(field) {
-  return norm([field.label, field.name, field.id, field.context].filter(Boolean).join(' '));
+/** A short address-state label: "State", "State/Province", "Home state", "State of residence". Not "Please state …". */
+function isStateLabel(s) {
+  const t = norm(s).replace(/[\s*:]+$/, '');
+  return /^(?:(?:select|choose)\s+(?:a\s+|your\s+)?)?(?:(?:home|current|mailing|residence|residential|address|your)\s+)?(?:state|province)(?:\s*(?:\/|or|&)\s*(?:province|state|region|territory))*(?:\s+of\s+residence)?$/.test(t);
 }
 
-/**
- * Classify a field into a known kind, or { kind: null } when the agent must
- * decide. { kind, skill? } — skill is set for the 'years' kind.
- */
-function classifyField(field) {
-  const t = fieldText(field);
-  const labelName = norm([field.label, field.name, field.id].filter(Boolean).join(' '));
-  const has = re => re.test(t);
-  if (field.honeypot || /leave\b[^.]*\bblank\b|blank if (?:you are )?human|honeypot|bee ?catcher|do not fill|spambot|\bhoney\b/.test(labelName)) return { kind: 'honeypot' };
+/** True when the field has a label of its own (not just its name or id standing in for one). */
+function hasOwnLabel(field) {
+  const l = String(field.label || '').trim();
+  return !!norm(l) && l !== field.name && l !== field.id;
+}
 
-  // Years of experience: "how many years of <skill>".
-  let m = labelName.match(/(?:how many )?years?(?:'| of| experience| in)?\s+(?:of\s+)?(.*?)(?:\s+experience|\?|$)/);
-  if (/years?/.test(labelName) && /experience|\byears? of\b|how many years/.test(labelName)) {
-    const skill = (m && m[1] && m[1].trim()) ? m[1].trim() : '';
-    if (skill && !/experience/.test(skill)) return { kind: 'years', skill };
-  }
+/** An address State field: its label is a state label, or (with no label) its name or id is "state". */
+function isStateField(field) {
+  if (hasOwnLabel(field)) return isStateLabel(field.label);
+  return [field.name, field.id].some(v => isStateLabel(v || '') || /(?:^|[_\-.[])(?:state|province)(?:$|[_\-.\]])|[a-z](?:State|Province)$/.test(String(v || '')));
+}
 
-  // Consent checkboxes first, so "Email me about other jobs" is marketing, not a contact email.
-  // Marketing wins over a bundled text-message consent (F3).
-  if (/marketing|promotional|contact me about (?:other|future)|email me about|about (?:other|future) (?:job|opportunit)|other (?:job|employment)\b|other (?:job )?opportunities|third.?part|newsletter|subscribe|mailing list/.test(t)) return { kind: 'marketing' };
-  if (/text message|\bsms\b|receive texts?|text updates|opt.?in to texts|text (?:you|me|message|updates)|\btext you\b|\btext me\b|via text|by text/.test(t)) return { kind: 'jobTexts' };
+// Consent checkboxes come before contact kinds, so "Email me about other jobs" is
+// marketing, not a contact email. Marketing wins over a bundled text-message consent (F3).
+function consentKind(t) {
+  if (/marketing|promotional|contact me about (?:other|future)|email me about|about (?:other|future) (?:job|opportunit)|other (?:job|employment)\b|other (?:job )?opportunities|third.?part|newsletter|subscribe|mailing list/.test(t)) return 'marketing';
+  if (/text message|\bsms\b|receive texts?|text updates|opt.?in to texts|text (?:you|me|message|updates)|\btext you\b|\btext me\b|via text|by text/.test(t)) return 'jobTexts';
+  return null;
+}
 
-  if (/\be-?mail\b/.test(t)) return { kind: 'email' };
-  if (/\bphone\b|\bmobile\b|\btelephone\b|\bcell\b/.test(t)) return { kind: 'phone' };
-  if (/preferred name|nickname|goes by/.test(t)) return { kind: 'preferredName' };
-  if (/first name|given name|forename|\bfname\b/.test(t)) return { kind: 'firstName' };
-  if (/last name|surname|family name|\blname\b/.test(t)) return { kind: 'lastName' };
-  if (/full (legal )?name|complete name/.test(t) || field.label === 'Name') return { kind: 'fullName' };
-  if (/linkedin/.test(t)) return { kind: 'linkedin' };
-  if (/website|portfolio|personal site|\bweb site\b/.test(t)) return { kind: 'website' };
-  if (/\bzip\b|postal code|post code/.test(t)) return { kind: 'zip' };
-  if (/\bcity\b|\btown\b/.test(t)) return { kind: 'city' };
-  if (/\bstate\b|\bprovince\b/.test(t) && !/statement/.test(t)) return { kind: 'state' };
-  if (/address|street/.test(t) && !/e-?mail/.test(t)) return { kind: 'street' };
+// Contact and address kinds, in the order they are tested. `state` is tested on
+// the field (isStateField), or on context text with isStateLabel.
+const CONTACT_KINDS = [
+  ['email', t => /\be-?mail\b/.test(t)],
+  ['phone', t => /\bphone\b|\bmobile\b|\btelephone\b|\bcell\b/.test(t)],
+  ['preferredName', t => /preferred name|nickname|goes by/.test(t)],
+  ['firstName', t => /first name|given name|forename|\bfname\b/.test(t)],
+  ['lastName', t => /last name|surname|family name|\blname\b/.test(t)],
+  ['fullName', (t, f) => /full (legal )?name|complete name/.test(t) || (!!f && f.label === 'Name')],
+  ['linkedin', t => /linkedin/.test(t)],
+  ['website', t => /website|portfolio|personal site|\bweb site\b/.test(t)],
+  ['zip', t => /\bzip\b|postal code|post code/.test(t)],
+  ['city', t => /\bcity\b|\btown\b/.test(t)],
+  ['state', (t, f) => (f ? isStateField(f) : isStateLabel(t))],
+  ['street', t => /address|street/.test(t) && !/e-?mail/.test(t)],
+];
 
-  // Sponsorship vs. authorization.
+/** Sponsorship, work authorization and EEO kinds: questions whose wording may sit next to the field. */
+function questionKind(t) {
   if (/sponsor/.test(t)) {
     const hasNow = /\bnow\b|current|presently|at this time/.test(t);
     const hasFuture = /future|later|down the road/.test(t);
@@ -237,8 +241,6 @@ function classifyField(field) {
   if (/authoriz(e|ed|ation) to work|legally authorized|work authorization|eligible to work|right to work|legally entitled to work/.test(t)) {
     return { kind: 'workAuthorized' };
   }
-
-  // EEO self-identification.
   if (T.isEeoQuestion(t)) {
     if (/hispanic|latin/.test(t)) return { kind: 'eeo', eeoKind: 'hispanicLatino' };
     if (/veteran/.test(t)) return { kind: 'eeo', eeoKind: 'veteran' };
@@ -247,11 +249,57 @@ function classifyField(field) {
     if (/gender|\bsex\b|pronoun|transgender|sexual orientation/.test(t)) return { kind: 'eeo', eeoKind: 'gender' };
     return { kind: 'eeo', eeoKind: 'race' };
   }
+  return null;
+}
 
+/**
+ * Classify a field into a known kind, or { kind: null } when the agent must
+ * decide. { kind, skill? } — skill is set for the 'years' kind.
+ *
+ * Contact, address and consent kinds come from the field's OWN label, name and
+ * id: on a compact form the surrounding text (field.context) holds every
+ * label, so "Street City Zip code" around the City box must not make it a zip.
+ * The context is read for question-style kinds (sponsorship, work
+ * authorization, EEO), whose wording often sits next to a bare Yes/No, and for
+ * a field with no label of its own when the context names exactly one kind.
+ */
+function classifyField(field) {
+  const labelName = norm([field.label, field.name, field.id].filter(Boolean).join(' '));
+  const ctx = norm(field.context);
+  if (field.honeypot || /leave\b[^.]*\bblank\b|blank if (?:you are )?human|honeypot|bee ?catcher|do not fill|spambot|\bhoney\b/.test(labelName)) return { kind: 'honeypot' };
+
+  // Years of experience: "how many years of <skill>".
+  let m = labelName.match(/(?:how many )?years?(?:'| of| experience| in)?\s+(?:of\s+)?(.*?)(?:\s+experience|\?|$)/);
+  if (/years?/.test(labelName) && /experience|\byears? of\b|how many years/.test(labelName)) {
+    const skill = (m && m[1] && m[1].trim()) ? m[1].trim() : '';
+    if (skill && !/experience/.test(skill)) return { kind: 'years', skill };
+  }
+
+  const consent = consentKind(labelName);
+  if (consent) return { kind: consent };
+  const contact = CONTACT_KINDS.find(([, test]) => test(labelName, field));
+  if (contact) return { kind: contact[0] };
+  const own = questionKind(labelName);
+  if (own) return own;
+  if (!ctx) return { kind: null };
+
+  const q = questionKind(norm(`${labelName} ${ctx}`));
+  if (q) return q;
+  if (!hasOwnLabel(field)) {
+    const c = consentKind(ctx);
+    if (c) return { kind: c };
+    const hits = CONTACT_KINDS.filter(([, test]) => test(ctx, null));
+    if (hits.length === 1) return { kind: hits[0][0] };
+  }
   return { kind: null };
 }
 
 // ── Decide ───────────────────────────────────────────────────────────────────
+
+// Field kinds (tripwires.fieldKind) that fillKnown never answers: the applicant
+// gives a consent or a signature, and a reference or an essay is about someone
+// else or in their own words, even when the label also names a known kind.
+const LEAVE_FIELD_KINDS = new Set(['legal-consent', 'signature', 'reference', 'essay']);
 
 /**
  * Decide how to fill one field. Returns one of:
@@ -261,8 +309,28 @@ function classifyField(field) {
  *   { kind: 'select'|'radio', optionText, source } pick an option
  *   { kind: 'uncheck'|'check', source }          toggle a checkbox
  * `kindHint` on the decision mirrors the classification, for the caller's output.
+ * The tripwires decide too: a field whose label is a legal consent, signature,
+ * reference or essay is left, and so is any answer the tripwires would refuse
+ * (an AI-use attestation, an EEO non-decline choice under decline, a signature
+ * under ask).
  */
 function decide(profile, privateData, field) {
+  const d = decideFromSources(profile, privateData, field);
+  if (d.honeypot || d.left) return d;
+  const policies = (profile || {}).policies || {};
+  const label = field.label || '';
+  const tag = field.control === 'text' ? (field.type === 'textarea' ? 'textarea' : 'input') : field.control;
+  const fk = T.fieldKind(label, '', tag);
+  if (LEAVE_FIELD_KINDS.has(fk)) return { left: `needs the applicant (${fk})`, kindHint: d.kindHint };
+  const refusal = d.kind === 'text'
+    ? T.fillRefusal({ label, value: d.value, tag }, policies)
+    : T.checkChoice({ question: label, option: d.optionText || '', label }, policies);
+  if (refusal) return { left: `refused (${refusal.stop}): ${refusal.error}`, kindHint: d.kindHint };
+  return d;
+}
+
+/** decide() before the tripwire check: the answer the profile and private.js give. */
+function decideFromSources(profile, privateData, field) {
   const policies = (profile || {}).policies || {};
   const address = (profile || {}).address || {};
   const answers = (profile || {}).answers || {};
