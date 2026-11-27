@@ -25,8 +25,11 @@ The credentials are in the applicant's `.env` as `MWE_USERNAME` / `MWE_PASSWORD`
 4. `node scripts/pw.js clickSelector "#ctl00_Main_content_cmdLoginButt"`, wait a few
    seconds, then `read`.
    - **"Your login information is incorrect": STOP after ONE failure.**
-     Repeated failures can lock the account. Ask the applicant to sign in by
-     hand in the Chrome window, or to update the `.env`.
+     Repeated failures can lock the account. `read` on that page returns stop
+     `login-failed`, and from then on `fillSecret` on MWEJobs refuses with stop
+     `login-blocked` for 24 hours, or until the applicant changes
+     `applicants/<id>/.env`. Ask the applicant to sign in by hand in the Chrome
+     window, or to correct the `.env`. Never edit or delete the guard file.
    - A CAPTCHA or 2FA at login is a hard stop.
 
 `node scripts/pw.js session mwejobs` reports `signedIn: false` while the top menu

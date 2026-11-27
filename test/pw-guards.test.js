@@ -209,6 +209,31 @@ test('wall: read on a board page showing blockedText records the wall', t => {
   assert.equal(ok.json.ok, true, 'not a board page: plain read');
 });
 
+test('login: a failed MWEJobs sign-in page blocks fillSecret there until the .env changes', t => {
+  const a = applicant(t);
+  fs.writeFileSync(a.paths.env, "MWE_PASSWORD='wrong'\n");
+  const LOGIN = 'https://mwejobs.maryland.gov/vosnet/LoginIntro2.aspx';
+  const sites = { [LOGIN]: 'Sign In\nYour login information is incorrect. Please try again.' };
+  const env = { MWE_PASSWORD: 'not-a-real-password' };
+  const r = runPw(a, ['read'], { pages: [LOGIN], sites });
+  assert.equal(r.status, 3, r.stdout + r.stderr);
+  assert.equal(r.json.stop, 'login-failed');
+  assert.match(r.json.error, /Sign-in to MWEJobs failed at \d\d:\d\d\. Automatic sign-in there is blocked until/);
+  assert.ok(r.json.personMustDo);
+  const refused = runPw(a, ['fillSecret', '^Password', 'MWE_PASSWORD'], { pages: [LOGIN], sites, env });
+  assert.equal(refused.status, 3, refused.stdout);
+  assert.equal(refused.json.stop, 'login-blocked');
+  assert.match(refused.json.error, /or until the applicant updates applicants\/fixture\/\.env/);
+  assert.ok(!refused.stdout.includes('not-a-real-password'));
+  const other = runPw(a, ['fillSecret', '^Password', 'MWE_PASSWORD'], { pages: ['https://ats.example.com/login'], env });
+  assert.equal(other.json.ok, true, 'other sites are not blocked');
+  fs.writeFileSync(a.paths.env, "MWE_PASSWORD='corrected-value'\n");
+  const allowed = runPw(a, ['fillSecret', '^Password', 'MWE_PASSWORD'], { pages: [LOGIN], env });
+  assert.equal(allowed.status, 0, allowed.stdout + allowed.stderr);
+  assert.equal(allowed.json.ok, true);
+  assert.equal(allowed.json.value, '(MWE_PASSWORD)');
+});
+
 test('budget: search and session count pages too', t => {
   const a = applicant(t);
   writeGuard(a, 'indeed', { pages: { date: localDate(), count: 150 } });

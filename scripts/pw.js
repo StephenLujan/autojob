@@ -265,6 +265,11 @@ async function main() {
       const onBoard = browserBoardFor(safeUrl(page));
       const wall = onBoard && await wallStop(onBoard, page, fullText);
       if (wall) { result = wall; break; }
+      // A failed sign-in page: block automatic sign-in there (24 h, or until the .env changes).
+      if (onBoard && onBoard.loginFailedText && onBoard.loginFailedText.test(fullText)) {
+        result = Guards.recordLoginFailure(guardOpts(onBoard));
+        break;
+      }
       result = { ok:true, text: fullText.slice(0, 6000) };
       // Auto-save the full text when this page is a tracked job. A failure here
       // must never change the normal read output.
@@ -316,6 +321,10 @@ async function main() {
       let value = arg2;
       if (action === 'fillSecret') {
         if (!/^[A-Z][A-Z0-9_]*$/.test(arg2 || '')) { result = { ok:false, error:'usage: fillSecret "<label regex>" <ENV_VAR_NAME>' }; break; }
+        // After a failed sign-in on this board, no automatic sign-in for 24 h (or until the .env changes).
+        const onBoard = browserBoardFor(safeUrl(page));
+        const loginBlock = onBoard && Guards.loginBlocked(guardOpts(onBoard));
+        if (loginBlock) { result = loginBlock; break; }
         value = process.env[arg2];
         if (!value) { result = { ok:false, error:`${arg2} is not set in applicants/${ctx.id}/.env (or the repo-root .env)` }; break; }
       }
