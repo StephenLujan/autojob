@@ -88,10 +88,13 @@ async function makeRepo({ profile = {}, privateData = {}, env = {}, jobs, boards
 /** Spawn headless Chromium on `port` with a profile inside `root`. Returns { port, stop }. */
 async function startChrome(root, port) {
   const userDataDir = path.join(root, 'chrome');
+  // Its own process group (not on Windows), so stop() can end Chrome's helper processes
+  // too; they otherwise keep writing into the profile after the main process exits.
+  const group = process.platform !== 'win32';
   const child = spawn(executablePath(), [
     '--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${userDataDir}`,
     '--no-first-run', '--no-default-browser-check', 'about:blank',
-  ], { stdio: 'ignore' });
+  ], { stdio: 'ignore', detached: group });
   const exited = new Promise(resolve => child.once('exit', resolve));
   const deadline = Date.now() + 10000;
   let up = false;
@@ -102,9 +105,20 @@ async function startChrome(root, port) {
     } catch {}
     await new Promise(r => setTimeout(r, 200));
   }
+  const groupAlive = () => { try { process.kill(-child.pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
   const stop = async () => {
-    if (child.exitCode === null && child.signalCode === null) child.kill();
+    if (!group) {
+      if (child.exitCode === null && child.signalCode === null) child.kill();
+      await exited;
+      return;
+    }
+    try { process.kill(-child.pid, 'SIGTERM'); } catch {}
     await exited;
+    for (const [signal, ms] of [[null, 3000], ['SIGKILL', 2000]]) {
+      if (signal && groupAlive()) { try { process.kill(-child.pid, signal); } catch {} }
+      const until = Date.now() + ms;
+      while (groupAlive() && Date.now() < until) await new Promise(r => setTimeout(r, 50));
+    }
   };
   if (!up) { await stop(); throw new Error(`headless Chromium did not answer on port ${port} within 10 s`); }
   return { port, stop };
