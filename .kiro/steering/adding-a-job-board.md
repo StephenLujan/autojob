@@ -5,6 +5,11 @@ description: How to add or repair a job board: the board module, its steering do
 ---
 # Adding a job board
 
+**Feature freeze.** No new screening filters, feed boards or address modes
+until a cheap model passes the practice trials (`practice/README.md`). Each one
+adds rules every session must carry. Repairing a board is not affected. If
+asked for a frozen feature, say so and ask the maintainer first.
+
 A board is two files plus a README row. No other script or doc names a specific
 board, so everything picks up a new board automatically.
 

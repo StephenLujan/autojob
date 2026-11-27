@@ -5,6 +5,9 @@ description: First-time computer setup, a new applicant from a resume, the setup
 ---
 # Setup
 
+This is a helper-operated tool: the applicant handles CAPTCHAs, 2FA and email
+links, and approves each Submit. Say so when you set someone up.
+
 ## 0. First-time machine setup
 
 The people using this are usually not developers. Do every step yourself. Before
@@ -132,7 +135,12 @@ their OK before installing any program on their computer.
      to `null` and ask in the grouped interview message in step 5.
 
    Draft `search.titles` from their history, as suggestions to confirm.
-5. **Interview the applicant.** A resume can't answer these. Ask in one compact,
+5. **Interview the applicant.** First tell them, in plain words, what happens to
+   their data: this chat holds a copy of them. Their resume, address, form
+   answers and the job pages go to whoever hosts the AI model, and commute
+   start and end points go to Google. Treat the chat history as personal data,
+   and use one chat per applicant (never two applicants in one chat).
+   A resume can't answer the questions below. Ask in one compact,
    grouped message in plain language; `setup_profile.js next` lists the open
    ones with their wording. Record each answer with `set` (or the command
    `next` names). Anything they skip stays `null` (use `skip <path>`), and the
@@ -183,7 +191,8 @@ their OK before installing any program on their computer.
      1 by default: one application per chat keeps the chat short, and resuming
      is free; `null` for no limit).
    - **Policies:** approve each Submit, or let Kiro submit once every field is
-     sourced? EEO questions: decline, or answer? If they answer, record each
+     sourced? Recommend approving each Submit (`policies.submit: 'approve-each'`,
+     the default). `autonomous` is only for the person who maintains this tool. EEO questions: decline, or answer? If they answer, record each
      answer with `node scripts/setup_profile.js set-private eeoAnswers.<gender|race|hispanicLatino|veteran|disability> "<answer>"`;
      it prints only the key, and you never read `private.js`. Type their name
      into e-signature fields, or stop so they sign? When a truthful answer fails

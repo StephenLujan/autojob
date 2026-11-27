@@ -8,8 +8,10 @@ the Google Routes API), writes a ranked shortlist, and fills out applications on
 the boards' own apply forms and on employer systems (Workday, iCIMS, Lever,
 Phenom, Eightfold…).
 
-A person stays in the loop. They do the sign-ins, CAPTCHAs, email verification
-and 2FA, and by default they approve every Submit. Answers come only from the
+A person stays in the loop. This is a helper-operated tool: the applicant does
+the sign-ins, CAPTCHAs, email verification and 2FA, and approves every Submit
+(`policies.submit: 'approve-each'`, the default; keep it, since `autonomous` is
+meant only for the person who maintains this tool). Answers come only from the
 applicant's own profile and resume. The agent is instructed never to invent
 experience and to answer screening questions truthfully.
 
@@ -46,13 +48,26 @@ You don't need to be a developer.
 
 Developers can do step 2 by hand: `npm install`, then `copy .env.example .env`
 and add `GOOGLE_MAPS_API_KEY`. `npm test` runs the unit tests in `test/` (no
-browser or network needed).
+browser or network needed). `npm run test:browser` runs the browser tests in
+`test/browser/` against local pages in a headless Chromium (Playwright's own
+build; they skip when it isn't installed).
 
-After setup:
-- **"Build a new shortlist"** searches, checks commutes, and writes
+## What to say
+
+You talk to Kiro in plain words; it runs the commands and answers in plain
+words too (never JSON or commands). For example:
+
+- **"Set up autojob for me."** First-time setup of the computer and a new applicant.
+- **"Build a new shortlist."** Searches, checks commutes, and writes
   `applicants/<id>/jobs/shortlist-YYYY-MM-DD.md`.
-- **"Apply to the next job on the shortlist"** works through it, one job at a
-  time. If a session dies mid-application, the next one resumes where it stopped.
+- **"Apply to the next job."** One job from the shortlist, start to finish. If a
+  session dies mid-application, the next one resumes where it stopped. Start a
+  new chat for each application.
+- **"What's the status?"** The shortlist, what's next, and any paused board.
+- **"I solved the CAPTCHA."** (or "I clicked the email link", "I signed in")
+  after a stop that needed you, so Kiro carries on.
+- **"Stop for today."** Kiro stops at a safe point and says where the next
+  session picks up.
 
 ## Other agents
 The steering lives in `.kiro/steering/`, which Kiro loads on its own. Other
@@ -96,15 +111,23 @@ them over the full saved posting text of each tracked job and gives a verdict
 jobs that need an active security clearance, which is most software jobs near
 DC/Baltimore.
 
+## Feature freeze
+
+No new screening filters, feed boards or address modes until a cheap model
+passes the practice trials in `practice/` (see `practice/README.md`). Each one
+adds rules every session has to carry. Fixes to what exists are welcome.
+
 ## How it's organized
 
 | Path | |
 |---|---|
 | `.kiro/steering/` | Instructions Kiro follows, loaded when a task needs them. The core rules are in `AGENTS.md` (always loaded); `job-hunting.md` is the full start doc. |
-| `scripts/` | Small Node scripts Kiro runs: browser driver (`pw.js`), job tracker (`jobs.js`), commute check, address lookup, applicant management |
+| `scripts/` | Small Node scripts Kiro runs: session start (`start.js`), browser driver (`pw.js`), job tracker (`jobs.js`), the batch search steps (`run_search.js`), profile writer (`setup_profile.js`), commute check, address lookup, applicant management |
 | `scripts/boards/` | One module per job board (`_template.js` documents the interface) |
 | `scripts/filters/` | One module per screening filter, run by `screen_jobs.js` |
 | `AGENTS.md` | Generated router for non-Kiro coding agents (`scripts/gen_agents_md.js`; `CLAUDE.md` and `GEMINI.md` import it) |
+| `test/`, `test/browser/` | Unit tests (`npm test`) and headless-browser tests on local pages (`npm run test:browser`) |
+| `practice/` | A local practice job site with traps, a fictional applicant and a grader, to qualify a model before it applies for real people (`practice/README.md`) |
 | `applicants/_template/` | Template for a new applicant's profile and secrets |
 | `applicants/<id>/` | One applicant's private data (gitignored) |
 | `archive/` | Historical design records (the old `.kiro/specs`); superseded, don't follow them |
@@ -112,15 +135,25 @@ DC/Baltimore.
 Common commands (Kiro normally runs these itself):
 
 ```powershell
+node scripts/start.js                     # start of every session: checks, Chrome, sign-ins, what's next
 node scripts/applicant.js list            # applicants, and which one is active
 node scripts/applicant.js use <id>        # switch applicant
+node scripts/setup_profile.js next        # the next open profile question during setup
 node scripts/launch_chrome.js             # open the active applicant's Chrome
+node scripts/run_search.js                # the batch search steps: feeds, screening, addresses, commute
+node scripts/jobs.js status               # plain-sentence summary for the user
 node scripts/jobs.js stats                # job tracker summary
 node scripts/jobs.js next                 # the next job to apply to
 node scripts/check_commute.js --test "123 Main St, Baltimore, MD 21201"
 ```
 
 ## Privacy
+
+Chat transcripts hold a copy of the applicant. Their resume, address, form
+answers and the job pages Kiro reads go to whoever hosts the AI model, and
+commute origins and destinations go to Google (Routes API). Tell the applicant
+before setup. Treat chat history as personal data, especially when several
+applicants share one checkout: one applicant per chat.
 
 `applicants/*` (except the template), `.env` files and screenshots are
 gitignored. An applicant folder holds personal data and a Chrome profile with
