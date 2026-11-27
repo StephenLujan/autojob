@@ -8,10 +8,12 @@
  * Navigates and reads only; never clicks Apply or submits. Do not run while
  * pw.js or another CDP script is attached.
  *
- * Pacing: a jittered wait from the board module's pageDelayMs between pages
- * (PAGE_DELAY_MIN_MS / PAGE_DELAY_MAX_MS can only slow it; see lib/pacing.js).
- * After a board shows an anti-bot wall, its remaining jobs are not loaded in
- * this run; they are reported as NOT CHECKED.
+ * Pacing: a jittered wait from the board module's pageDelayMs between page
+ * loads, counted from the last load of ANY script (lib/guards.js;
+ * PAGE_DELAY_MIN_MS / PAGE_DELAY_MAX_MS can only slow it). Every page counts
+ * against the board's daily page budget. After a board shows an anti-bot wall,
+ * or while it is paused or its budget is used up, its remaining jobs are not
+ * loaded in this run; they are reported as NOT CHECKED and the exit code is 3.
  *
  *   node scripts/verify_shortlist.js              # every job with status "shortlisted"
  *   node scripts/verify_shortlist.js <jobId> ...  # only these
@@ -21,7 +23,7 @@ const { getContext } = require('./lib/context');
 const { connectCdp } = require('./lib/cdp');
 const S = require('./lib/jobstore');
 const Boards = require('./lib/boards');
-const Pacing = require('./lib/pacing');
+const Guards = require('./lib/guards');
 const Locks = require('./lib/locks');
 const Stops = require('./lib/stops');
 
@@ -44,15 +46,25 @@ async function main() {
   const page = context.pages().find(p => { try { return !p.isClosed(); } catch { return false; } }) || await context.newPage();
 
   const results = [];
-  const walled = new Set(); // boards that showed an anti-bot wall in this run
+  const stopped = new Map(); // board id -> why its remaining jobs aren't loaded in this run
+  const notChecked = (job, why) => {
+    const verdict = `NOT CHECKED: ${why}`;
+    results.push({ rank: job.shortlistRank, jobId: job.jobId, company: job.company, title: job.title, verdict });
+    console.log(`#${job.shortlistRank ?? '-'} ${job.company} — ${job.title}: ${verdict}`);
+  };
   for (const job of targets) {
     let info = {}, board = null;
     try { board = Boards.get(job.board); } catch {}
-    if (board && walled.has(board.id)) {
-      const verdict = `NOT CHECKED: ${board.name} showed an anti-bot wall earlier in this run`;
-      results.push({ rank: job.shortlistRank, jobId: job.jobId, company: job.company, title: job.title, verdict });
-      console.log(`#${job.shortlistRank ?? '-'} ${job.company} — ${job.title}: ${verdict}`);
-      continue;
+    if (board && stopped.has(board.id)) { notChecked(job, stopped.get(board.id)); continue; }
+    if (board) {
+      // Pacing between page loads, and the board's pause and daily budget (lib/guards.js).
+      const turn = await Guards.navTurn({ paths: ctx.paths, board, profile: ctx.profile, id: ctx.id });
+      if (!turn.ok) {
+        console.log(turn.error);
+        stopped.set(board.id, turn.stop === 'budget' ? `${board.name} daily page budget is used up` : `${board.name} is paused after an earlier anti-bot wall`);
+        notChecked(job, stopped.get(board.id));
+        continue;
+      }
     }
     try {
       board = Boards.get(job.board);
@@ -70,7 +82,7 @@ async function main() {
 
     let verdict;
     if (info.error) verdict = `ERROR: ${info.error}`;
-    else if (info.blocked) { verdict = 'ANTI-BOT WALL — needs manual clear'; walled.add(board.id); }
+    else if (info.blocked) { verdict = 'ANTI-BOT WALL — needs manual clear'; stopped.set(board.id, `${board.name} showed an anti-bot wall earlier in this run`); }
     else if (info.expired) verdict = 'EXPIRED';
     else if (!info.type) verdict = 'apply type not checked (board has no applyType)';
     else verdict = { 'board-apply': `${board.name.toUpperCase()} APPLY`, 'company-site': 'COMPANY SITE', unclear: 'Apply button present (type unclear)', none: 'NO apply button found' }[info.type] || info.type;
@@ -80,12 +92,12 @@ async function main() {
 
     results.push({ rank: job.shortlistRank, jobId: job.jobId, company: job.company, title: job.title, verdict });
     console.log(`#${job.shortlistRank ?? '-'} ${job.company} — ${job.title}: ${verdict}  ${info.texts ? '[' + info.texts.join(', ') + ']' : ''}`);
-    if (board && targets.length > 1 && !walled.has(board.id)) await delay(Pacing.jitterMs(board));
   }
 
   console.log('\n===== SUMMARY =====');
   for (const r of results) console.log(`#${String(r.rank ?? '-').padEnd(3)} ${r.verdict.padEnd(36)} ${r.company} — ${r.title} (${r.jobId})`);
   await browser.close(); // detach, leave Chrome running
+  if (stopped.size) process.exitCode = Stops.STOP_EXIT; // a board was stopped: tell the user and wait
 }
 
 main().catch(e => { console.error('FATAL:', e.message); process.exit(1); });

@@ -71,6 +71,7 @@ const Redact = require('./lib/redact');
 const Stops = require('./lib/stops');
 const Tripwires = require('./lib/tripwires');
 const Locks = require('./lib/locks');
+const Guards = require('./lib/guards');
 
 const ctx = getContext();
 
@@ -91,6 +92,15 @@ const out = (obj) => { process.stdout.write(JSON.stringify(obj, null, 2) + '\n')
 let secretCache = null;
 const secrets = () => secretCache || (secretCache = Redact.secretsFor(ctx.paths || {}, A.ROOT_ENV_FILE));
 const delay = ms => new Promise(r => setTimeout(r, ms));
+
+/** The browser board a URL belongs to, or null. Feed board hosts are employer ATS pages: not guarded. */
+function browserBoardFor(url) {
+  const b = Boards.forUrl(url);
+  return b && b.kind !== 'feed' ? b : null;
+}
+const guardOpts = board => ({ paths: ctx.paths, board, profile: ctx.profile, id: ctx.id });
+/** Pacing and the daily budget before loading a page of `board` (lib/guards.js). */
+const navTurn = board => Guards.navTurn(guardOpts(board));
 
 function pickPage(context) {
   if (tabTarget) {
@@ -192,11 +202,15 @@ async function main() {
     }
 
     case 'gotoHere':
-    case 'goto':
+    case 'goto': {
+      const board = browserBoardFor(arg1);
+      const turn = board ? await navTurn(board) : null;
+      if (turn && !turn.ok) { result = turn; break; }
       await page.goto(arg1, { waitUntil:'domcontentloaded', timeout:30000 });
       await delay(1500);
-      result = { ok:true, url: safeUrl(page) };
+      result = { ok:true, url: safeUrl(page), ...Guards.turnFields(turn) };
       break;
+    }
 
     case 'clickAccept': {
       // Click an element (by CSS selector in arg1) while ACCEPTING any JS
@@ -583,6 +597,8 @@ async function main() {
       const sessionId = arg1 || Boards.enabledIds(ctx.profile)[0];
       if (!sessionId) throw new Error('no browser board is configured in profile.search.boards; feed boards are fetched with scripts/fetch_feeds.js');
       const board = Boards.getBrowser(sessionId);
+      const turn = await navTurn(board);
+      if (!turn.ok) { result = turn; break; }
       await page.goto(board.accountUrl, { waitUntil:'domcontentloaded', timeout:30000 });
       await delay(board.settleMs);
       const finalUrl = safeUrl(page);
@@ -593,7 +609,7 @@ async function main() {
         const v = await page.evaluate(board.signedIn).catch(() => null);
         if (v === false) signedIn = false;
       }
-      result = { ok:true, board: board.id, signedIn, blocked, url: finalUrl,
+      result = { ok:true, board: board.id, signedIn, blocked, url: finalUrl, ...Guards.turnFields(turn),
         ...(blocked ? { hint:'Anti-bot check on screen: retry once, else ask the user to clear it in the Chrome window.' } : {}),
         ...(!signedIn && !blocked ? { hint: board.loginUrl
           ? `Not signed in. Sign in at ${board.loginUrl} as described in board-${board.id}.md.`
@@ -606,18 +622,22 @@ async function main() {
       const query = arg2;
       const location = argv[3] || ((ctx.profile.search || {}).locations || [])[0] || '';
       if (!board.searchUrl) {
+        const turn = await navTurn(board);
+        if (!turn.ok) { result = turn; break; }
         await page.goto(board.searchFormUrl, { waitUntil:'domcontentloaded', timeout:30000 });
         await delay(board.settleMs);
-        result = { ok:true, board: board.id, form: true, url: safeUrl(page),
+        result = { ok:true, board: board.id, form: true, url: safeUrl(page), ...Guards.turnFields(turn),
           hint: `${board.name} search results can't be opened by URL. Fill this form as described in board-${board.id}.md (query "${query || ''}", location "${location}"), submit it, then run extractJobs.` };
         break;
       }
       if (!query) { result = { ok:false, error:'usage: pw.js search <board> "<title>" ["<location>"]' }; break; }
       const url = board.searchUrl({ query, location, radiusMiles: (ctx.profile.search || {}).radiusMiles });
+      const turn = await navTurn(board);
+      if (!turn.ok) { result = turn; break; }
       await page.goto(url, { waitUntil:'domcontentloaded', timeout:30000 });
       await delay(board.settleMs);
       const text = await page.evaluate(() => document.body.innerText || '').catch(() => '');
-      result = { ok:true, board: board.id, query, location, url: safeUrl(page), blocked: board.blockedText.test(text) };
+      result = { ok:true, board: board.id, query, location, url: safeUrl(page), blocked: board.blockedText.test(text), ...Guards.turnFields(turn) };
       break;
     }
 
@@ -629,6 +649,10 @@ async function main() {
       const firstId = async () => ((await page.evaluate(board.extractCards).catch(() => []))[0] || {}).nativeId || null;
       const before = safeUrl(page);
       const beforeFirst = await firstId();
+      const canPage = await page.evaluate(sel => { const el = document.querySelector(sel); return !!el && !el.closest('.disabled') && el.getAttribute('aria-disabled') !== 'true'; }, board.nextPageSelector).catch(() => false);
+      if (!canPage) { result = { ok:false, board: board.id, error:'no next-page control (last page?)' }; break; }
+      const turn = await navTurn(board);
+      if (!turn.ok) { result = turn; break; }
       const found = await page.evaluate(sel => { const el = document.querySelector(sel); if (!el || el.closest('.disabled') || el.getAttribute('aria-disabled') === 'true') return false; el.scrollIntoView({ block:'center' }); el.click(); return true; }, board.nextPageSelector).catch(() => false);
       if (!found) { result = { ok:false, board: board.id, error:'no next-page control (last page?)' }; break; }
       let changed = false, afterFirst = beforeFirst;
@@ -639,7 +663,7 @@ async function main() {
         changed = safeUrl(page) !== before || (afterFirst !== null && afterFirst !== beforeFirst);
       }
       await delay(board.settleMs);
-      result = { ok:true, board: board.id, url: safeUrl(page), changed,
+      result = { ok:true, board: board.id, url: safeUrl(page), changed, ...Guards.turnFields(turn),
         ...(changed ? {} : { hint:'The page did not change. It may still be rendering (read/scan to check), or this was the last page.' }) };
       break;
     }

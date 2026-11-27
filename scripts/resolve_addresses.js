@@ -24,10 +24,13 @@
  * Run check_commute.js afterwards.
  *
  * Pacing comes from each board module's pageDelayMs (Indeed: 11–18 s, because
- * faster tripped Cloudflare). PAGE_DELAY_MIN_MS / PAGE_DELAY_MAX_MS can only
- * slow it; they never go below a board's minimum (see lib/pacing.js). At the
- * first anti-bot wall the script stops loading that board's pages for this run
- * and reports how many of its jobs are left for a later run.
+ * faster tripped Cloudflare), counted from the last page load of ANY script
+ * (lib/guards.js). PAGE_DELAY_MIN_MS / PAGE_DELAY_MAX_MS can only slow it; they
+ * never go below a board's minimum (see lib/pacing.js). Every page counts
+ * against the board's daily page budget. At the first anti-bot wall, or when a
+ * board is still paused or its budget is used up, the script stops loading that
+ * board's pages for this run, reports how many of its jobs are left for a later
+ * run, and exits with code 3.
  */
 const { chromium } = require('playwright');
 const { getContext } = require('./lib/context');
@@ -35,7 +38,7 @@ const { connectCdp } = require('./lib/cdp');
 const S = require('./lib/jobstore');
 const Boards = require('./lib/boards');
 const { extractStreetAddress } = require('./lib/address');
-const Pacing = require('./lib/pacing');
+const Guards = require('./lib/guards');
 const Locks = require('./lib/locks');
 const Stops = require('./lib/stops');
 
@@ -73,10 +76,6 @@ function selectTargets(jobs, opts = {}) {
   return { targets, skippedFeedJobs };
 }
 
-function pause(board) {
-  return delay(Pacing.jitterMs(board));
-}
-
 async function main() {
   const ctx = getContext();
   const args = [...ctx.argv];
@@ -109,14 +108,23 @@ async function main() {
 
   console.log(`Applicant ${ctx.id}: resolving street addresses for ${targets.length} job(s)...\n`);
   let resolved = 0, missed = 0, blocked = 0, expired = 0;
-  const walled = new Map(); // board id -> { name, leftForLater } for boards that showed a wall this run
+  // board id -> { name, why, leftForLater } for boards stopped this run (a wall, a pause
+  // still running from an earlier wall, or the daily page budget).
+  const stopped = new Map();
 
   for (const job of targets) {
-    const wall = walled.get(job.board);
-    if (wall) { wall.leftForLater++; continue; } // don't load more pages from a walled board
+    const stop = stopped.get(job.board);
+    if (stop) { stop.leftForLater++; continue; } // don't load more pages from a stopped board
     process.stdout.write(`  [${job.board}] ${job.title} @ ${job.company} (${job.location})... `);
     let board;
     try { board = Boards.get(job.board); } catch (e) { console.log(`? ${e.message}`); missed++; continue; }
+    // Pacing between page loads, and the board's pause and daily budget (lib/guards.js).
+    const turn = await Guards.navTurn({ paths: ctx.paths, board, profile: ctx.profile, id: ctx.id });
+    if (!turn.ok) {
+      console.log(`⚠ not loaded: ${turn.error}`);
+      stopped.set(board.id, { name: board.name, why: turn.stop === 'budget' ? ': its daily page budget is used up' : ': it is paused after an earlier wall', leftForLater: 1 });
+      continue;
+    }
     try {
       await page.goto(job.url || board.jobUrl(job.nativeId), { waitUntil: 'domcontentloaded', timeout: 30000 });
       await delay(board.settleMs);
@@ -127,14 +135,13 @@ async function main() {
         console.log(`⚠ ${board.name} anti-bot wall — stopping ${board.name} for this run`);
         blocked++;
         // More page loads after a challenge extend the block, so stop this board.
-        walled.set(board.id, { name: board.name, leftForLater: 0 });
+        stopped.set(board.id, { name: board.name, why: ' at an anti-bot wall', leftForLater: 0 });
         continue;
       }
       if (board.expiredText.test(text)) {
         console.log('✗ expired');
         S.setStatus(ctx.paths, jobs, job.jobId, 'expired', { note: `${board.name}: listing expired` });
         expired++;
-        await pause(board);
         continue;
       }
 
@@ -155,7 +162,6 @@ async function main() {
       missed++;
     }
     S.saveJobs(ctx.paths, jobs); // save as we go; a long run can be interrupted
-    await pause(board);
   }
 
   S.saveJobs(ctx.paths, jobs);
@@ -166,9 +172,10 @@ async function main() {
   console.log(`  — no street address found: ${missed}`);
   if (expired) console.log(`  ✗ expired: ${expired}`);
   if (skippedFeedJobs) console.log(`  skippedFeedJobs: ${skippedFeedJobs} (${feedNote})`);
-  if (blocked) console.log(`  ⚠ blocked by an anti-bot wall (retry after ~3 min): ${blocked}`);
-  for (const w of walled.values()) console.log(`  Stopped ${w.name} at an anti-bot wall; ${w.leftForLater} job(s) left for a later run.`);
+  if (blocked) console.log(`  ⚠ blocked by an anti-bot wall: ${blocked}`);
+  for (const s of stopped.values()) console.log(`  Stopped ${s.name}${s.why}; ${s.leftForLater} job(s) left for a later run.`);
   console.log(`\nNext: node scripts/check_commute.js --all  (re-routes using the real addresses)`);
+  if (stopped.size) process.exitCode = Stops.STOP_EXIT; // a board was stopped: tell the user and wait
 }
 
 module.exports = { selectTargets, isStrictRejection };

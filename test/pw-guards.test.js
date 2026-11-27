@@ -1,0 +1,180 @@
+// pw.js guards: the CDP lock (busy), pacing across calls (pacedMs), the daily page
+// budget, walls, the login guard, re-apply refusals and tab selection.
+//
+// Same approach as test/pw-feed-board.test.js: pw.js runs in a child process with a
+// preload (-r) that replaces `playwright` with fake pages and ./lib/context with an
+// in-memory applicant whose folder is a temp dir. No Chrome is launched.
+//   FAKE_PAGES  JSON array of open tab URLs (default: one example.com tab)
+//   FAKE_SITES  JSON { "<url prefix>": "<body text>" } served to body-text reads
+//   FAKE_LOG    file that gets one JSON line per goto / unknown evaluate
+//   FAKE_JITTER_MS  replaces the board pacing gap (lib/pacing.js jitterMs)
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawn, spawnSync } = require('node:child_process');
+const { localDate } = require('../scripts/lib/applicant');
+
+const ROOT = path.resolve(__dirname, '..');
+const PW = path.join(ROOT, 'scripts', 'pw.js');
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pw-guards-'));
+test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+const PRELOAD = path.join(tmp, 'preload.js');
+fs.writeFileSync(PRELOAD, `
+const Module = require('module');
+const fs = require('fs');
+const orig = Module._load;
+const LOG = process.env.FAKE_LOG;
+const log = o => { if (LOG) fs.appendFileSync(LOG, JSON.stringify(o) + '\\n'); };
+const sites = JSON.parse(process.env.FAKE_SITES || '{}');
+const bodyFor = url => {
+  let best = '', text = '';
+  for (const [k, v] of Object.entries(sites)) if (url.startsWith(k) && k.length > best.length) { best = k; text = v; }
+  return text;
+};
+function makePage(url) {
+  const p = {
+    _url: url,
+    url: () => p._url, isClosed: () => false,
+    waitForLoadState: async () => {},
+    goto: async (u) => { p._url = u; log({ goto: u, at: Date.now() }); },
+    evaluate: async (fn, arg) => {
+      const src = String(fn);
+      if (/^\\(\\)\\s*=>\\s*document\\.title$/.test(src.trim())) return 'Fake title';
+      if (/^\\(\\)\\s*=>\\s*document\\.body\\.innerText\\s*\\|\\|\\s*''$/.test(src.trim())) return bodyFor(p._url);
+      if (src.includes("querySelectorAll('input, select, textarea')")) return { heading: 'Fake', fields: [], buttons: [], errors: [] };
+      log({ evaluate: src.slice(0, 60), arg });
+      return { found: true, on: 'fake', label: 'fake field', id: 'f', name: 'f' };
+    },
+    frames: () => [], mainFrame: () => ({}),
+  };
+  return p;
+}
+const pages = JSON.parse(process.env.FAKE_PAGES || '["https://example.com/"]').map(makePage);
+const fakeContext = { pages: () => pages, on: () => {} };
+const fakeBrowser = { contexts: () => [fakeContext], newContext: async () => fakeContext, close: async () => {} };
+const chromium = { connectOverCDP: async () => fakeBrowser, launch: () => { throw new Error('REAL BROWSER USED'); } };
+if (process.env.FAKE_JITTER_MS !== undefined) {
+  require(${JSON.stringify(path.join(ROOT, 'scripts', 'lib', 'pacing.js'))}).jitterMs = () => Number(process.env.FAKE_JITTER_MS);
+}
+Module._load = function (request, parent, isMain) {
+  if (request === 'playwright') return { chromium };
+  if (/lib[\\\\/]context$/.test(request)) {
+    return { getContext: () => ({
+      id: 'fixture', cdpUrl: 'http://127.0.0.1:1', paths: JSON.parse(process.env.FAKE_PATHS), resumePath: null,
+      argv: process.argv.slice(2), profile: JSON.parse(process.env.FAKE_PROFILE || '{}'),
+    }) };
+  }
+  return orig.apply(this, arguments);
+};
+`);
+
+let n = 0;
+/** A fresh temp applicant folder. */
+function applicant(t, { jobs } = {}) {
+  const dir = path.join(tmp, `a${++n}`);
+  const jobsDir = path.join(dir, 'jobs');
+  fs.mkdirSync(jobsDir, { recursive: true });
+  const paths = { dir, jobsDir, jobs: path.join(jobsDir, 'jobs.json'), applyLog: path.join(jobsDir, 'apply_log.json'), env: path.join(dir, '.env'), guardDir: path.join(dir, 'guard'), cdpLock: path.join(dir, 'cdp.lock') };
+  if (jobs) fs.writeFileSync(paths.jobs, JSON.stringify(jobs, null, 2));
+  return { paths, logFile: path.join(dir, 'fake.log') };
+}
+
+function runPw(a, args, { pages, sites, jitter = 0, profile = {}, env = {} } = {}) {
+  const childEnv = {
+    ...process.env, AUTOJOB_NO_NOTIFY: '1', ...env,
+    FAKE_PATHS: JSON.stringify(a.paths), FAKE_PROFILE: JSON.stringify(profile), FAKE_LOG: a.logFile,
+    FAKE_PAGES: JSON.stringify(pages || ['https://example.com/']), FAKE_SITES: JSON.stringify(sites || {}),
+    FAKE_JITTER_MS: String(jitter),
+  };
+  delete childEnv.CDP_URL;
+  delete childEnv.AUTOJOB_APPLICANT;
+  const r = spawnSync(process.execPath, ['-r', PRELOAD, PW, ...args], { encoding: 'utf8', timeout: 60000, env: childEnv });
+  let json = null;
+  try { json = JSON.parse(r.stdout); } catch {}
+  return { status: r.status, json, stdout: r.stdout, stderr: r.stderr };
+}
+const navs = a => (fs.existsSync(a.logFile) ? fs.readFileSync(a.logFile, 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse) : []).filter(e => e.goto);
+const guardState = (a, board) => JSON.parse(fs.readFileSync(path.join(a.paths.guardDir, `${board}.json`), 'utf8'));
+const writeGuard = (a, board, state) => { fs.mkdirSync(a.paths.guardDir, { recursive: true }); fs.writeFileSync(path.join(a.paths.guardDir, `${board}.json`), JSON.stringify(state)); };
+
+const INDEED_JOB = 'https://www.indeed.com/viewjob?jk=abc123';
+
+test('busy: another live process holding cdp.lock stops pw.js before it attaches', t => {
+  const a = applicant(t);
+  const child = spawn(process.execPath, ['-e', 'setTimeout(()=>{},10000)'], { stdio: 'ignore' });
+  t.after(() => child.kill());
+  fs.writeFileSync(a.paths.cdpLock, JSON.stringify({ pid: child.pid, script: 'resolve_addresses.js', since: new Date().toISOString() }));
+  const r = runPw(a, ['url']);
+  assert.equal(r.status, 3, r.stdout + r.stderr);
+  assert.equal(r.json.stop, 'busy');
+  assert.match(r.json.error, /Another browser script \(resolve_addresses\.js, pid \d+\) is using fixture's Chrome/);
+  assert.ok(fs.existsSync(a.paths.cdpLock), 'the other holder keeps its lock');
+});
+
+test('the CDP lock is released when pw.js exits', t => {
+  const a = applicant(t);
+  const r = runPw(a, ['url']);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.equal(r.json.ok, true);
+  assert.equal(fs.existsSync(a.paths.cdpLock), false);
+});
+
+test('pacing: a goto to a board URL records the page; the next goto waits (pacedMs)', t => {
+  const a = applicant(t);
+  const first = runPw(a, ['goto', INDEED_JOB], { jitter: 4000 });
+  assert.equal(first.json.ok, true, first.stdout + first.stderr);
+  assert.equal(first.json.pacedMs, undefined);
+  const s1 = guardState(a, 'indeed');
+  assert.ok(s1.lastNavAt > 0);
+  assert.deepEqual(s1.pages, { date: localDate(), count: 1 });
+  const second = runPw(a, ['goto', INDEED_JOB], { jitter: 4000 });
+  assert.equal(second.json.ok, true, second.stdout + second.stderr);
+  assert.ok(second.json.pacedMs > 0 && second.json.pacedMs <= 4000, JSON.stringify(second.json));
+  const [g1, g2] = navs(a);
+  assert.ok(g2.at - g1.at >= 4000 - 50, `navigations ${g2.at - g1.at} ms apart`);
+  assert.equal(guardState(a, 'indeed').pages.count, 2);
+});
+
+test('pacing: a non-board URL is not paced or counted', t => {
+  const a = applicant(t);
+  const r = runPw(a, ['goto', 'https://careers.example.org/job/1'], { jitter: 4000 });
+  assert.equal(r.json.ok, true);
+  assert.equal(fs.existsSync(a.paths.guardDir), false);
+});
+
+test('budget: at the daily limit goto refuses with stop budget and exit 3, without navigating', t => {
+  const a = applicant(t);
+  writeGuard(a, 'indeed', { pages: { date: localDate(), count: 150 } });
+  const r = runPw(a, ['goto', INDEED_JOB]);
+  assert.equal(r.status, 3, r.stdout + r.stderr);
+  assert.equal(r.json.stop, 'budget');
+  assert.match(r.json.error, /150 of 150 page loads used today/);
+  assert.match(r.json.error, /policies\.dailyPageBudget\.indeed/);
+  assert.ok(r.json.until);
+  assert.deepEqual(navs(a), []);
+});
+
+test('budget: policies.dailyPageBudget overrides, and pagesLeftToday shows once 20% or less is left', t => {
+  const a = applicant(t);
+  const profile = { policies: { dailyPageBudget: { indeed: 10 } } };
+  writeGuard(a, 'indeed', { pages: { date: localDate(), count: 7 } });
+  const r = runPw(a, ['goto', INDEED_JOB], { profile });
+  assert.equal(r.json.ok, true, r.stdout);
+  assert.equal(r.json.pagesLeftToday, 2);
+  writeGuard(a, 'indeed', { pages: { date: localDate(), count: 10 } });
+  assert.equal(runPw(a, ['goto', INDEED_JOB], { profile }).json.stop, 'budget');
+});
+
+test('budget: search and session count pages too', t => {
+  const a = applicant(t);
+  writeGuard(a, 'indeed', { pages: { date: localDate(), count: 150 } });
+  const s = runPw(a, ['search', 'indeed', 'barista', 'Baltimore, MD']);
+  assert.equal(s.status, 3);
+  assert.equal(s.json.stop, 'budget');
+  const sess = runPw(a, ['session', 'indeed']);
+  assert.equal(sess.json.stop, 'budget');
+  assert.deepEqual(navs(a), []);
+});
