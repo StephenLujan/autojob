@@ -1,7 +1,7 @@
 ---
 inclusion: auto
 name: Job board - Employer ATS feeds (Greenhouse, Lever, Ashby)
-description: Employer feed boards (greenhouse, lever, ashby) that read an employer's public ATS job feed with scripts/fetch_feeds.js, with no Chrome. Covers search.employers, finding and verifying a slug, the three endpoints, Feed_Error codes and their actions, city-centroid commute handling, commute.requireStreetAddress, needsAddress and --set-address, and the apply handoff. Load when profile.search.employers is set, when a task fetches employer feeds, or when a job's board is greenhouse, lever or ashby.
+description: Employer job feeds (Greenhouse, Lever, Ashby) read by fetch_feeds.js without Chrome. Load when profile.search.employers is set or a job's board is greenhouse, lever or ashby.
 ---
 # Job boards: employer ATS feeds (Greenhouse, Lever, Ashby)
 

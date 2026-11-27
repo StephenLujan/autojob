@@ -1,7 +1,7 @@
 ---
 inclusion: auto
 name: Job board - MWEJobs (Maryland Workforce Exchange)
-description: MWEJobs (mwejobs.maryland.gov) username/password sign-in, the session guard and silent guest drops, the form-based search and result cards, job detail pages, the popup-proof Apply that hands off to the employer site, and the REQUIRED after-applying step of recording each submitted application in MWEJobs. Load whenever a task searches MWEJobs, opens MWE job pages, applies to a job found on MWEJobs, or records an application in MWEJobs.
+description: MWEJobs sign-in, search, job pages, the Apply hand-off and the required record-the-application step. Load whenever a task searches, opens, applies to or records a MWEJobs job.
 ---
 # Job board: MWEJobs (Maryland Workforce Exchange)
 

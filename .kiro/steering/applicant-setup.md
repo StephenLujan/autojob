@@ -1,7 +1,7 @@
 ---
 inclusion: auto
 name: Setup (new machine, new applicant, Chrome profile, keys)
-description: First-time machine setup for non-developers (installing Node.js/npm, running npm install, Chrome, the .env file), creating a new applicant from a resume, interviewing them for what a resume can't answer, updating an applicant from a new resume, creating or recreating an applicant's dedicated Chrome profile and job-board sign-ins, and setting up the Google Maps key. Load for any setup, onboarding, or "new person" task.
+description: First-time computer setup, a new applicant from a resume, the setup interview, Chrome profiles and the Maps key. Load for any setup or new-person task.
 ---
 # Setup
 

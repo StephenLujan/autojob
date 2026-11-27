@@ -1,7 +1,7 @@
 ---
 inclusion: auto
 name: Job search and shortlisting (all boards, address lookup, commute filter)
-description: TASK 1, building a dated shortlist for the active applicant across their job boards. Covers the board-agnostic search loop (pw.js search, extractJobs, nextPage), screening filters, verifying postings (workplace, employment type, clearance, degree), duplicates across boards, resolving real street addresses, the commute (transit or driving) filter rules, and the shortlist file template. Board specifics live in board-<id>.md. Load when searching for jobs, checking commutes, or writing a shortlist.
+description: TASK 1: search the boards, screen, resolve addresses, check commutes and write the dated shortlist. Load when searching for jobs, checking commutes, or writing a shortlist.
 ---
 # TASK 1: build a fresh dated shortlist
 

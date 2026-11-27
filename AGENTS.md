@@ -50,10 +50,10 @@ only if you need details beyond them (file map, status lifecycle, Windows notes)
 | Situation | File | Read when |
 |---|---|---|
 | Adding a job board | `.kiro/steering/adding-a-job-board.md` | When asked to add, support, or repair a job board integration |
-| Setup (new machine, new applicant, Chrome profile, keys) | `.kiro/steering/applicant-setup.md` | For any setup, onboarding, or "new person" task |
-| Job board - Employer ATS feeds (Greenhouse, Lever, Ashby) | `.kiro/steering/board-employer-feeds.md` | When profile.search.employers is set, when a task fetches employer feeds, or when a job's board is greenhouse, lever or ashby |
-| Job board - Indeed | `.kiro/steering/board-indeed.md` | Whenever a task searches Indeed, opens Indeed job pages, or applies through Indeed Easy Apply |
-| Job board - MWEJobs (Maryland Workforce Exchange) | `.kiro/steering/board-mwejobs.md` | Whenever a task searches MWEJobs, opens MWE job pages, applies to a job found on MWEJobs, or records an application in MWEJobs |
+| Setup (new machine, new applicant, Chrome profile, keys) | `.kiro/steering/applicant-setup.md` | For any setup or new-person task |
+| Job board - Employer ATS feeds (Greenhouse, Lever, Ashby) | `.kiro/steering/board-employer-feeds.md` | When profile.search.employers is set or a job's board is greenhouse, lever or ashby |
+| Job board - Indeed | `.kiro/steering/board-indeed.md` | Whenever a task searches Indeed, opens Indeed job pages, or applies on Indeed |
+| Job board - MWEJobs (Maryland Workforce Exchange) | `.kiro/steering/board-mwejobs.md` | Whenever a task searches, opens, applies to or records a MWEJobs job |
 | Filter - AI-training gig | `.kiro/steering/filter-ai-training-gig.md` | When an applicant's profile.search.filters includes "ai-training-gig", or when judging an AI-training or data-annotation gig posting |
 | Filter - security clearance | `.kiro/steering/filter-clearance.md` | When an applicant's profile.search.filters includes "clearance", or when judging a posting's clearance requirement |
 | Filter - gig marketplace | `.kiro/steering/filter-gig-marketplace.md` | When an applicant's profile.search.filters includes "gig-marketplace", or when judging a freelance or task-marketplace posting |

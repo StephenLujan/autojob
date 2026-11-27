@@ -1,7 +1,7 @@
 ---
 inclusion: auto
 name: Job board - Indeed
-description: Indeed-specific sign-in, searching, Cloudflare/anti-bot handling, job-page navigation, and the Indeed Easy Apply (smartapply) form. Load whenever a task searches Indeed, opens Indeed job pages, or applies through Indeed Easy Apply.
+description: Indeed sign-in, search, anti-bot walls, job pages and the Easy Apply form. Load whenever a task searches Indeed, opens Indeed job pages, or applies on Indeed.
 ---
 # Job board: Indeed
 

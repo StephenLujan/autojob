@@ -1,7 +1,7 @@
 ---
 inclusion: auto
 name: Adding a job board
-description: The pattern for supporting a new job board (LinkedIn, ZipRecruiter, Glassdoor, a state job bank, etc.) or fixing a broken one - the board module interface in scripts/boards/, the board steering doc and its template, and how to test both. Load when asked to add, support, or repair a job board integration.
+description: How to add or repair a job board: the board module, its steering doc and their tests. Load when asked to add, support, or repair a job board integration.
 ---
 # Adding a job board
 

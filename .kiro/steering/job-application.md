@@ -1,7 +1,7 @@
 ---
 inclusion: auto
 name: Job application (apply from the shortlist, resumable)
-description: TASK 2, applying to jobs on the active applicant's shortlist through a job board's own apply form or an employer ATS. Covers the resumable status steps, after-apply follow-ups (e.g. recording on MWEJobs), the pw.js driving loop, filling rules (sourcing, resume upload, education, EEO, signatures, knockout screeners, logins, AI-use attestations), the submit policy, CAPTCHA-on-submit handling, hard stops, and recording results. Load whenever filling out or submitting an application.
+description: TASK 2: apply to the next shortlisted job, resumable, on a board's apply form or an employer site. Load whenever filling out or submitting an application.
 ---
 # TASK 2: apply to jobs on the shortlist
 
