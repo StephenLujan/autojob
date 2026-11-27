@@ -94,53 +94,69 @@ their OK before installing any program on their computer.
    Otherwise it lists every word added (`line` in `resume.md`) or missing (`line`
    in `resume_raw.txt`); fix them and run it again. The check ignores line order,
    so make sure each job's bullets are the ones listed under it in `resume_raw.txt`.
-4. **Draft `profile.js` from the resume.** Fill identity and contact,
-   `workHistory` (most recent first, `start`/`end` as `YYYY-MM`, or `YYYY` when the
-   resume shows years only), `education`, `highestEducation`, `certifications`,
-   and a 2–4 sentence `summary` paraphrased from the resume. Do not fill `skills`
-   as a flat list and do not compute `experienceYears`; fill the `skills` block
-   as follows.
-   - **Classify each skill in `resume.md`.** A skill is *paid* (goes in
-     `skills.paid`) if it appears in a work-history job's bullets or title. A
-     skill is *other* (goes in `skills.other`) if it appears only outside work
-     history: projects, hobbies, education, or a skills list.
-   - **`years` (paid only):** compute from the `workHistory` dates of the jobs
-     that use the skill. Count overlapping jobs once per skill, round down to a
-     whole number, and show the arithmetic to the applicant in the interview
-     (e.g. "Customer service: 2019-03 to 2021-06 plus 2021-09 to 2024-07 = 5
-     years 7 months, so 5").
-   - **`lastUsed` (paid only):** the end date of the most recent job that uses
-     the skill (`YYYY-MM` or `YYYY`, or `present` for a current job).
+4. **Draft `profile.js` from the resume** with `node scripts/setup_profile.js`.
+   It edits one value at a time, keeps the file's comments, and refuses (writing
+   nothing) any change that adds a problem `applicant.js show` would report.
+   Never edit `profile.js` by hand during setup.
+   - `node scripts/setup_profile.js next` names the next open question (a value
+     that is `'TODO'`, `null` or empty), its format, and the command to use.
+     Fill it, or `skip <path>` to leave it as it is. Work through `next` until it
+     says every question is answered or skipped.
+   - `set <path> <value>` writes one value. The value is JSON (`true`, `40`,
+     `["Cashier", "Customer Service"]`, `{"onsite": 40, "hybrid": 60}`) or plain
+     text. Fill identity and contact, `education`, `highestEducation`,
+     `certifications`, and a 2–4 sentence `summary` paraphrased from the resume.
+     Do not compute `experienceYears`; skills go in the `skills` block below.
+   - **Work history:** one `add-job` per job, e.g.
+     `node scripts/setup_profile.js add-job '{"title":"Shift Leader","employer":"Example Co","location":"City, ST","start":"2020-07","end":"2024-07"}'`.
+     Dates are `YYYY-MM`, or `YYYY` when the resume shows years only; `end` may
+     be `present`. It keeps the list most recent first and prints each job's
+     index (0 = most recent).
+   - **Classify each skill in `resume.md`.** A skill is *paid* (`skills.paid`) if
+     it appears in a work-history job's bullets or title. A skill is *other*
+     (`skills.other`) if it appears only outside work history: projects,
+     hobbies, education, or a skills list.
+   - **Paid skills:** `node scripts/setup_profile.js skill-years "<skill>" <indexes of the jobs that used it, e.g. 0,2>`.
+     It merges overlapping jobs so they count once, counts `present` as this
+     month, and counts whole months; years round down. A year-only start counts
+     from December and a year-only end until January, so years are never
+     overstated. It prints the arithmetic to show the applicant in the
+     interview, e.g. "Customer service: 2019-03 to 2021-06 plus 2021-09 to
+     2024-07 = 5 years 1 month, so 5". Add `--write` to save `years` and
+     `lastUsed` (the end of the most recent of those jobs) in `skills.paid`.
+   - **Other skills:** `node scripts/setup_profile.js add-other-skill "<name>" ["<short note>"]`.
+     Ask the applicant for hobby, self-taught and personal-project skills in the
+     interview and add them the same way.
    - **Unclear cases:** when you can't tell whether a skill was used in a paid
-     job, or can't tell which jobs used it, leave the uncertain field (`years`
-     or `lastUsed`) `null` and ask in the grouped interview message in step 5.
-   - **Hobby, self-taught and personal-project skills:** ask the applicant for
-     these in the interview and record them in `skills.other`, each with an
-     optional short `note`.
+     job, or which jobs used it, set the uncertain field (`years` or `lastUsed`)
+     to `null` and ask in the grouped interview message in step 5.
 
    Draft `search.titles` from their history, as suggestions to confirm.
 5. **Interview the applicant.** A resume can't answer these. Ask in one compact,
-   grouped message in plain language. Anything they skip stays `null`, and the
+   grouped message in plain language; `setup_profile.js next` lists the open
+   ones with their wording. Record each answer with `set` (or the command
+   `next` names). Anything they skip stays `null` (use `skip <path>`), and the
    agent will ask again when a form needs it.
    - **Contact:** are the resume's email, phone and address current? Preferred name?
    - **Getting to work:** home address (commute start). Transit, drive, bike or
      walk? What time do they usually need to arrive (e.g. 9:00 AM)? What's the
      longest acceptable trip, and is it different for fully onsite vs. hybrid
      jobs? For transit, are transfers OK? Do they have a car and a driver's
-     license? These fill the `commute` block: `arriveBy`, `timeZone`, and
-     `maxMinutes` as a number or `{ onsite, hybrid }`. Mode `OFF` disables the
-     filter.
+     license? These fill the `commute` block: `origin`, `arriveBy`, `timeZone`,
+     `maxMinutes` (a number or `{ onsite, hybrid }`), `maxTransfers`, `hasCar`,
+     `driversLicense`. Mode `OFF` disables the filter.
    - **Eligibility:** which applies: `authorized` (authorized to work in the US
      now, no sponsorship now or later), `needs-sponsorship` (authorized now, will
      need sponsorship later) or `eligible-not-authorized` (not authorized now; an
-     employer must sponsor or petition)? Set `answers.workAuthStatus` to the
-     answer. (That one field is enough; `pw.js fillKnown` reads it.)
+     employer must sponsor or petition)? `set answers.workAuthStatus <answer>`.
+     (That one field is enough; `pw.js fillKnown` reads it.)
      Also: 18 or older? 21 or older (only for alcohol-serving roles)?
    - **Languages:** which languages do they use? For each, is it certified (ask
      the certificate name and level, e.g. `B2`; record `type: 'certified'`,
      `certificate`, `level`) or self-assessed (`basic`, `conversational` or
      `fluent`; record `type: 'self-assessed'`, `level`, no certificate)? Never
-     record a certificate they don't hold. This fills `languages`.
+     record a certificate they don't hold. This fills `languages`, e.g.
+     `set languages '[{"language":"Spanish","type":"self-assessed","level":"conversational"}]'`.
    - **Schedule:** days and hours available, shifts they can't work, full or part
      time, earliest start date.
    - **Pay:** desired pay, or a minimum.
@@ -164,18 +180,22 @@ their OK before installing any program on their computer.
      and applications per session (`policies.jobsPerSession`). Leave both `null`
      for no limit.
    - **Policies:** approve each Submit, or let Kiro submit once every field is
-     sourced? EEO questions: decline, or answer (and if so, their answers)? Type
-     their name into e-signature fields, or stop so they sign? When a truthful
-     answer fails a job board's screener, "Apply anyway": ask each time, yes, or no?
+     sourced? EEO questions: decline, or answer? If they answer, record each
+     answer with `node scripts/setup_profile.js set-private eeoAnswers.<gender|race|hispanicLatino|veteran|disability> "<answer>"`;
+     it prints only the key, and you never read `private.js`. Type their name
+     into e-signature fields, or stop so they sign? When a truthful answer fails
+     a job board's screener, "Apply anyway": ask each time, yes, or no?
    - **Gaps:** every `null` in `skills.paid` (`years` or `lastUsed`) that the
      resume dates don't settle, and any paid-versus-other classification you
      were unsure of. Ask how long and when they last did that skill, or whether
      it was paid work.
    Don't ask for SSN, date of birth or similar now. `private.js` is filled only
    when a portal requires it and the applicant agrees.
-6. **Write it down.** Put answers in `profile.js`. Put experience facts and standing
-   decisions in `notes.md` (e.g. "Barista: about 3 months. Answer '1+ year barista?'
-   with No.").
+6. **Write it down.** Answers go in `profile.js` through `setup_profile.js`; a
+   recurring question goes in `answers.other`, worded as the question:
+   `set "answers.other.Have you worked for this company before?" No`. Put
+   experience facts and standing decisions in `notes.md` (e.g. "Barista: about 3
+   months. Answer '1+ year barista?' with No.").
 7. **Read it back.** Show the applicant a short summary: name, contact, work
    history with dates, commute rule, schedule, pay, and policies. Get a "looks
    right" before the first application.

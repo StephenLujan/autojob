@@ -84,7 +84,7 @@ switch (cmd) {
       next: [
         `Put the resume PDF in ${dest}`,
         'node scripts/extract_resume.js, then structure resume.md and run: node scripts/extract_resume.js --check',
-        'Draft profile.js from resume.md, then interview the applicant for the rest (see applicant-setup steering)',
+        'Draft profile.js from resume.md with node scripts/setup_profile.js next / set / add-job / skill-years, then interview the applicant for the rest (see applicant-setup steering)',
         'node scripts/launch_chrome.js  (the applicant signs in to each job board in that window)',
         'node scripts/applicant.js show',
       ] });
