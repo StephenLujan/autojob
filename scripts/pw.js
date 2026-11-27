@@ -104,6 +104,7 @@ const Guards = require('./lib/guards');
 const Answerlog = require('./lib/answerlog');
 const Answers = require('./lib/answers');
 const Fillplan = require('./lib/fillplan');
+const Health = require('./lib/health');
 
 const ctx = getContext();
 
@@ -857,7 +858,10 @@ async function main() {
         const v = await page.evaluate(board.signedIn).catch(() => null);
         if (v === false) signedIn = false;
       }
+      // Boards whose account page shows the applicant: is it this applicant's account?
+      const identity = board.showsIdentity && signedIn ? Health.identityIn(text, ctx.profile) : null;
       result = { ok:true, board: board.id, signedIn, blocked: false, url: finalUrl, ...Guards.turnFields(turn),
+        ...(identity ? { identity } : {}),
         ...(!signedIn ? { hint: board.loginUrl
           ? `Not signed in. Sign in at ${board.loginUrl} as described in board-${board.id}.md.`
           : `Ask the applicant to sign in to ${board.name} in the open Chrome window.` } : {}) };

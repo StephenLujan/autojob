@@ -8,6 +8,7 @@
     "node": ">=22.3"
   },
   "scripts": {
+    "start": "node scripts/start.js",
     "applicant": "node scripts/applicant.js",
     "chrome": "node scripts/launch_chrome.js",
     "jobs": "node scripts/jobs.js",

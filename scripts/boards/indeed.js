@@ -9,6 +9,9 @@ module.exports = {
 
   accountUrl: 'https://myjobs.indeed.com/',
   signedOutUrl: /secure\.indeed\.com\/(auth|account)/i,
+  // The account page (myjobs.indeed.com) shows neither name nor email (2026-11-26 fixture);
+  // start.js relies on its Chrome window check instead.
+  showsIdentity: false,
 
   searchUrl: ({ query, location, radiusMiles }) =>
     `https://www.indeed.com/jobs?q=${encodeURIComponent(query)}&l=${encodeURIComponent(location)}&radius=${radiusMiles || 25}&sort=date`,

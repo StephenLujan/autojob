@@ -107,6 +107,10 @@ module.exports = {
   // Optional IN-PAGE: after visiting accountUrl, return true/false (or null if
   // unsure) for "signed in". Use it when the URL alone can't tell.
   // signedIn: () => !!document.querySelector('a[href*="logout"]'),
+  // Optional: true when the signed-in account page shows the applicant's name or
+  // email. `pw.js session` then reports identity { nameFound, emailFound }, and
+  // start.js stops (wrong-person) when neither is found.
+  // showsIdentity: false,
 
   // Optional: named in-page actions, run with `pw.js boardAction <id> <name> [arg]`.
   // For board-specific page tricks that would otherwise need arbitrary JavaScript.

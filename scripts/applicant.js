@@ -4,26 +4,21 @@
  *   node scripts/applicant.js list               all applicants (* = active) with their Chrome ports
  *   node scripts/applicant.js use <id>           make <id> the active applicant
  *   node scripts/applicant.js new <id>           create applicants/<id>/ from the template and make it active
- *   node scripts/applicant.js show [<id>]        summary + what is still TODO / unknown
+ *   node scripts/applicant.js show [<id>]        health: problems, what is still TODO / unknown, boards, secrets set/missing
+ *   node scripts/applicant.js show [<id>] --full  the same plus the profile summary (commute, search, policies)
  *
  * <id> is lowercase letters, digits and hyphens, e.g. "jane-doe".
  */
 const fs = require('fs');
 const path = require('path');
 const A = require('./lib/applicant');
-const Boards = require('./lib/boards');
-const Resume = require('./lib/resume');
+const Health = require('./lib/health');
 
 const { out } = require('./lib/out');
-const [cmd, arg] = process.argv.slice(2);
-
-function ports() {
-  const map = {};
-  for (const id of A.listApplicants()) {
-    try { map[id] = A.cdpPort(A.loadProfile(id)); } catch { map[id] = null; }
-  }
-  return map;
-}
+const cliArgs = process.argv.slice(2);
+const full = cliArgs.includes('--full');
+const [cmd, arg] = cliArgs.filter(a => a !== '--full');
+const ports = Health.ports;
 
 function copyTemplate(dest) {
   fs.mkdirSync(dest, { recursive: true });
@@ -33,93 +28,29 @@ function copyTemplate(dest) {
   }
   fs.mkdirSync(path.join(dest, 'jobs'), { recursive: true });
 }
-
-/** Unquoted .env values containing " #" or "#" get cut off by dotenv. Report the keys, never the values. */
-function envProblems(file) {
-  if (!fs.existsSync(file)) return [];
-  const out = [];
-  for (const line of fs.readFileSync(file, 'utf8').split(/\r?\n/)) {
-    const m = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/);
-    if (!m) continue;
-    const v = m[2].trim();
-    if (/^(['"`]).*\1$/.test(v)) continue;
-    if (v.includes('#')) out.push(`${path.relative(A.ROOT, file)}: ${m[1]} contains "#" and is not quoted, so everything after the # is lost. Wrap the value in single quotes: ${m[1]}='...'`);
-  }
-  return out;
-}
-
-function show(id) {
-  const profile = A.loadProfile(id);
-  const P = A.applicantPaths(id);
-  A.loadEnv(id);
-  const resume = A.resumePath(id, profile);
-  const g = A.gaps(profile);
-  // EEO answers live in private.js now; never list the legacy profile block as "ask".
-  g.unknown = g.unknown.filter(k => !k.startsWith('policies.eeoAnswers.'));
-  const portMap = ports();
-  const port = A.cdpPort(profile);
-  const clash = Object.entries(portMap).filter(([other, p]) => other !== id && p === port).map(([o]) => o);
-  const problems = [];
-  // EEO answers moved to private.js. A legacy non-null block in profile.js is a problem;
-  // under eeo 'answer', list the null private.eeoAnswers keys (names only) as ask-when-needed.
-  const legacyEeo = (profile.policies || {}).eeoAnswers || {};
-  if (Object.values(legacyEeo).some(v => v != null)) {
-    problems.push('Move policies.eeoAnswers to private.js (eeoAnswers); the agent must not read EEO answers from profile.js.');
-  }
-  if ((profile.policies || {}).eeo === 'answer') {
-    let priv = {};
-    try { delete require.cache[require.resolve(P.private)]; priv = require(P.private) || {}; } catch {}
-    const ea = priv.eeoAnswers || {};
-    for (const k of ['gender', 'race', 'hispanicLatino', 'veteran', 'disability']) {
-      if (ea[k] == null) g.unknown.push(`private.eeoAnswers.${k}`);
-    }
-  }
-  if (g.todo.length) problems.push(`Fill in: ${g.todo.join(', ')}`);
-  if (!resume || !fs.existsSync(resume)) problems.push(`Resume file missing: ${profile.resumeFile}`);
-  problems.push(...Resume.resumeProblems(P));
-  problems.push(...A.validateSkills(profile));
-  problems.push(...A.validateWorkAuth(profile));
-  problems.push(...A.validateLanguages(profile));
-  problems.push(...A.validateDailyPageBudget(profile));
-  if (clash.length) problems.push(`browser.cdpPort ${port} is also used by: ${clash.join(', ')}. Give each applicant its own port.`);
-  if ((profile.commute || {}).mode !== 'OFF' && !process.env.GOOGLE_MAPS_API_KEY) problems.push('GOOGLE_MAPS_API_KEY not set (repo-root .env or applicant .env)');
-  const enabled = Boards.enabledIds(profile);
-  const feedIds = Boards.feedBoards().map(b => b.id);
-  const rawBoards = Array.isArray((profile.search || {}).boards) ? profile.search.boards : [];
-  const unknownBoards = rawBoards.filter(b => !Boards.ids().includes(b) && !feedIds.includes(b));
-  if (unknownBoards.length) problems.push(`search.boards has unknown board(s): ${unknownBoards.join(', ')}. Available: ${Boards.browserBoards().map(b => b.id).join(', ')}${feedIds.length ? `. Feed boards (${feedIds.join(', ')}) are set up with search.employers, not search.boards` : ''}`);
-  const feedInBoards = rawBoards.filter(b => feedIds.includes(b));
-  if (feedInBoards.length) problems.push(`search.boards lists feed board(s): ${feedInBoards.join(', ')}. Feed boards are driven by search.employers (fetched with scripts/fetch_feeds.js), not search.boards.`);
-  let catalogue = [];
-  try { catalogue = A.loadEmployerCatalogue(); } catch (e) { problems.push(`Employer catalogue is broken: ${e.message}`); }
-  problems.push(...A.validateEmployers(profile, catalogue), ...A.validateCommute(profile));
-  problems.push(...A.validateFilterOptions(profile));
-  problems.push(...envProblems(P.env), ...envProblems(A.ROOT_ENV_FILE));
-  if (!fs.existsSync(P.chromeProfile)) problems.push('No Chrome profile yet (run: node scripts/launch_chrome.js, then sign in to each job board)');
-  const jobsCount = fs.existsSync(P.jobs) ? JSON.parse(fs.readFileSync(P.jobs, 'utf8') || '[]').length : 0;
+/**
+ * Health by default: problems, unknowns, boards, secrets set/missing, the CDP port
+ * and the job count. --full adds the profile summary (name, folder, resume,
+ * commute, search, policies), which a chat transcript doesn't otherwise need.
+ */
+function show(id, full) {
+  const h = Health.profileHealth(id);
+  const profile = full ? A.loadProfile(id) : null;
   out({
-    ok: problems.length === 0,
+    ok: h.problems.length === 0,
     applicant: id,
     active: A.readActiveFile() === id,
-    name: `${profile.firstName} ${profile.lastName}`,
-    folder: P.dir,
-    resume: profile.resumeFile,
-    cdpPort: port,
-    commute: profile.commute,
-    search: profile.search,
-    boards: { enabled, available: Boards.browserBoards().map(b => `${b.id} (${b.name})`), feed: Boards.feedBoards().map(b => `${b.id} (${b.name})`) },
-    policies: profile.policies,
-    jobsTracked: jobsCount,
-    secrets: {
-      GOOGLE_MAPS_API_KEY: process.env.GOOGLE_MAPS_API_KEY ? 'set' : 'missing',
-      ATS_USERNAME: process.env.ATS_USERNAME ? 'set' : 'missing',
-      ATS_PASSWORD: process.env.ATS_PASSWORD ? 'set' : 'missing',
-    },
-    problems,
-    unknownAskWhenNeeded: g.unknown,
+    ...(full ? { name: `${profile.firstName} ${profile.lastName}`, folder: A.applicantPaths(id).dir, resume: profile.resumeFile } : {}),
+    cdpPort: h.cdpPort,
+    ...(full ? { commute: profile.commute, search: profile.search } : {}),
+    boards: h.boards,
+    ...(full ? { policies: profile.policies } : {}),
+    jobsTracked: h.jobsTracked,
+    secrets: h.secrets,
+    problems: h.problems,
+    unknownAskWhenNeeded: h.unknown,
   });
 }
-
 switch (cmd) {
   case 'list': {
     const active = A.readActiveFile();
@@ -162,10 +93,10 @@ switch (cmd) {
   case 'show': {
     let id = arg;
     try { id = A.resolveApplicantId(arg); } catch (e) { out({ ok: false, error: e.message }); process.exit(1); }
-    show(id);
+    show(id, full);
     break;
   }
   default:
-    out({ ok: false, error: `unknown command "${cmd || ''}"`, usage: 'list | use <id> | new <id> | show [<id>]' });
+    out({ ok: false, error: `unknown command "${cmd || ''}"`, usage: 'list | use <id> | new <id> | show [<id>] [--full]' });
     process.exit(1);
 }

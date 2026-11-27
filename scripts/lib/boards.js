@@ -16,6 +16,7 @@ const DEFAULTS = {
   loginUrl: null,              // where to sign in, when it differs from accountUrl
   signedOutUrl: null,          // RegExp: URL after visiting accountUrl means "not signed in"
   signedIn: null,              // in-page fn -> true | false | null (unknown); checked after visiting accountUrl
+  showsIdentity: false,        // the signed-in account page shows the applicant's name or email (pw.js session identity)
   nextPageSelector: null,      // CSS for the results "next page" control
   blockedText: /verify you are human|unusual traffic|access denied|just a moment/i,
   expiredText: /no longer (?:available|accepting applications)|this job has expired|job (?:is )?closed/i,

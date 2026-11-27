@@ -85,9 +85,11 @@ async function makeRepo({ profile = {}, privateData = {}, env = {}, jobs, boards
   return { root, dir, port };
 }
 
-/** Spawn headless Chromium on `port` with a profile inside `root`. Returns { port, stop }. */
-async function startChrome(root, port) {
-  const userDataDir = path.join(root, 'chrome');
+/**
+ * Spawn headless Chromium on `port` with a profile inside `root` (or `userDataDir`,
+ * e.g. the fixture applicant's chrome-profile). Returns { port, stop }.
+ */
+async function startChrome(root, port, { userDataDir = path.join(root, 'chrome') } = {}) {
   // Its own process group (not on Windows), so stop() can end Chrome's helper processes
   // too; they otherwise keep writing into the profile after the main process exits.
   const group = process.platform !== 'win32';

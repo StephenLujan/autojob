@@ -34,11 +34,11 @@ function makeRepo(profile, { catalogueText, onlyFeedBoards } = {}) {
   return root;
 }
 
-function show(root) {
+function show(root, extra = []) {
   const env = { ...process.env };
   delete env.AUTOJOB_APPLICANT;
   const r = spawnSync(process.execPath,
-    [path.join(root, 'scripts', 'applicant.js'), 'show', 'fixture'],
+    [path.join(root, 'scripts', 'applicant.js'), 'show', 'fixture', ...extra],
     { cwd: root, env, encoding: 'utf8' });
   assert.ok(r.stdout, `show produced no output (status ${r.status}): ${r.stderr}`);
   return JSON.parse(r.stdout);
@@ -100,6 +100,18 @@ test('boards.available is empty and boards.feed holds everything when all boards
   assert.ok(!out.problems.some(p => /unknown board/.test(p)));
 });
 
+test('show prints health only by default; --full adds the profile summary', () => {
+  const root = makeRepo({ commute: { mode: 'OFF', origin: '1 Main St' }, search: { titles: ['Cook'] }, policies: { submit: 'approve-each', eeo: 'decline' } });
+  const health = show(root);
+  for (const k of ['policies', 'commute', 'search', 'folder', 'resume', 'name']) assert.ok(!(k in health), `${k} printed without --full`);
+  for (const k of ['ok', 'applicant', 'problems', 'boards', 'secrets', 'cdpPort', 'jobsTracked', 'unknownAskWhenNeeded']) assert.ok(k in health, `${k} missing`);
+  const full = show(root, ['--full']);
+  assert.deepEqual(full.policies, { submit: 'approve-each', eeo: 'decline' });
+  assert.deepEqual(full.search, { titles: ['Cook'] });
+  assert.equal(full.commute.mode, 'OFF');
+  assert.equal(full.name, 'T U');
+  assert.deepEqual(full.problems, health.problems);
+});
 function writePrivate(root, data) {
   fs.writeFileSync(path.join(root, 'applicants', 'fixture', 'private.js'), `module.exports = ${JSON.stringify(data)};\n`);
 }

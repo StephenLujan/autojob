@@ -290,8 +290,24 @@ function summary(paths, opts = {}) {
   return out;
 }
 
+/**
+ * Plain sentences for a summary() result, e.g. "Indeed is paused until 14:35 (anti-bot check)."
+ * opts: { nameOf: id -> board name, now }. A time on another day carries the weekday.
+ */
+function summarySentences(sum, opts = {}) {
+  const now = opts.now === undefined ? Date.now() : opts.now;
+  const nameOf = opts.nameOf || (id => { try { return require('./boards').get(id).name; } catch { return id; } });
+  const when = t => (localDate(new Date(t)) === localDate(new Date(now)) ? hhmm(t) : dayHhmm(t));
+  const why = { wall: 'anti-bot check', 'rate-limited': 'too many requests' };
+  const lines = [];
+  for (const b of (sum && sum.blocks) || []) lines.push(`${nameOf(b.board)} is paused until ${when(Date.parse(b.until))} (${why[b.reason] || b.reason}).`);
+  for (const b of (sum && sum.loginBlocks) || []) lines.push(`Automatic sign-in to ${nameOf(b.board)} is blocked until ${when(Date.parse(b.until))} (a sign-in failed).`);
+  for (const b of (sum && sum.lowBudgets) || []) lines.push(`${nameOf(b.board)} has ${b.pagesLeftToday} page load${b.pagesLeftToday === 1 ? '' : 's'} left today (of ${b.budget}).`);
+  return lines;
+}
+
 module.exports = {
   LOGIN_BLOCK_MS, guardDir, load, budgetFor, lowBudget, beforeNav, recordNav, navTurn, turnFields,
   recordWall, wallMessage, budgetMessage, parseRetryAfter, recordRateLimit, blocked,
-  recordLoginFailure, loginBlocked, summary,
+  recordLoginFailure, loginBlocked, summary, summarySentences,
 };
