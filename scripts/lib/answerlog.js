@@ -53,6 +53,12 @@ function append(paths, jobId, entry) {
   return saved;
 }
 
+/** The timestamp of the most recent entry of any kind, or null. Used for the screenshot-freshness check. */
+function lastTimestamp(entries) {
+  const ts = (entries || []).map(e => e && e.ts).filter(Boolean).sort();
+  return ts.length ? ts[ts.length - 1] : null;
+}
+
 /** The 'answer' entries, scoped to a follow-up when `followUp` is given (else the main application). */
 function answerEntries(entries, followUp) {
   return (entries || []).filter(e => e && e.kind === 'answer' && (followUp ? e.followUp === followUp : !e.followUp));
@@ -144,5 +150,5 @@ function reviewText(job, entries, opts = {}) {
 
 module.exports = {
   KINDS, fileFor, load, append, answerEntries, answersHash, currentJob,
-  needsApplicant, reviewText, displayValue,
+  needsApplicant, reviewText, displayValue, lastTimestamp,
 };

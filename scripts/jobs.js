@@ -17,6 +17,8 @@
  *                                                      record facts verified from the posting body
  *   node scripts/jobs.js followup <jobId> <followUpId> done|not-needed|not-possible [--note "..."]
  *   node scripts/jobs.js text <jobId> [--file <path>]   save the posting text (from the file, or stdin) for screening
+ *   node scripts/jobs.js review <jobId> [--followup <id>]              show the applicant what pw.js filled (verbatim)
+ *   node scripts/jobs.js approve <jobId> [--followup <id>] --note "..."  record the applicant's OK for pw.js submit
  *
  * Job ids look like "<board>:<id on that board>", e.g. indeed:adc47613790761af.
  * Statuses: new, shortlisted, applying:reached-ats, applying:form-filled,
@@ -27,10 +29,14 @@
  * applied, applying:form-filled or failed-abandoned (lib/jobstore.js TRANSITIONS).
  * Add --applicant <id> to any command to target a non-active applicant.
  */
+const fs = require('fs');
+const path = require('path');
 const { getContext } = require('./lib/context');
 const S = require('./lib/jobstore');
 const { localDate } = require('./lib/applicant');
 const PostingText = require('./lib/postingtext');
+const Answerlog = require('./lib/answerlog');
+const Stops = require('./lib/stops');
 const Locks = require('./lib/locks');
 
 let ctx; // set in main(), so requiring this file for tests has no side effects
@@ -81,7 +87,19 @@ function brief(j) {
   };
 }
 
-const MUTATING = new Set(['shortlist', 'set', 'annotate', 'followup', 'text']);
+const MUTATING = new Set(['shortlist', 'set', 'annotate', 'followup', 'text', 'approve']);
+/** The review screenshot path for a job (or a follow-up). */
+function reviewShotPath(paths, jobId, followUp) {
+  const name = `${followUp ? followUp + '-' : 'review-'}${PostingText.safeJobId(jobId)}.png`;
+  return path.join(paths.screenshots, name);
+}
+/** One line describing the submit policy, shown after the review. */
+function submitPolicyLine(profile) {
+  const p = ((profile || {}).policies || {}).submit || 'approve-each';
+  return p === 'autonomous'
+    ? 'Submit policy: autonomous — the agent may submit once every field is sourced (but consents, identity, references and essays still need your OK).'
+    : 'Submit policy: approve-each — you must OK this before Submit. Reply with your decision, then the agent runs jobs.js approve.';
+}
 const LIST_DEFAULT_LIMIT = 25; // an unfiltered list of hundreds of jobs floods the agent's context
 
 const RESUME_HINT = {
@@ -256,6 +274,47 @@ function main() {
       return;
     }
 
+    case 'review': {
+      const followUp = takeOpt(argv, '--followup');
+      const id = argv[0];
+      if (!id) { out({ ok: false, error: 'usage: jobs.js review <jobId> [--followup <id>]' }); process.exit(1); }
+      const job = S.uniqueJobs(jobs).find(j => j.jobId === id);
+      if (!job) { out({ ok: false, error: `no job ${id}` }); process.exit(1); }
+      const entries = Answerlog.load(ctx.paths, id);
+      const shot = reviewShotPath(ctx.paths, id, followUp);
+      const text = Answerlog.reviewText(job, entries, {
+        followUp, eeoPolicy: ((ctx.profile.policies || {}).eeo),
+        screenshot: fs.existsSync(shot) ? shot : undefined,
+      });
+      // Printed as plain text: this is shown to the applicant word for word.
+      console.log(text);
+      console.log('');
+      console.log(submitPolicyLine(ctx.profile));
+      return;
+    }
+    case 'approve': {
+      const followUp = takeOpt(argv, '--followup');
+      const note = takeOpt(argv, '--note');
+      const id = argv[0];
+      if (!id) { out({ ok: false, error: 'usage: jobs.js approve <jobId> [--followup <id>] --note "<what the applicant said>"' }); process.exit(1); }
+      if (!note) { out({ ok: false, error: 'approve needs --note "<what the applicant said>"' }); process.exit(1); }
+      const job = jobs.find(j => j.jobId === id);
+      if (!job) { out({ ok: false, error: `no job ${id}` }); process.exit(1); }
+      const key = followUp || 'submit';
+      const entries = Answerlog.load(ctx.paths, id);
+      const shot = reviewShotPath(ctx.paths, id, followUp);
+      const shotTime = fs.existsSync(shot) ? fs.statSync(shot).mtimeMs : 0;
+      const last = Answerlog.lastTimestamp(entries);
+      if (!shotTime || (last && shotTime < new Date(last).getTime())) {
+        out(Stops.stop('needs-screenshot', `Take a fresh review screenshot first: node scripts/pw.js screenshot --review ${id}${followUp ? ` --followup ${followUp}` : ''}, then approve.`));
+        process.exitCode = Stops.STOP_EXIT;
+        return;
+      }
+      const logHash = Answerlog.answersHash(entries, followUp);
+      S.recordApproval(ctx.paths, jobs, id, key, { logHash, entries: Answerlog.answerEntries(entries, followUp).length, note });
+      out({ ok: true, jobId: id, approved: key, note });
+      return;
+    }
     case 'followup': {
       const note = takeOpt(argv, '--note');
       const [id, followUpId, state] = argv;
@@ -269,7 +328,7 @@ function main() {
     }
 
     default:
-      out({ ok: false, error: `unknown command "${cmd || ''}"`, usage: 'next | list | stats | show <id> | shortlist <ids...> | set <id> <status> | annotate <id> ... | followup <id> <followUpId> <state> | text <id> [--file <path>]' });
+      out({ ok: false, error: `unknown command "${cmd || ''}"`, usage: 'next | list | stats | show <id> | shortlist <ids...> | set <id> <status> | annotate <id> ... | followup <id> <followUpId> <state> | text <id> [--file <path>] | review <id> | approve <id> --note "..."' });
       process.exit(1);
   }
 }

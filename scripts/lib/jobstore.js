@@ -78,7 +78,7 @@ const ANNOTATIONS = {
   boardRef: null,       // the board's own reference number (e.g. an MWE job order id)
 };
 // Card fields a board may not overwrite.
-const RESERVED = new Set(['jobId', 'board', 'nativeId', 'status', 'statusDate', 'statusNote', 'followUps', 'dupKey', 'foundDate']);
+const RESERVED = new Set(['jobId', 'board', 'nativeId', 'status', 'statusDate', 'statusNote', 'followUps', 'dupKey', 'foundDate', 'approvals']);
 
 function readJson(file, fallback) {
   if (!fs.existsSync(file)) return fallback;
@@ -195,6 +195,31 @@ function annotate(paths, jobs, jobId, fields, commuteCfg) {
   }
   saveJobs(paths, jobs);
   appendLog(paths, { jobId, board: matches[0].board, title: matches[0].title, company: matches[0].company, annotate: fields });
+  return matches[0];
+}
+
+/**
+ * Record the applicant's approval of a Submit (key 'submit') or a follow-up Save
+ * (key = follow-up id) on every record with this jobId. `approval` carries
+ * { logHash, entries, note }; `at` is added here. pw.js submit checks it and
+ * clears it after one use.
+ */
+function recordApproval(paths, jobs, jobId, key, approval) {
+  const matches = jobs.filter(j => j.jobId === jobId);
+  if (!matches.length) throw new Error(`No job with jobId "${jobId}"`);
+  const rec = { at: new Date().toISOString(), ...approval };
+  for (const j of matches) j.approvals = { ...(j.approvals || {}), [key]: rec };
+  saveJobs(paths, jobs);
+  appendLog(paths, { jobId, board: matches[0].board, title: matches[0].title, company: matches[0].company, approved: key, note: approval.note });
+  return matches[0];
+}
+
+/** Remove a recorded approval (one use) from every record with this jobId. */
+function clearApproval(paths, jobs, jobId, key) {
+  const matches = jobs.filter(j => j.jobId === jobId);
+  let changed = false;
+  for (const j of matches) if (j.approvals && j.approvals[key]) { delete j.approvals[key]; changed = true; }
+  if (changed) saveJobs(paths, jobs);
   return matches[0];
 }
 
@@ -376,4 +401,5 @@ module.exports = {
   holdJobsLock, withJobsLock,
   dupKey, addJobs, activeTwins, uniqueJobs, statusOf, setStatus, updateShortlistRow, normalizeUrl, findApplied,
   boardFollowUps, mergeFollowUps, pendingFollowUps, setFollowUp, annotate,
+  RESERVED, recordApproval, clearApproval,
 };

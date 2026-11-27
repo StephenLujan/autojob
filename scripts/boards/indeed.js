@@ -54,6 +54,9 @@ module.exports = {
     };
   }).filter(j => j.nativeId && j.title),
 
+  // How pw.js submit recognises a finished Indeed Easy Apply (smartapply).
+  successUrl: /smartapply\.indeed\.com\/.*post-apply|\/post-apply\b/i,
+  successText: /your application has been submitted|application submitted/i,
   applyControlSelector: '.jobsearch-IndeedApplyButton, [id^="indeedApplyButton"], .ia-IndeedApplyButton, button:has-text("Apply"), a:has-text("Apply")',
 
   applyType: () => {

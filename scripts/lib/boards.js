@@ -25,6 +25,9 @@ const DEFAULTS = {
   wallCooldownMaxMs: 14400000, // cap on that pause (4 h)
   dailyPageBudget: 150,        // page loads per applicant per day; policies.dailyPageBudget overrides
   loginFailedText: null,       // RegExp: page text after a failed sign-in (blocks fillSecret there for 24 h)
+  submitSelectors: [],         // CSS selectors every click action refuses as a final Submit (use pw.js submit)
+  successText: null,           // RegExp on page body: a successful submission (pw.js submit looksSubmitted)
+  successUrl: null,            // RegExp on the URL after Submit: a successful submission
   applyControlSelector: null,  // CSS to wait for before applyType() runs
   applyType: null,             // in-page fn -> { type, texts }
   nativeIdFromUrl: null,       // node fn (url) -> board-native id | null; optional, enables `pw.js read` posting-text auto-save

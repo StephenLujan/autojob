@@ -40,6 +40,14 @@ module.exports = {
 
   // CSS for the "next page" control on results (used by `pw.js nextPage`).
   nextPageSelector: 'a[aria-label="Next"]',
+  // Optional: selectors every click action refuses as a final Submit (so the agent
+  // uses `pw.js submit <jobId>` after the review step), e.g. ['button[type="submit"].apply'].
+  // submitSelectors: [],
+  // Optional: how `pw.js submit` recognises a successful submission, besides the
+  // generic "thank you for applying" text. successText is a RegExp tested against
+  // the page body; successUrl is a RegExp tested against the URL after the click.
+  // successText: /application (?:submitted|received)/i,
+  // successUrl: /\/confirmation\b/i,
 
   // Body-text patterns: an anti-bot wall, and an expired/closed listing.
   blockedText: /verify you are human|unusual traffic/i,
@@ -109,5 +117,7 @@ module.exports = {
   // Optional: follow-ups every job from this board needs after it is applied to.
   // jobs.js adds them as pending when the job is marked applied, and `jobs.js next`
   // serves them before any new application. The board doc explains each one.
-  // afterApply: [{ id: 'record-on-board', label: 'Record the application on Example (board doc: After applying)' }],
+  // A follow-up that saves a form through the submit gate (screenshot + approval)
+  // gives a `saveSelector`, used by `pw.js submit <jobId> --followup <id>`.
+  // afterApply: [{ id: 'record-on-board', label: 'Record the application on Example (board doc: After applying)', saveSelector: '#save' }],
 };

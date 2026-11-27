@@ -109,7 +109,11 @@ module.exports = {
     },
   },
 
+  // The record form's Save button, used by `pw.js submit <jobId> --followup mwe-record`
+  // (a screenshot and the applicant's approval are required, like a Submit).
   afterApply: [
-    { id: 'mwe-record', label: 'Record the application in MWEJobs (board-mwejobs.md, "After applying")' },
+    { id: 'mwe-record', label: 'Record the application in MWEJobs (board-mwejobs.md, "After applying")',
+      saveSelector: '#ctl00_Main_content_ucOnlineApplication_btnSave' },
   ],
+  successText: /application (?:has been )?(?:recorded|saved|submitted)/i,
 };

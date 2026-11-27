@@ -44,7 +44,10 @@
  *                                                       (the value is never printed; stop needs-applicant if the key is null)
  *   node scripts/pw.js advance "<text>" | advance --css "<css>"   click Next/Continue, confirm the page moved
  *                                                       (URL or heading changed); refuses Submit and a blind repeat
+ *   node scripts/pw.js submit <jobId> ["<button text>" | --css "<css>"] [--followup <id>]   the ONLY final-Submit click:
+ *                                                       gated by status, page, CAPTCHA, a review screenshot and approval
  *   node scripts/pw.js screenshot [name.png]                full page -> applicants/<id>/screenshots/
+ *   node scripts/pw.js screenshot --review <jobId> [--followup <id>]   review-<job>.png for the applicant to see
  *   node scripts/pw.js session <board>                      open the board's account page; report signed in or not
  *   node scripts/pw.js search <board> "<title>" ["<location>"]   open a results page (radius from profile);
  *                                                       for form-based boards, opens the search form instead
@@ -641,7 +644,17 @@ async function main() {
 
     case 'screenshot': {
       fs.mkdirSync(ctx.paths.screenshots, { recursive: true });
-      const name = arg1 || 'pw_shot.png';
+      const reviewIdx = argv.indexOf('--review');
+      let name;
+      if (reviewIdx !== -1) {
+        const reviewId = argv[reviewIdx + 1];
+        if (!reviewId) { result = { ok:false, error:'usage: pw.js screenshot --review <jobId> [--followup <id>]' }; break; }
+        const fuIdx = argv.indexOf('--followup');
+        const followUp = fuIdx !== -1 ? argv[fuIdx + 1] : null;
+        name = `${followUp ? followUp + '-' : 'review-'}${PostingText.safeJobId(reviewId)}.png`;
+      } else {
+        name = arg1 || 'pw_shot.png';
+      }
       const file = path.isAbsolute(name) ? name : path.join(ctx.paths.screenshots, path.basename(name));
       try { await page.screenshot({ path: file, fullPage: true }); result = { ok:true, screenshot: file }; }
       catch (e) { result = { ok:false, error: e.message }; }
@@ -1050,6 +1063,113 @@ async function main() {
       break;
     }
 
+    case 'submit': {
+      // The ONLY action that clicks a final Submit. Gated by status, the page,
+      // a CAPTCHA check, a fresh review screenshot and (under approve-each, or
+      // whenever a field needs the applicant) a recorded, still-valid approval.
+      const subArgs = argv.slice(1);
+      const jobId = subArgs[0];
+      let css = null, followUp = null, buttonText = null;
+      for (let i = 1; i < subArgs.length; i++) {
+        if (subArgs[i] === '--css') { css = subArgs[i + 1]; i++; }
+        else if (subArgs[i] === '--followup') { followUp = subArgs[i + 1]; i++; }
+        else if (buttonText == null) buttonText = subArgs[i];
+      }
+      if (!jobId) { result = { ok:false, error:'usage: pw.js submit <jobId> ["<button text>" | --css "<css>"] [--followup <id>]' }; break; }
+      const allJobs = S.loadJobs(ctx.paths);
+      const job = S.uniqueJobs(allJobs).find(j => j.jobId === jobId);
+      if (!job) { result = { ok:false, error:`no job ${jobId}` }; break; }
+      const key = followUp || 'submit';
+      const status = S.statusOf(job);
+      // 1) status
+      if (followUp) {
+        if (status !== 'applied') { result = Stops.stop('wrong-status', `Job ${jobId} is ${status}, not applied; the ${followUp} follow-up runs after the job is applied.`); break; }
+        if (!(job.followUps || []).some(f => f.id === followUp && f.state === 'pending')) { result = Stops.stop('wrong-status', `Job ${jobId} has no pending follow-up "${followUp}".`); break; }
+      } else if (status === 'submitted-unconfirmed') {
+        result = Stops.stop('wrong-status', `Submit was already clicked for ${jobId}; don't click again. Confirm the success page, then jobs.js set ${jobId} applied.`); break;
+      } else if (status !== 'applying:form-filled') {
+        result = Stops.stop('wrong-status', `Job ${jobId} is ${status}. Fill the whole form, set it applying:form-filled, then submit.`); break;
+      }
+      // 2) page host
+      const expectUrl = (!followUp && job.ats && job.ats.url) ? job.ats.url : job.url;
+      const pageHost = hostOfUrl(safeUrl(page));
+      const expectHost = expectUrl ? hostOfUrl(expectUrl) : '';
+      if (expectHost && pageHost && pageHost !== expectHost && baseDomain(pageHost) !== baseDomain(expectHost)) {
+        result = Stops.stop('wrong-page', `The page host (${pageHost}) is not this job's (${expectHost}). Open the application page before submitting.`); break;
+      }
+      // 3) no CAPTCHA frame
+      if (listFrames(page).some(f => f.captcha)) {
+        result = Stops.stop('captcha', `CAPTCHA on Submit: the applicant solves it and clicks Submit in the Chrome window. Then confirm the success page and run jobs.js set ${jobId} applied.`); break;
+      }
+      // 4) a review screenshot newer than the last log entry
+      const entries = Answerlog.load(ctx.paths, jobId);
+      const lastTs = Answerlog.lastTimestamp(entries);
+      const reviewShot = path.join(ctx.paths.screenshots, `${followUp ? followUp + '-' : 'review-'}${PostingText.safeJobId(jobId)}.png`);
+      const shotTime = fs.existsSync(reviewShot) ? fs.statSync(reviewShot).mtimeMs : 0;
+      if (!shotTime || (lastTs && shotTime < new Date(lastTs).getTime())) {
+        result = Stops.stop('needs-screenshot', `Take a fresh review screenshot first: pw.js screenshot --review ${jobId}${followUp ? ` --followup ${followUp}` : ''}, show jobs.js review, then approve.`); break;
+      }
+      // 5) approval
+      const needsApp = Answerlog.needsApplicant(entries).length > 0;
+      const policy = (ctx.profile.policies || {}).submit || 'approve-each';
+      const approvalRequired = !!followUp || policy === 'approve-each' || needsApp;
+      const approval = (job.approvals || {})[key];
+      if (approvalRequired) {
+        if (!approval) { result = Stops.stop('needs-approval', `No recorded approval for this ${followUp ? 'follow-up' : 'submit'}. Run jobs.js review ${jobId}${followUp ? ` --followup ${followUp}` : ''}, then jobs.js approve ${jobId}${followUp ? ` --followup ${followUp}` : ''} --note "...".`); break; }
+        const curHash = Answerlog.answersHash(entries, followUp);
+        if (approval.logHash !== curHash) {
+          const n = Math.max(0, Answerlog.answerEntries(entries, followUp).length - (approval.entries || 0));
+          result = Stops.stop('needs-approval', `The answers changed after the approval (${n} new ${n === 1 ? 'entry' : 'entries'}). Show jobs.js review ${jobId} again and get a new OK.`); break;
+        }
+      }
+      // Resolve the click target.
+      const board = Boards.forUrl(safeUrl(page));
+      if (followUp) {
+        const entry = (board && board.afterApply || []).find(f => f.id === followUp);
+        css = entry && entry.saveSelector;
+        if (!css) { result = { ok:false, error:`board has no saveSelector for follow-up "${followUp}"` }; break; }
+      } else if (!css && !buttonText) {
+        if (board && board.submitSelectors && board.submitSelectors.length) css = board.submitSelectors[0];
+        else { result = { ok:false, error:'give the Submit button text or --css "<css>"' }; break; }
+      }
+      // Screenshot, then (for a normal submit) mark submitted-unconfirmed BEFORE the click.
+      fs.mkdirSync(ctx.paths.screenshots, { recursive: true });
+      const subShot = path.join(ctx.paths.screenshots, `submit-${PostingText.safeJobId(jobId)}.png`);
+      try { await page.screenshot({ path: subShot, fullPage: true }); } catch {}
+      if (!followUp) {
+        try { S.withJobsLock(ctx.paths, () => { const js = S.loadJobs(ctx.paths); S.setStatus(ctx.paths, js, jobId, 'submitted-unconfirmed', { note: `Submit clicked ${new Date().toISOString()}` }); }); }
+        catch (e) { result = { ok:false, error:`could not set submitted-unconfirmed: ${e.message}` }; break; }
+      }
+      // Click once.
+      const clicked = await target.evaluate(({ css, text }) => {
+        const norm = s => (s||'').replace(/\s+/g,' ').trim().toLowerCase();
+        let el = css ? document.querySelector(css) : null;
+        if (!el && text) { const want = norm(text); const els = Array.from(document.querySelectorAll('button,a,[role=button],input[type=submit],input[type=button]')).filter(e => e.offsetParent !== null || e.getClientRects().length); el = els.find(e => norm(e.innerText||e.textContent||e.value) === want) || els.find(e => norm(e.innerText||e.textContent||e.value).includes(want)); }
+        if (!el) return false;
+        el.scrollIntoView({ block:'center' }); el.click(); return true;
+      }, { css, text: buttonText }).catch(() => false);
+      // Wait up to 10 s for a success signal.
+      let url = safeUrl(page), text = '';
+      for (let i = 0; i < 20; i++) {
+        await delay(500);
+        page = pickPage(context);
+        url = safeUrl(page);
+        text = await bodyText(page);
+        if (looksSubmittedNow(board, url, text)) break;
+      }
+      const looksSubmitted = looksSubmittedNow(board, url, text);
+      // The approval is one use.
+      try { S.withJobsLock(ctx.paths, () => { const js = S.loadJobs(ctx.paths); S.clearApproval(ctx.paths, js, jobId, key); }); } catch {}
+      result = {
+        ok: clicked !== false, jobId, clicked: clicked !== false, looksSubmitted, url, screenshot: subShot,
+        ...(followUp ? { followUp } : { status: 'submitted-unconfirmed' }),
+        ...(looksSubmitted
+          ? (followUp ? { hint: `Saved. Run jobs.js followup ${jobId} ${followUp} done --note "...".` } : { hint: `Looks submitted. Confirm, then jobs.js set ${jobId} applied --method "<how>".` })
+          : { hint: `Could not confirm a success page. Check the open tab: if it submitted, ${followUp ? `jobs.js followup ${jobId} ${followUp} done` : `jobs.js set ${jobId} applied`}; if not, investigate (don't click Submit again).` }),
+      };
+      break;
+    }
+
     case 'advance': {
       // advance "<visible text>" | advance --css "<css>": click a Next/Continue-style
       // control, then confirm the page moved (URL or heading changed). Refuses the
@@ -1295,6 +1415,18 @@ function applyDateFormat(value, fmt) {
   if (!m || !fmt) return String(value);
   return fmt.replace(/YYYY/g, m[1]).replace(/MM/g, m[2]).replace(/DD/g, m[3]);
 }
+
+const SUBMIT_SUCCESS_TEXT = /thank you for applying|application (?:has been |was )?(?:submitted|received|sent|complete)|successfully (?:submitted|applied)|your application (?:has been|was) (?:submitted|received)|we(?:'ve| have) received your application/i;
+/** True when the page text or URL looks like a successful submission (generic + the board's own signals). */
+function looksSubmittedNow(board, url, text) {
+  if (SUBMIT_SUCCESS_TEXT.test(text || '')) return true;
+  if (board && board.successText && board.successText.test(text || '')) return true;
+  if (board && board.successUrl && board.successUrl.test(url || '')) return true;
+  return false;
+}
+/** host without the port, last two labels (indeed.com for smartapply.indeed.com). */
+function baseDomain(host) { const h = String(host || '').split(':')[0]; const p = h.split('.'); return p.length >= 2 ? p.slice(-2).join('.') : h; }
+function hostOfUrl(url) { try { return new URL(url).host.toLowerCase(); } catch { return ''; } }
 
 /** The page's (or frame's) first h1/h2 heading text, normalised, or ''. */
 function headingOf(t) {
