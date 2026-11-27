@@ -210,7 +210,7 @@ test('Property 27: remote jobs are skipped by default scope; stats and list --re
       require(${JSON.stringify(path.join(ROOT, 'scripts/lib/jobstore.js'))}).loadJobs =
         () => JSON.parse(fs.readFileSync(${JSON.stringify(file)}, 'utf8'));
     `);
-    const r = spawnSync(process.execPath, ['--require', preload, path.join(ROOT, 'scripts/jobs.js'), 'list', '--reachable'], { encoding: 'utf8' });
+    const r = spawnSync(process.execPath, ['--require', preload, path.join(ROOT, 'scripts/jobs.js'), 'list', '--reachable', '--all'], { encoding: 'utf8' });
     assert.strictEqual(r.status, 0, r.stderr);
     const want = list.filter(j => j.commute && j.commute.reachable === true);
     assert.match(r.stdout, new RegExp(`${want.length} job\\(s\\)`));

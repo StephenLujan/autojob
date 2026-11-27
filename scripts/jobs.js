@@ -4,7 +4,8 @@
  * apply_log.json and the shortlist file in sync). Don't hand-edit jobs.json.
  *
  *   node scripts/jobs.js next                         what to work on now: pending follow-ups, then in-progress, then shortlisted
- *   node scripts/jobs.js list [--status s1,s2] [--board id] [--reachable] [--followups] [--limit N]
+ *   node scripts/jobs.js list [--status s1,s2] [--board id] [--reachable] [--followups] [--limit N | --all]
+ *                                                     first 25 matching jobs unless --limit N or --all
  *   node scripts/jobs.js stats
  *   node scripts/jobs.js show <jobId>
  *   node scripts/jobs.js shortlist <jobId> [<jobId> ...]   mark shortlisted, ranked in the order given
@@ -74,6 +75,8 @@ function brief(j) {
   };
 }
 
+const LIST_DEFAULT_LIMIT = 25; // an unfiltered list of hundreds of jobs floods the agent's context
+
 const RESUME_HINT = {
   'applying:reached-ats': 'A previous session reached the application form. Open ats.url (or the job url), sign in if needed, and continue filling. Do not restart from search.',
   'applying:form-filled': 'A previous session filled the whole form. Open it, verify every page is still filled, then go to the review/submit step.',
@@ -120,7 +123,8 @@ function main() {
     case 'list': {
       const statusArg = takeOpt(argv, '--status');
       const boardArg = takeOpt(argv, '--board');
-      const limit = Number(takeOpt(argv, '--limit')) || 0;
+      const showAll = argv.includes('--all');
+      const limit = showAll ? 0 : Number(takeOpt(argv, '--limit')) || LIST_DEFAULT_LIMIT;
       const reachable = argv.includes('--reachable');
       const followups = argv.includes('--followups');
       let list = S.uniqueJobs(jobs);
@@ -128,6 +132,7 @@ function main() {
       if (boardArg) list = list.filter(j => j.board === boardArg);
       if (reachable) list = list.filter(j => j.commute && j.commute.reachable === true);
       if (followups) list = list.filter(j => (j.followUps || []).some(f => f.state === 'pending'));
+      const total = list.length;
       if (limit) list = list.slice(0, limit);
       for (const j of list) {
         const pend = (j.followUps || []).filter(f => f.state === 'pending').map(f => f.id);
@@ -135,7 +140,7 @@ function main() {
         console.log(`${S.statusOf(j).padEnd(22)} ${commuteBadge(j).padEnd(22)} ${where}${j.title} @ ${j.company} | ${j.resolvedAddress || j.location || ''} | ${j.jobId}` +
           `${j.possibleDuplicateOf ? `  (maybe same as ${j.possibleDuplicateOf})` : ''}${pend.length ? `  FOLLOW-UP PENDING: ${pend.join(', ')}` : ''}`);
       }
-      console.log(`\n${list.length} job(s)`);
+      console.log(list.length === total ? `\n${total} job(s)` : `\n${list.length} of ${total} job(s) shown (add --limit N or --all)`);
       return;
     }
 
