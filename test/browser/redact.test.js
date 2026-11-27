@@ -34,7 +34,7 @@ test('scan, probe and fill output hide secrets', { skip }, async (t) => {
   assert.ok(!scan.stdout.includes(PASSWORD), 'scan printed the password');
   assert.ok(!scan.stdout.includes(PRIVATE), 'scan printed a private.js value');
   const pw = scan.json.fields.find(f => f.id === 'pw');
-  assert.strictEqual(pw.value, '');
+  assert.strictEqual(pw.value || '', ''); // scan leaves out an empty value
   assert.strictEqual(pw.masked, true);
   assert.strictEqual(scan.json.fields.find(f => f.id === 'user').value, 'jane.user');
 

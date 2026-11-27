@@ -40,7 +40,7 @@ const Stops = require('./lib/stops');
 const Locks = require('./lib/locks');
 
 let ctx; // set in main(), so requiring this file for tests has no side effects
-const out = obj => process.stdout.write(JSON.stringify(obj, null, 2) + '\n');
+const { out } = require('./lib/out');
 
 function takeOpt(argv, name) {
   const i = argv.indexOf(name);

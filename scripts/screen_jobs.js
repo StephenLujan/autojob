@@ -17,7 +17,7 @@ const Screening = require('./lib/screening');
 const Locks = require('./lib/locks');
 
 const ctx = getContext();
-const out = obj => process.stdout.write(JSON.stringify(obj, null, 2) + '\n');
+const { out } = require('./lib/out');
 
 function main() {
   const args = ctx.argv;

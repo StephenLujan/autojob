@@ -84,7 +84,7 @@ async function main() {
   const onlyBoard = boardIdx !== -1 ? args.splice(boardIdx, 2)[1] : null;
   const onlyIds = args.filter(a => !a.startsWith('--'));
   const busy = Locks.holdCdp(ctx);
-  if (busy) { console.log(JSON.stringify(busy, null, 2)); process.exit(Stops.STOP_EXIT); }
+  if (busy) { require('./lib/out').out(busy); process.exit(Stops.STOP_EXIT); }
   Locks.exitIfBusy(() => S.holdJobsLock(ctx.paths));
   const jobs = S.loadJobs(ctx.paths);
 

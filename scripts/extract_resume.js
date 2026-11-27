@@ -29,7 +29,7 @@ const path = require('path');
 const { getContext } = require('./lib/context');
 const R = require('./lib/resume');
 const ctx = getContext();
-const out = obj => process.stdout.write(JSON.stringify(obj, null, 2) + '\n');
+const { out } = require('./lib/out');
 const P = ctx.paths;
 const rel = f => path.relative(process.cwd(), f) || f;
 function pickFile() {

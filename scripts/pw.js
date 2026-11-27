@@ -123,7 +123,7 @@ for (let i = 0; i < argv.length; i++) {
 }
 const [action, arg1, arg2] = argv;
 
-const out = (obj) => { process.stdout.write(JSON.stringify(obj, null, 2) + '\n'); };
+const { out, compactScan } = require('./lib/out');
 // .env and private.js values to keep out of scan/probe/fill output (loaded on first use).
 let secretCache = null;
 const secrets = () => secretCache || (secretCache = Redact.secretsFor(ctx.paths || {}, A.ROOT_ENV_FILE));
@@ -477,6 +477,7 @@ async function main() {
       const frames = frameTarget ? [] : listFrames(page);
       result = { ok:true, url: safeUrl(page), ...(frameTarget ? { frame: target.url() } : {}), ...(await scan(target)) };
       result.fingerprint = Fillplan.fingerprint(safeUrl(page), result.heading, result.fields);
+      result = compactScan(result);
       if (frames.length) {
         result.frames = frames;
         result.frameHint = 'This page has iframes. If the form fields you expect are missing, re-run with --frame "<url part or iframe css>".';

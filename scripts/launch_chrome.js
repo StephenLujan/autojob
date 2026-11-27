@@ -22,7 +22,7 @@ const { cdpPort } = require('./lib/applicant');
 const Boards = require('./lib/boards');
 
 const ctx = getContext();
-const out = obj => process.stdout.write(JSON.stringify(obj, null, 2) + '\n');
+const { out } = require('./lib/out');
 const args = [...ctx.argv];
 const dryRun = args.includes('--dry-run');
 const urlIdx = args.indexOf('--url');

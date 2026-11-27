@@ -14,7 +14,7 @@ function getContext() {
   try {
     id = A.resolveApplicantId(flagId);
   } catch (e) {
-    process.stdout.write(JSON.stringify({ ok: false, error: e.message }, null, 2) + '\n');
+    require('./out').out({ ok: false, error: e.message });
     process.exit(2);
   }
   A.loadEnv(id);

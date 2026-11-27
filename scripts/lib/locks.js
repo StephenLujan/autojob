@@ -148,7 +148,7 @@ function holdCdp(ctx) {
 }
 
 /** For CLIs: run fn (which takes a lock); on LockBusyError print a stop 'busy' and exit 3. */
-function exitIfBusy(fn, print = obj => process.stdout.write(JSON.stringify(obj, null, 2) + '\n')) {
+function exitIfBusy(fn, print = obj => require('./out').out(obj)) {
   try { return fn(); } catch (e) {
     if (!(e instanceof LockBusyError)) throw e;
     print(Stops.stop('busy', e.message));

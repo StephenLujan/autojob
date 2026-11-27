@@ -29,7 +29,7 @@ const Stops = require('./lib/stops');
 
 const ctx = getContext();
 const delay = ms => new Promise(r => setTimeout(r, ms));
-const out = obj => process.stdout.write(JSON.stringify(obj, null, 2) + '\n');
+const { out } = require('./lib/out');
 
 async function main() {
   const busy = Locks.holdCdp(ctx);

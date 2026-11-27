@@ -14,7 +14,7 @@ const A = require('./lib/applicant');
 const Boards = require('./lib/boards');
 const Resume = require('./lib/resume');
 
-const out = obj => process.stdout.write(JSON.stringify(obj, null, 2) + '\n');
+const { out } = require('./lib/out');
 const [cmd, arg] = process.argv.slice(2);
 
 function ports() {

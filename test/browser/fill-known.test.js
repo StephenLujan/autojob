@@ -74,8 +74,9 @@ test('fillKnown fills the knowable, leaves the rest, touches no button', { skip 
   assert.equal(byId('em').value, 'old@wrong.example'); // not overwritten
   assert.equal(byId('gender').value, 'Decline to self-identify');
   assert.equal(byId('xl').value, '4');
-  assert.equal(byId('js').value, ''); // synonym left blank
-  assert.equal(byId('hp').value, ''); // honeypot blank
+  // scan leaves out an empty value.
+  assert.equal(byId('js').value || '', ''); // synonym left blank
+  assert.equal(byId('hp').value || '', ''); // honeypot blank
   const mk = scan.json.fields.find(f => f.id === 'mk');
   assert.equal(mk.checked, false);
 

@@ -33,7 +33,7 @@ test('upload refuses outside and private files and uploads the resume', { skip }
     assert.ok(!r.stdout.includes('Upload-Test-Pass-1'));
   }
   const scanBefore = await H.runScript(repo.root, 'pw.js', ['scan']);
-  assert.strictEqual(scanBefore.json.fields.find(f => f.id === 'cv').value, '', 'a refused file reached the input');
+  assert.strictEqual(scanBefore.json.fields.find(f => f.id === 'cv').value || '', '', 'a refused file reached the input');
 
   const ok = await H.runScript(repo.root, 'pw.js', ['upload']);
   assert.strictEqual(ok.status, 0, ok.stdout + ok.stderr);

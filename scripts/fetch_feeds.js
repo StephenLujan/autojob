@@ -18,7 +18,7 @@ const { extractStreetAddress } = require('./lib/address');
 
 const FETCH_TIMEOUT_MS = 20000;
 
-const out = obj => process.stdout.write(JSON.stringify(obj, null, 2) + '\n');
+const { out } = require('./lib/out');
 
 const escapeRe = s => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const wordsOf = s => String(s || '').match(/\S+/g) || [];

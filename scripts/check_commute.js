@@ -192,8 +192,8 @@ async function main() {
     const address = args.slice(1).join(' ');
     if (!address) fail('usage: check_commute.js --test "<full street address>"');
     const measured = await routeFn(address, cfg);
-    console.log(JSON.stringify({ applicant: ctx.id, rule: ruleText(cfg), from: '(profile.commute.origin)', to: address,
-      ...measured, ...C.judge(cfg, measured, null) }, null, 2));
+    require('./lib/out').out({ applicant: ctx.id, rule: ruleText(cfg), from: '(profile.commute.origin)', to: address,
+      ...measured, ...C.judge(cfg, measured, null) });
     return;
   }
 
