@@ -68,9 +68,16 @@ Use `--ats-type indeed` for `applying:reached-ats`, and `--method indeed-easy-ap
 when recording `applied`. "Apply on company site" leaves Indeed: use
 `ats-playbooks.md` from there.
 
+- **Driving the form.** Each page: `scan`, then `fillKnown`, then a fill plan or
+  single primitives with `--source` for what it leaves, then `advance
+  "Continue"`. On the `review-module`, do STEP 4 of `job-application.md`:
+  `pw.js screenshot --review <jobId>`, `jobs.js review <jobId>` shown to the
+  applicant verbatim, `jobs.js approve <jobId> --note "…"` under `approve-each`,
+  then `pw.js submit <jobId> "Submit application"`. Don't click Submit with
+  `click`.
 - **Going straight to review with no questions is NORMAL.** When the Indeed
   profile is filled in, "Apply now" can land on the `review-module` with
-  nothing to fill. Still follow the submit policy.
+  nothing to fill. Still do the review, approval and `pw.js submit`.
 - **"Target page has been closed" errors.** Route changes detach the main frame,
   so Playwright's title, locators and aria snapshot fail intermittently. `pw.js`
   uses evaluate, which keeps working. A read that fails right after advancing

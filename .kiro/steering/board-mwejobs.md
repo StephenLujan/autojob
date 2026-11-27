@@ -203,12 +203,18 @@ These steps come from the 2026-10/11 sessions. Re-check field names with
      - Click "Today" only on a BLANK date. Clicking it on a filled one clears it.
    - **Notes:** one line, e.g. "Applied online via <ATS URL>, <role>, <YYYY-MM-DD>."
    - Leave the later status rows (interviews, hired) blank.
-4. Run `pw.js screenshot mwe-record-<id>.png` and check it. Then Save:
-   `pw.js --tab applicationsx.aspx clickReal "#ctl00_Main_content_ucOnlineApplication_btnSave"`.
-   Save is a postback and may report a timeout even when it worked. Before
-   retrying, confirm the URL went from `applicationsx.aspx` back to
-   `jobdetails.aspx`. To double-check, click "Track your application status"
-   again, read the saved values, and leave with Cancel.
+4. Save through the submit gate: this record is a work-search record, so it is
+   treated like a Submit (a screenshot and the applicant's approval).
+   1. `pw.js --tab applicationsx.aspx screenshot --review <jobId> --followup mwe-record`
+      and check the image.
+   2. `node scripts/jobs.js review <jobId> --followup mwe-record`, shown to the
+      applicant verbatim, then `node scripts/jobs.js approve <jobId> --followup mwe-record --note "<what they said>"`.
+   3. `pw.js --tab applicationsx.aspx submit <jobId> --followup mwe-record`. It
+      clicks the record form's Save (`#ctl00_Main_content_ucOnlineApplication_btnSave`)
+      through the gate. Save is a postback and may report a timeout even when it
+      worked: confirm the URL went from `applicationsx.aspx` back to
+      `jobdetails.aspx`. To double-check, click "Track your application status"
+      again, read the saved values, and leave with Cancel.
 5. Run `node scripts/jobs.js followup <jobId> mwe-record done --note "recorded MM/DD/YYYY, Using MWE Website"`.
    - If it can't be recorded (no MWE job to record against, or interest won't
      register), run `followup <jobId> mwe-record not-possible --note "<why>"` and

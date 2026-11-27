@@ -115,8 +115,10 @@ Jobs from the `lever` feed board (`board-employer-feeds.md`) arrive here with `a
 - **Form:** a single page. Resume upload autofills name, email, phone and
   location; then custom question cards, then EEO selects, then Submit
   (`#btn-submit`).
-- **hCaptcha** stays invisible until Submit, then a challenge appears. The
-  applicant solves it and clicks Submit (`job-application.md`, "CAPTCHA on Submit").
+- **hCaptcha** stays invisible until Submit, then a challenge appears. Do STEP 4
+  of `job-application.md` and run `pw.js submit <jobId> --css "#btn-submit"`; it
+  stops with `captcha`, and the applicant solves it and clicks Submit themselves
+  ("CAPTCHA on Submit").
 - **Each FAILED Submit strips the uploaded resume.** Re-upload it and verify it's
   attached before retrying.
 - **Broken-posting failure:** Submit sometimes returns HTTP 400 "error verifying
@@ -171,8 +173,9 @@ Notes from one application (2026-10):
   using them the first time.
 - **Passwords are capped at 10 characters**, so the shared ATS password may not
   fit. Use a site-specific `ATS_PASSWORD_JOBAPS_<STATE>` in the applicant `.env`.
-- **Final submit** fires a `confirm()`. Use `clickAccept "<submit css>"`, or add
-  `--accept-dialogs` to the click.
+- **Final submit** fires a `confirm()`. After the review and approval (STEP 4 of
+  `job-application.md`), run `pw.js submit <jobId> --css "<submit css>" --accept-dialogs`;
+  it accepts the `confirm()` dialog.
 
 ## G. Greenhouse (`job-boards.greenhouse.io`, embedded `?gh_jid=`): easy
 
@@ -243,7 +246,8 @@ Notes from CareFirst, 2026-10:
   - Draft the essays only from the resume, honestly.
   - Ask the applicant to review them when the policy is `approve-each`.
 - **A reCAPTCHA v2 "I'm not a robot" checkbox sits before Submit.** It's a
-  human-only step: the applicant ticks it and clicks Submit ("CAPTCHA on Submit").
+  human-only step: run STEP 4 (`pw.js submit`); it stops with `captcha`, and the
+  applicant ticks the box and clicks Submit themselves ("CAPTCHA on Submit").
 - Success: "Your application was received successfully".
 
 ## L. Unknown ATS
