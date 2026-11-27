@@ -236,3 +236,27 @@ test('readJson tolerates a BOM and an empty file; writeJson leaves no temp file'
   S.writeJson(p.jobs, [1]);
   assert.deepEqual(fs.readdirSync(p.jobsDir), ['jobs.json']);
 });
+
+test('normalizeUrl: lowercase host, no fragment, no utm_*, no trailing slash', () => {
+  assert.equal(S.normalizeUrl('https://Jobs.Example.COM/apply/123/?utm_source=x&id=9&UTM_medium=y#top'), 'https://jobs.example.com/apply/123?id=9');
+  assert.equal(S.normalizeUrl('https://jobs.example.com/apply/123'), 'https://jobs.example.com/apply/123');
+  assert.equal(S.normalizeUrl('https://jobs.example.com/'), 'https://jobs.example.com');
+  assert.equal(S.normalizeUrl('https://jobs.example.com/?utm_campaign=z'), 'https://jobs.example.com');
+  assert.equal(S.normalizeUrl('https://jobs.example.com/Apply/123'), 'https://jobs.example.com/Apply/123', 'the path keeps its case');
+  assert.equal(S.normalizeUrl('not a url/#x'), 'not a url');
+  assert.equal(S.normalizeUrl(''), '');
+});
+
+test('findApplied matches an applied job by ATS URL first, then by posting URL', () => {
+  const jobs = [
+    { jobId: 'indeed:a1', status: 'applied', url: 'https://www.indeed.com/viewjob?jk=a1', ats: { url: 'https://acme.wd1.myworkdayjobs.com/job/123/apply' } },
+    { jobId: 'indeed:a2', status: 'shortlisted', url: 'https://www.indeed.com/viewjob?jk=a2', ats: { url: 'https://acme.wd1.myworkdayjobs.com/job/456/apply' } },
+    { jobId: 'mwejobs:m1', status: 'applied', url: 'https://mwejobs.maryland.gov/vosnet/jobdetails.aspx?enc=abc' },
+  ];
+  assert.deepEqual(S.findApplied(jobs, 'https://ACME.wd1.myworkdayjobs.com/job/123/apply/?utm_source=indeed#x'), { job: jobs[0], on: 'ats' });
+  assert.deepEqual(S.findApplied(jobs, 'https://www.indeed.com/viewjob?jk=a1&utm_medium=email'), { job: jobs[0], on: 'posting' });
+  assert.deepEqual(S.findApplied(jobs, 'https://mwejobs.maryland.gov/vosnet/jobdetails.aspx?enc=abc'), { job: jobs[2], on: 'posting' });
+  assert.equal(S.findApplied(jobs, 'https://acme.wd1.myworkdayjobs.com/job/456/apply'), null, 'not applied yet');
+  assert.equal(S.findApplied(jobs, 'https://www.indeed.com/viewjob?jk=a3'), null);
+  assert.equal(S.findApplied(jobs, ''), null);
+});

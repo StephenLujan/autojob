@@ -258,6 +258,29 @@ function activeTwins(jobs, job) {
     !(mine && j.resolvedAddress && addr(j.resolvedAddress) !== mine));
 }
 
+/** A URL for comparing: lowercase host, no fragment, no utm_* parameters, no trailing slash. */
+function normalizeUrl(url) {
+  const raw = String(url || '').trim();
+  let u;
+  try { u = new URL(raw); } catch { return raw.replace(/#.*$/, '').replace(/\/+$/, ''); }
+  for (const k of [...u.searchParams.keys()]) if (/^utm_/i.test(k)) u.searchParams.delete(k);
+  return `${u.protocol}//${u.host}${u.pathname.replace(/\/+$/, '')}${u.search}`;
+}
+
+/**
+ * The applied job whose ATS URL (on: 'ats') or posting URL (on: 'posting') is this URL,
+ * else null. An ATS match wins over a posting match.
+ */
+function findApplied(jobs, url) {
+  const want = normalizeUrl(url);
+  if (!want) return null;
+  const applied = uniqueJobs(jobs || []).filter(j => statusOf(j) === 'applied');
+  const ats = applied.find(j => j.ats && j.ats.url && normalizeUrl(j.ats.url) === want);
+  if (ats) return { job: ats, on: 'ats' };
+  const posting = applied.find(j => j.url && normalizeUrl(j.url) === want);
+  return posting ? { job: posting, on: 'posting' } : null;
+}
+
 /** One record per jobId (first occurrence wins). */
 function uniqueJobs(jobs) {
   const seen = new Set();
@@ -351,6 +374,6 @@ function updateShortlistRow(paths, jobId, status) {
 module.exports = {
   STATUSES, CLOSED, TRANSITIONS, canMove, FOLLOWUP_STATES, ANNOTATIONS, readJson, writeJson, loadJobs, saveJobs, appendLog,
   holdJobsLock, withJobsLock,
-  dupKey, addJobs, activeTwins, uniqueJobs, statusOf, setStatus, updateShortlistRow,
+  dupKey, addJobs, activeTwins, uniqueJobs, statusOf, setStatus, updateShortlistRow, normalizeUrl, findApplied,
   boardFollowUps, mergeFollowUps, pendingFollowUps, setFollowUp, annotate,
 };

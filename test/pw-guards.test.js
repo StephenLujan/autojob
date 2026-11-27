@@ -234,6 +234,27 @@ test('login: a failed MWEJobs sign-in page blocks fillSecret there until the .en
   assert.equal(allowed.json.value, '(MWE_PASSWORD)');
 });
 
+test('already-applied: an applied job\'s ATS URL is refused; its posting only while a follow-up is pending', t => {
+  const ATS = 'https://acme.wd1.myworkdayjobs.com/en-US/careers/job/123/apply';
+  const POSTING = 'https://mwejobs.maryland.gov/vosnet/jobdetails.aspx?enc=abc';
+  const applied = { jobId: 'mwejobs:m1', board: 'mwejobs', nativeId: 'm1', title: 'Analyst', company: 'Acme', status: 'applied',
+    appliedDate: '2026-11-20', url: POSTING, ats: { type: 'Workday', url: ATS },
+    followUps: [{ id: 'mwe-record', label: 'Record it', state: 'pending' }] };
+  const a = applicant(t, { jobs: [applied] });
+  const refused = runPw(a, ['goto', `${ATS}/?utm_source=mwe`]);
+  assert.equal(refused.status, 3, refused.stdout + refused.stderr);
+  assert.equal(refused.json.stop, 'already-applied');
+  assert.equal(refused.json.error, "Analyst at Acme was applied to on 2026-11-20. Don't open its application again.");
+  assert.equal(runPw(a, ['gotoHere', ATS]).json.stop, 'already-applied');
+  const followUp = runPw(a, ['goto', POSTING]);
+  assert.equal(followUp.json.ok, true, followUp.stdout);
+  assert.equal(followUp.json.note, 'Already applied on 2026-11-20; open for the follow-up only.');
+  fs.writeFileSync(a.paths.jobs, JSON.stringify([{ ...applied, followUps: [{ ...applied.followUps[0], state: 'done' }] }]));
+  const done = runPw(a, ['goto', POSTING]);
+  assert.equal(done.json.stop, 'already-applied');
+  assert.deepEqual(navs(a).map(e => e.goto), [POSTING], 'only the follow-up visit navigated');
+});
+
 test('budget: search and session count pages too', t => {
   const a = applicant(t);
   writeGuard(a, 'indeed', { pages: { date: localDate(), count: 150 } });

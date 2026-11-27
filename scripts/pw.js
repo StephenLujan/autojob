@@ -111,6 +111,21 @@ async function wallStop(board, p, text) {
   return board.blockedText.test(t) ? Guards.recordWall(guardOpts(board)) : null;
 }
 
+/**
+ * For a goto: null when the URL is no applied job's; { refuse } (stop 'already-applied') for an
+ * applied job's ATS URL, or its posting URL with no pending follow-up; else { note }.
+ */
+function appliedMatch(url) {
+  let hit = null;
+  try { hit = S.findApplied(S.loadJobs(ctx.paths), url); } catch { return null; }
+  if (!hit) return null;
+  const { job, on } = hit;
+  const when = job.appliedDate || 'an earlier date';
+  const pending = (job.followUps || []).some(f => f.state === 'pending');
+  if (on === 'posting' && pending) return { note: `Already applied on ${when}; open for the follow-up only.` };
+  return { refuse: Stops.stop('already-applied', `${job.title} at ${job.company} was applied to on ${when}. Don't open its application again.`, { jobId: job.jobId }) };
+}
+
 function pickPage(context) {
   if (tabTarget) {
     const hit = context.pages().filter(p => { try { return !p.isClosed() && p.url().includes(tabTarget); } catch { return false; } });
@@ -212,12 +227,16 @@ async function main() {
 
     case 'gotoHere':
     case 'goto': {
+      // Never reopen an applied job's application; its posting only while a follow-up is pending.
+      const applied = appliedMatch(arg1);
+      if (applied && applied.refuse) { result = applied.refuse; break; }
       const board = browserBoardFor(arg1);
       const turn = board ? await navTurn(board) : null;
       if (turn && !turn.ok) { result = turn; break; }
       await page.goto(arg1, { waitUntil:'domcontentloaded', timeout:30000 });
       await delay(1500);
-      result = (board && await wallStop(board, page)) || { ok:true, url: safeUrl(page), ...Guards.turnFields(turn) };
+      result = (board && await wallStop(board, page)) ||
+        { ok:true, url: safeUrl(page), ...Guards.turnFields(turn), ...(applied ? { note: applied.note } : {}) };
       break;
     }
 
