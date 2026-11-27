@@ -1,6 +1,6 @@
-// resolve_addresses.js against a local test board: an anti-bot wall stops that board
-// after the first job, pauses it for later runs (guard file), and exits 3; the daily
-// page budget stops it the same way.
+// resolve_addresses.js and verify_shortlist.js against a local test board: an anti-bot
+// wall stops that board after the first job, pauses it for later runs (guard file), and
+// exits 3; the daily page budget stops it the same way.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -26,7 +26,7 @@ function boardSource(origin) {
 };\n`;
 }
 
-async function setup(t, routes, profile = {}) {
+async function setup(t, routes, profile = {}, status = 'new') {
   const hits = [];
   const served = {};
   for (const [p, html] of Object.entries(routes)) {
@@ -36,7 +36,7 @@ async function setup(t, routes, profile = {}) {
   const base = server.origin.replace('127.0.0.1', HOST);
   const jobs = [1, 2, 3].map(n => ({
     jobId: `testboard:${n}`, board: 'testboard', nativeId: String(n), title: `Job ${n}`, company: 'Co',
-    location: 'Baltimore, MD', url: `${base}/job/${n}`, status: 'new',
+    location: 'Baltimore, MD', url: `${base}/job/${n}`, status, ...(status === 'shortlisted' ? { shortlistRank: n } : {}),
   }));
   const repo = await H.makeRepo({ profile, jobs, boards: { 'testboard.js': boardSource(server.origin) } });
   const chrome = await H.startChrome(repo.root, repo.port);
@@ -60,6 +60,19 @@ test('a wall stops the board after the first job, pauses it for the next run, ex
   assert.equal(again.status, 3, again.stdout + again.stderr);
   assert.match(again.stdout, /Stopped TestBoard: it is paused after an earlier wall; 3 job\(s\) left for a later run\./);
   assert.deepEqual(hits, ['/job/1'], 'no page loaded while paused');
+});
+
+test('verify_shortlist.js stops a board at its first wall too: the rest are NOT CHECKED, exit 3', { skip }, async t => {
+  const { repo, hits } = await setup(t, { '/job/1': WALL, '/job/2': JOB, '/job/3': JOB }, {}, 'shortlisted');
+  const r = await H.runScript(repo.root, 'verify_shortlist.js');
+  assert.equal(r.status, 3, r.stdout + r.stderr);
+  assert.deepEqual(hits, ['/job/1']);
+  assert.match(r.stdout, /Job 1: ANTI-BOT WALL/);
+  assert.match(r.stdout, /Job 2: NOT CHECKED: TestBoard showed an anti-bot wall earlier in this run/);
+  assert.match(r.stdout, /Job 3: NOT CHECKED/);
+  const guard = JSON.parse(fs.readFileSync(path.join(repo.dir, 'guard', 'testboard.json'), 'utf8'));
+  assert.ok(guard.blockedUntil > Date.now() + 14 * 60000, 'paused about 15 min');
+  assert.ok(loadJobs(repo).every(j => j.status === 'shortlisted'), 'no job changed status');
 });
 
 test('the daily page budget stops the board the same way', { skip }, async t => {
