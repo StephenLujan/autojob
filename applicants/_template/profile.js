@@ -56,8 +56,38 @@ module.exports = {
     jobType: 'any',             // full-time | part-time | any
     minPay: null,               // e.g. '$16/hr'; null = no filter
     workplace: ['remote', 'hybrid', 'onsite'],   // which workplace types they'll take
+    // `employment` and `avoid` stay the authority for employment types and avoided
+    // employers. The screening filters below never read or override them.
     employment: ['permanent', 'contract', 'contract-to-hire', 'temporary', 'part-time'],  // employment types they'll take
-    filters: [],                // opt-in screening filters from scripts/filters/, e.g. ['clearance']
+    // Opt-in screening filters from scripts/filters/. Available ids:
+    //   'ai-training-gig'  - AI training / data annotation gig postings paid per task
+    //   'gig-marketplace'  - postings that are really a gig or freelance marketplace sign-up
+    //   'recruiter-spam'   - talent-pool / future-openings postings with no specific role
+    //   'clearance'        - security clearance requirements
+    // e.g. ['ai-training-gig', 'gig-marketplace', 'recruiter-spam', 'clearance']
+    filters: [],
+    // Per-filter company lists, keyed by filter id. Only the gig filters
+    // (ai-training-gig, gig-marketplace, recruiter-spam) take these keys.
+    // allowCompanies wins over denyCompanies and the built-in denylist.
+    filterOptions: {
+      // 'ai-training-gig': {
+      //   allowCompanies: ['Example Employer Inc'],  // never denylisted for this filter
+      //   denyCompanies: ['Example Gig Co'],         // always flagged for this filter
+      // },
+    },
+    // Employer ATS feeds: search specific employers' own career-site feeds.
+    // Leave empty to skip. Each entry:
+    //   type:        the ATS feed type: 'greenhouse' | 'lever' | 'ashby'
+    //   slug:        the employer's id in that ATS
+    //   company:     display name for the postings
+    //   location:    REPLACES the feed's location text for every posting of this employer
+    //   allInMarket: true = every posting is treated as in the applicant's market
+    // An entry may instead be { ref: '<catalogue name>' } to use a verified employer from the
+    // shared employer catalogue; add location and/or allInMarket to the ref to override it.
+    employers: [
+      // { type: 'greenhouse', slug: 'example', company: 'Example Co', location: 'Baltimore, MD', allInMarket: true },
+      // { ref: 'example-employer' },
+    ],
     shortlistTarget: null,      // stop a shortlist run at this many keepers (e.g. 8); null = as many as qualify
     avoid: [],                  // roles/industries/employers they don't want
   },
@@ -72,6 +102,9 @@ module.exports = {
     maxMinutes: 45,             // number, null (no limit), or per workplace type: { onsite: 40, hybrid: 60 }
     maxMiles: null,             // route distance limit, e.g. 25; null = no distance limit
     maxTransfers: 0,            // TRANSIT only. 0 = a single vehicle, no switching
+    // true = every job without a street address is excluded from the commute
+    // check, for every board. false (default) = such jobs are not excluded for that reason.
+    requireStreetAddress: false,
     hasCar: null,               // matters for "reliable transportation" screeners and mobile jobs
     driversLicense: null,
   },

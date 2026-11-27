@@ -66,10 +66,37 @@ function judge(cfg, measured, workplace) {
   return out;
 }
 
+/**
+ * Pure: choose the routing destination and its precision. boardKind is 'feed'
+ * or 'browser'. With no street address and cfg.requireStreetAddress === true
+ * (Strict_Mode) the destination and precision are null for every board.
+ */
+function destinationFor(job, boardKind, cfg) {
+  if (job.resolvedAddress) return { destination: job.resolvedAddress, precision: 'street', hasStreetAddress: true };
+  if (job.address) return { destination: `${job.address}, ${job.location || ''}`.replace(/,\s*$/, ''), precision: 'street', hasStreetAddress: true };
+  if (cfg && cfg.requireStreetAddress === true) return { destination: null, precision: null, hasStreetAddress: false };
+  if (boardKind === 'feed') return { destination: job.location, precision: 'city-centroid', hasStreetAddress: false };
+  return { destination: `${job.company}, ${job.location}`, precision: 'zip-centroid', hasStreetAddress: false };
+}
+
+/** judge() plus the rule that a city-centroid estimate is never "unreachable". */
+function judgeDestination(cfg, measured, workplace, precision) {
+  const judged = judge(cfg, measured, workplace);
+  if (precision === 'city-centroid' && judged.reachable === false) {
+    return {
+      ...judged, reachable: null, needsAddress: true,
+      reason: `Provisional: ${measured.minutes != null ? `${measured.minutes} min estimate` : judged.reason} to city center only; supply a street address with check_commute.js --set-address`,
+    };
+  }
+  return judged;
+}
+
 /** Re-judge a stored commute record for a (newly confirmed) workplace type. No API call. */
 function rejudge(cfg, commute, workplace) {
   if (!commute || commute.minutes == null) return commute;
-  return { ...commute, ...judge(cfg, commute, WORKPLACES.includes(workplace) ? workplace : null) };
+  if (commute.precision === null) return commute; // Strict_Rejection
+  const wp = WORKPLACES.includes(workplace) ? workplace : null;
+  return { ...commute, ...judgeDestination(cfg, commute, wp, commute.precision) };
 }
 
 // ── Time helpers ──────────────────────────────────────────────────────────
@@ -130,5 +157,5 @@ function localHHMM(tz, date) {
 
 module.exports = {
   WORKPLACES, perWorkplace, lenientMinutes, minutesFor, transfersLimit, workplaceOf,
-  judge, rejudge, zonedToUtc, typicalWeekday, localHHMM, partsIn,
+  judge, destinationFor, judgeDestination, rejudge, zonedToUtc, typicalWeekday, localHHMM, partsIn,
 };

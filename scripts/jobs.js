@@ -26,7 +26,7 @@ const S = require('./lib/jobstore');
 const { localDate } = require('./lib/applicant');
 const PostingText = require('./lib/postingtext');
 
-const ctx = getContext();
+let ctx; // set in main(), so requiring this file for tests has no side effects
 const out = obj => process.stdout.write(JSON.stringify(obj, null, 2) + '\n');
 
 function takeOpt(argv, name) {
@@ -40,11 +40,27 @@ function takeOpt(argv, name) {
 function commuteBadge(j) {
   const c = j.commute;
   if (!c) return 'commute:unchecked';
-  if (c.reachable === true) return `${c.minutes}min${c.transfers ? `/${c.transfers}t` : ''}${c.precision === 'street' ? '' : '(zip!)'}${c.basis && /not confirmed/.test(c.basis) ? '(?)' : ''}`;
+  if (c.reachable === false && c.needsAddress) return 'no street address'; // Strict_Rejection
+  if (c.reachable === true) {
+    const flag = c.precision === 'street' ? '' : c.precision === 'city-centroid' ? '(city!)' : '(zip!)';
+    return `${c.minutes}min${c.transfers ? `/${c.transfers}t` : ''}${flag}${c.basis && /not confirmed/.test(c.basis) ? '(?)' : ''}`;
+  }
   if (c.reachable === false) return `X ${c.reason || 'unreachable'}`;
-  return `? ${c.reason || 'error'}`;
+  return `? ${c.reason || 'error'}`; // Provisional_Record and any other error
 }
-
+function commuteStats(uniq) {
+  const c = { reachableStreet: 0, reachableCityOnly: 0, reachableZipOnly: 0, unreachable: 0, unchecked: 0, error: 0, noStreetAddress: 0 };
+  for (const j of uniq) {
+    if (!j.commute) c.unchecked++;
+    else if (j.commute.reachable === false && j.commute.needsAddress) c.noStreetAddress++;
+    else if (j.commute.reachable === true) {
+      j.commute.precision === 'street' ? c.reachableStreet++ : j.commute.precision === 'city-centroid' ? c.reachableCityOnly++ : c.reachableZipOnly++;
+    }
+    else if (j.commute.reachable === false) c.unreachable++;
+    else c.error++;
+  }
+  return c;
+}
 function brief(j) {
   const verified = Object.fromEntries(Object.keys(S.ANNOTATIONS).filter(k => j[k] != null).map(k => [k, j[k]]));
   return {
@@ -65,6 +81,7 @@ const RESUME_HINT = {
 };
 
 function main() {
+  ctx = getContext();
   const argv = [...ctx.argv];
   const cmd = argv.shift();
   const jobs = S.loadJobs(ctx.paths);
@@ -128,13 +145,7 @@ function main() {
       const byBoard = {};
       for (const j of uniq) byStatus[S.statusOf(j)] = (byStatus[S.statusOf(j)] || 0) + 1;
       for (const j of uniq) byBoard[j.board || '?'] = (byBoard[j.board || '?'] || 0) + 1;
-      const c = { reachableStreet: 0, reachableZipOnly: 0, unreachable: 0, unchecked: 0, error: 0 };
-      for (const j of uniq) {
-        if (!j.commute) c.unchecked++;
-        else if (j.commute.reachable === true) j.commute.precision === 'street' ? c.reachableStreet++ : c.reachableZipOnly++;
-        else if (j.commute.reachable === false) c.unreachable++;
-        else c.error++;
-      }
+      const c = commuteStats(uniq);
       out({ ok: true, applicant: ctx.id, totalRecords: jobs.length, uniqueJobs: uniq.length, byStatus, byBoard, commute: c,
         followUpsPending: S.pendingFollowUps(jobs).length });
       return;
@@ -230,4 +241,5 @@ function main() {
   }
 }
 
-main();
+if (require.main === module) main();
+module.exports = { commuteBadge, commuteStats };

@@ -33,9 +33,8 @@ so never rename a board once jobs from it are tracked.
 - **Generic procedure** stays in `job-search.md` and `job-application.md`. If a
   board needs a step they lack, add a short "see the board doc" hook to the
   generic doc. Don't copy the procedure into the board doc.
-- **Boards with a public API** instead of web pages are a different shape. Design
-  that variant when the first one comes up (for example a `searchApi()` node
-  function plus a small script), and keep the same job-id scheme.
+- **Boards with a public API** instead of web pages are the feed kind. See
+  "Feed boards" below.
 
 ## Steps
 
@@ -108,6 +107,75 @@ so never rename a board once jobs from it are tracked.
 **Fixing a broken board** (`scraped: 0` on a page full of jobs, sign-in check
 wrong, new wall wording): repeat steps 2 and 5 for the broken piece, update the
 module, and add a dated line under "Known failure modes" in the board doc.
+
+## Feed boards (`kind: 'feed'`)
+
+A feed board reads an employer ATS's public JSON posting feed over HTTP. It
+needs no Chrome and no sign-in, and it is driven by `scripts/fetch_feeds.js`
+from `profile.search.employers`. It is not a valid argument to `pw.js`
+(`Boards.getBrowser(id)` throws for it) and does not belong in `search.boards`.
+`greenhouse.js`, `lever.js` and `ashby.js` are the worked examples. Start from
+`scripts/boards/_template-feed.js`; the registry skips it because its name starts
+with `_`.
+
+**Required fields:** `kind: 'feed'`, `id` (equal to the file name), `name`,
+`hosts` (hostnames used by `Boards.forUrl` to recognize job URLs) and `fetch`.
+The registry fills the browser fields with safe defaults (`accountUrl`,
+`searchUrl`, `searchFormUrl`, `extractCards` as `null`; `jobUrl` returns `''`).
+Keep `afterApply: []`, since the posting is on the employer's own ATS. A module
+with no `kind` is a browser board; a module missing a required field is rejected
+at load with the file name and the missing fields.
+
+**`fetch(query)` contract.** `query` is
+`{ slug, company, timeoutMs, fetchImpl }`. It returns a promise of Feed_Cards
+and rejects with a Feed_Error.
+- Send at most one request per call. Never retry.
+- Apply `query.timeoutMs` with an `AbortController`. The 20000 ms default lives
+  in `fetch_feeds.js`.
+- Make the request through `query.fetchImpl` (default `globalThis.fetch`) so
+  tests can stub the network.
+- Do no title or location filtering. `fetch_feeds.js` does that.
+- Wrap the step that maps raw entries to cards in try/catch. Anything thrown
+  that is not already a Feed_Error must be rethrown as `invalid-response`.
+
+**Feed_Card shape:** `nativeId` (required, the feed's own id), `title`,
+`company` (copy `query.company` unchanged, since duplicate detection uses it),
+`location`, `salary` (`''` when absent), `url`, `description` (plain text, tags
+removed, entities decoded), `workplace` (`remote`, `hybrid` or `onsite`, only
+when the feed gives a structured value), `workplaceHint` (`remote`, only when
+just the location text says so), and `ats = { type, url, reqId? }` where `type`
+is the name used in `ats-playbooks.md` and `reqId` is set only when the feed
+provides one. The fetcher stores `description` as posting text (source `feed`)
+and never in `jobs.json`.
+
+**Feed_Error codes** (an `Error` with `code`, `type`, `slug`, `company`, plus
+`status` or `retryAfter` where noted; never put headers or `.env` values in the
+message): `not-found` (404), `rate-limited` (429, `retryAfter` from
+`Retry-After`), `http-error` (other non-2xx, with `status`), `network`,
+`timeout`, `invalid-response` (not JSON, no posting list, or mapping failed).
+The action for each is in `board-employer-feeds.md`.
+
+**Docs.** One shared steering doc may cover several feed modules, as
+`board-employer-feeds.md` does for the three ATSs. Add the new type to it (slug
+location, endpoint, field differences, `ats.type` and playbook section) instead
+of writing a `board-<id>.md`. A feed board with its own quirks can have its own
+doc. Add the type to the hard-coded `EMPLOYER_TYPES` list in
+`scripts/lib/applicant.js`, or `search.employers` entries of that type are
+rejected. Add a README row.
+
+**Testing without the network.** Every feed test replaces `globalThis.fetch`
+with a function that throws, so an unstubbed request fails the test, and passes
+a stubbed `fetchImpl` to `fetch` or to `runFeeds(ctx, { fetchImpl })`.
+- Add a 2 to 3 job fixture under `test/fixtures/feeds/` and assert the card
+  fields (`nativeId`, plain-text `description`, `workplace`/`workplaceHint`,
+  `ats`).
+- Assert each Feed_Error code from a stub: 404, 429 with `Retry-After`, another
+  status, a throwing stub (`network`), a stub that never resolves with a short
+  `timeoutMs` (`timeout`), invalid JSON, a missing posting list, and a raw entry
+  that makes mapping throw (`invalid-response`).
+- Assert exactly one request per `fetch` call.
+- Existing examples: `test/boards-greenhouse.test.js`, `boards-lever.test.js`,
+  `boards-ashby.test.js`. Run `npm test`.
 
 ## Screening filter verdicts
 

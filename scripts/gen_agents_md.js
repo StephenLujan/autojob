@@ -19,7 +19,7 @@ const OUT = path.join(ROOT, 'AGENTS.md');
 const ENTRY = 'job-hunting.md';
 // CORE_RULES and LOADING are a reviewed copy of ENTRY. When ENTRY changes, re-read it, update the
 // rules below if needed, then set this to the new hash (printed by --check) so the drift is acknowledged.
-const REVIEWED_ENTRY_SHA256 = 'e7848dcb0becff011d9f4518b95a76d53cf7962c73d093226dfa22e0fa0d3b9c';
+const REVIEWED_ENTRY_SHA256 = 'c1154753099ea7c61c6a2c790e4abb10bcbb6121952d1b6ffeccd16d3010593d';
 
 const HEADER = `<!-- GENERATED FILE. Do not edit by hand.
      Source: .kiro/steering/*.md front-matter + scripts/gen_agents_md.js
@@ -66,6 +66,8 @@ Never mix applicants. Every script acts on the active applicant (or \`--applican
   anti-bot walls, email-verification links, 2FA/OTP codes, SSO-only sign-in, any field you
   can't source.
 - **One CDP process at a time.** Run browser scripts one after another, never two at once.
+- **Feed boards need no Chrome** and are not valid \`pw.js\` arguments: use \`node scripts/fetch_feeds.js\`.
+  Never run it while another script that writes \`jobs.json\` is running.
 - **Job statuses change only through \`node scripts/jobs.js\`.** Never hand-edit \`jobs.json\`
   or \`apply_log.json\`.
 - **Secrets stay in files.** Never print values from \`.env\`, \`applicants/<id>/.env\` or

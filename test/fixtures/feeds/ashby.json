@@ -1,0 +1,37 @@
+{
+  "jobs": [
+    {
+      "id": "11111111-aaaa",
+      "title": "Administrative Assistant",
+      "location": "Baltimore, MD",
+      "workplaceType": "OnSite",
+      "jobUrl": "https://jobs.ashbyhq.com/acme/11111111-aaaa",
+      "applyUrl": "https://jobs.ashbyhq.com/acme/11111111-aaaa/application",
+      "descriptionPlain": "Keep things running.",
+      "descriptionHtml": "<p>Keep things running.</p>"
+    },
+    {
+      "id": "22222222-bbbb",
+      "title": "Community Manager",
+      "location": "Anywhere",
+      "workplaceType": "Remote",
+      "jobUrl": "https://jobs.ashbyhq.com/acme/22222222-bbbb",
+      "descriptionHtml": "<p>Build &amp; grow community.</p><p>Second&nbsp;para</p>"
+    },
+    {
+      "id": "33333333-cccc",
+      "title": "Hybrid Analyst",
+      "location": "Columbia, MD",
+      "workplaceType": "Hybrid",
+      "jobUrl": "https://jobs.ashbyhq.com/acme/33333333-cccc",
+      "descriptionPlain": "Analyze."
+    },
+    {
+      "id": "44444444-dddd",
+      "title": "Field Rep",
+      "location": "Remote, US",
+      "jobUrl": "https://jobs.ashbyhq.com/acme/44444444-dddd",
+      "descriptionPlain": "Visit."
+    }
+  ]
+}

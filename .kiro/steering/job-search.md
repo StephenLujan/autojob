@@ -15,6 +15,16 @@ blocker such as a persistent anti-bot wall. This task applies to nothing.
 
 ## Steps
 
+0. **Employer feeds (optional discovery step).** If `profile.search.employers`
+   is set, run `node scripts/fetch_feeds.js` before or alongside the board
+   searches (read `board-employer-feeds.md` first). It needs no Chrome, and feed
+   boards are never searched with `pw.js`. It merges matching postings into
+   `jobs.json` as `new`, and saves their text. Then continue with step 2
+   (`screen_jobs.js`). Run it alone, never while another script is writing `jobs.json`.
+   For a feed job without a street address, `check_commute.js` gives a
+   provisional city-level estimate or, under `commute.requireStreetAddress`, an
+   exclusion; both set `needsAddress`. Supply the address as in step 5:
+   `node scripts/check_commute.js --set-address <jobId> "<full street address>"`.
 1. **Search each board.** Before searching a board, read its
    `board-<board>.md`; it covers sign-in, walls and paging there. Always search
    from the applicant's logged-in Chrome with `pw.js`, never from a separate
@@ -153,6 +163,12 @@ with the Google Routes API.
   flipped once routed to the street address: 28 → 58 min, 39 → 54, 28 → 75, and
   22 → 65 (an airport terminal). Trust the street-address result over intuition
   and over "looks close on a map".
+- **`commute.requireStreetAddress`.** When `true`, `check_commute.js` makes no
+  routing request for any job (every board) without a street address. It stores
+  a rejection marked `needsAddress` (badge `no street address`), counted
+  separately in the summary. The default is `false`. A later `resolvedAddress`
+  (from `resolve_addresses.js` or a feed description) brings the job back into the
+  next default run, and `--set-address` replaces the rejection.
 - **Ignore job-board commute labels for non-drivers.** They are usually driving
   times. One job labeled "20 min" took 65 min by transit.
 - **Red flags for non-drivers:** mobile or multi-site roles ("willingness to

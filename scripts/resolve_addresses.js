@@ -34,13 +34,39 @@ const S = require('./lib/jobstore');
 const Boards = require('./lib/boards');
 const { extractStreetAddress } = require('./lib/address');
 
-const ctx = getContext();
-const args = [...ctx.argv];
-const resolveAll = args.includes('--all');
-const boardIdx = args.indexOf('--board');
-const onlyBoard = boardIdx !== -1 ? args.splice(boardIdx, 2)[1] : null;
-const onlyIds = args.filter(a => !a.startsWith('--'));
 const delay = ms => new Promise(r => setTimeout(r, ms));
+
+/** A Strict_Rejection: stored by check_commute.js for a job with no street address in strict mode. */
+const isStrictRejection = c => !!c && c.reachable === false && c.needsAddress === true && c.precision === null;
+
+const isFeedJob = j => {
+  try { return Boards.get(j.board).kind === 'feed'; } catch { return false; }
+};
+
+/**
+ * Pure scope selection. opts: { all, board, ids }. Returns { targets, skippedFeedJobs }.
+ * Feed jobs are never targets, even with all/ids; their address comes from the
+ * description or check_commute.js --set-address.
+ */
+function selectTargets(jobs, opts = {}) {
+  const { all = false, board = null, ids = [] } = opts;
+  let skippedFeedJobs = 0;
+  const targets = jobs.filter(j => {
+    if (ids.length) { if (!ids.includes(j.jobId)) return false; }
+    else {
+      if (board && j.board !== board) return false;
+      if (!j.jobId || S.CLOSED.has(S.statusOf(j))) return false;
+      if (!all) {
+        if (j.addressResolved !== undefined) return false;
+        // Default scope: reachable, not yet commute-checked, or a Strict_Rejection awaiting an address.
+        if (!(j.commute?.reachable || !j.commute || isStrictRejection(j.commute))) return false;
+      }
+    }
+    if (isFeedJob(j)) { skippedFeedJobs++; return false; }
+    return true;
+  });
+  return { targets, skippedFeedJobs };
+}
 
 function pause(board) {
   const min = Number(process.env.PAGE_DELAY_MIN_MS) || board.pageDelayMs[0];
@@ -49,18 +75,18 @@ function pause(board) {
 }
 
 async function main() {
+  const ctx = getContext();
+  const args = [...ctx.argv];
+  const resolveAll = args.includes('--all');
+  const boardIdx = args.indexOf('--board');
+  const onlyBoard = boardIdx !== -1 ? args.splice(boardIdx, 2)[1] : null;
+  const onlyIds = args.filter(a => !a.startsWith('--'));
   const jobs = S.loadJobs(ctx.paths);
 
   if (onlyBoard) Boards.get(onlyBoard); // fail fast on a typo
-  const targets = S.uniqueJobs(jobs).filter(j => {
-    if (onlyIds.length) return onlyIds.includes(j.jobId);
-    if (onlyBoard && j.board !== onlyBoard) return false;
-    if (!j.jobId || S.CLOSED.has(S.statusOf(j))) return false;
-    if (!resolveAll && j.addressResolved !== undefined) return false;
-    // Default scope: jobs that are reachable OR not yet commute-checked.
-    if (!resolveAll && !(j.commute?.reachable || !j.commute)) return false;
-    return true;
-  });
+  const { targets, skippedFeedJobs } = selectTargets(S.uniqueJobs(jobs), { all: resolveAll, board: onlyBoard, ids: onlyIds });
+  const feedNote = 'a feed job\'s address comes from its description or from check_commute.js --set-address';
+  if (skippedFeedJobs) console.log(`skippedFeedJobs: ${skippedFeedJobs} (${feedNote})`);
 
   if (!targets.length) { console.log('No jobs need address resolution.'); return; }
 
@@ -130,8 +156,13 @@ async function main() {
   console.log(`  ✓ resolved: ${resolved}`);
   console.log(`  — no street address found: ${missed}`);
   if (expired) console.log(`  ✗ expired: ${expired}`);
+  if (skippedFeedJobs) console.log(`  skippedFeedJobs: ${skippedFeedJobs} (${feedNote})`);
   if (blocked) console.log(`  ⚠ blocked by an anti-bot wall (retry after ~3 min): ${blocked}`);
   console.log(`\nNext: node scripts/check_commute.js --all  (re-routes using the real addresses)`);
 }
 
-main().catch(e => { console.error('FATAL:', e.message); process.exit(1); });
+module.exports = { selectTargets, isStrictRejection };
+
+if (require.main === module) {
+  main().catch(e => { console.error('FATAL:', e.message); process.exit(1); });
+}

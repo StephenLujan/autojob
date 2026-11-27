@@ -76,8 +76,16 @@ function show(id) {
   if (clash.length) problems.push(`browser.cdpPort ${port} is also used by: ${clash.join(', ')}. Give each applicant its own port.`);
   if ((profile.commute || {}).mode !== 'OFF' && !process.env.GOOGLE_MAPS_API_KEY) problems.push('GOOGLE_MAPS_API_KEY not set (repo-root .env or applicant .env)');
   const enabled = Boards.enabledIds(profile);
-  const unknownBoards = enabled.filter(b => !Boards.ids().includes(b));
-  if (unknownBoards.length) problems.push(`search.boards has unknown board(s): ${unknownBoards.join(', ')}. Available: ${Boards.ids().join(', ')}`);
+  const feedIds = Boards.feedBoards().map(b => b.id);
+  const rawBoards = Array.isArray((profile.search || {}).boards) ? profile.search.boards : [];
+  const unknownBoards = rawBoards.filter(b => !Boards.ids().includes(b) && !feedIds.includes(b));
+  if (unknownBoards.length) problems.push(`search.boards has unknown board(s): ${unknownBoards.join(', ')}. Available: ${Boards.browserBoards().map(b => b.id).join(', ')}${feedIds.length ? `. Feed boards (${feedIds.join(', ')}) are set up with search.employers, not search.boards` : ''}`);
+  const feedInBoards = rawBoards.filter(b => feedIds.includes(b));
+  if (feedInBoards.length) problems.push(`search.boards lists feed board(s): ${feedInBoards.join(', ')}. Feed boards are driven by search.employers (fetched with scripts/fetch_feeds.js), not search.boards.`);
+  let catalogue = [];
+  try { catalogue = A.loadEmployerCatalogue(); } catch (e) { problems.push(`Employer catalogue is broken: ${e.message}`); }
+  problems.push(...A.validateEmployers(profile, catalogue), ...A.validateCommute(profile));
+  problems.push(...A.validateFilterOptions(profile));
   problems.push(...envProblems(P.env), ...envProblems(A.ROOT_ENV_FILE));
   if (!fs.existsSync(P.chromeProfile)) problems.push('No Chrome profile yet (run: node scripts/launch_chrome.js, then sign in to each job board)');
   const jobsCount = fs.existsSync(P.jobs) ? JSON.parse(fs.readFileSync(P.jobs, 'utf8') || '[]').length : 0;
@@ -91,7 +99,7 @@ function show(id) {
     cdpPort: port,
     commute: profile.commute,
     search: profile.search,
-    boards: { enabled, available: Boards.list().map(b => `${b.id} (${b.name})`) },
+    boards: { enabled, available: Boards.browserBoards().map(b => `${b.id} (${b.name})`), feed: Boards.feedBoards().map(b => `${b.id} (${b.name})`) },
     policies: profile.policies,
     jobsTracked: jobsCount,
     secrets: {

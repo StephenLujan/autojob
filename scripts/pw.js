@@ -562,7 +562,9 @@ async function main() {
     }
 
     case 'session': {
-      const board = Boards.get(arg1 || Boards.enabledIds(ctx.profile)[0]);
+      const sessionId = arg1 || Boards.enabledIds(ctx.profile)[0];
+      if (!sessionId) throw new Error('no browser board is configured in profile.search.boards; feed boards are fetched with scripts/fetch_feeds.js');
+      const board = Boards.getBrowser(sessionId);
       await page.goto(board.accountUrl, { waitUntil:'domcontentloaded', timeout:30000 });
       await delay(board.settleMs);
       const finalUrl = safeUrl(page);
@@ -582,7 +584,7 @@ async function main() {
     }
 
     case 'search': {
-      const board = Boards.get(arg1);
+      const board = Boards.getBrowser(arg1);
       const query = arg2;
       const location = argv[3] || ((ctx.profile.search || {}).locations || [])[0] || '';
       if (!board.searchUrl) {
@@ -602,7 +604,7 @@ async function main() {
     }
 
     case 'nextPage': {
-      const board = arg1 ? Boards.get(arg1) : Boards.forUrl(safeUrl(page));
+      const board = arg1 ? Boards.getBrowser(arg1) : Boards.forUrl(safeUrl(page));
       if (!board || !board.nextPageSelector) { result = { ok:false, error:'no board nextPageSelector for this page; use click "Next" instead' }; break; }
       // Some boards page with JavaScript (URL unchanged), so "did it move?" also
       // compares the first result card before and after.
@@ -649,7 +651,7 @@ async function main() {
     case 'extractJobs': {
       // Read the result cards on the CURRENT page with the board's extractCards()
       // and merge new jobs into the active applicant's jobs.json.
-      const board = arg1 ? Boards.get(arg1) : Boards.forUrl(safeUrl(page));
+      const board = arg1 ? Boards.getBrowser(arg1) : Boards.forUrl(safeUrl(page));
       if (!board) { result = { ok:false, error:`this page (${safeUrl(page)}) is not a known board; pass the board id`, boards: Boards.ids() }; break; }
       const cards = await page.evaluate(board.extractCards);
       const { added, total } = S.addJobs(ctx.paths, board, cards, { foundVia: safeUrl(page) });

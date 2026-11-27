@@ -109,6 +109,8 @@ Accept or close them first.
 
 ## C. Lever (`jobs.lever.co/<employer>`): CAPTCHA on Submit
 
+Jobs from the `lever` feed board (`board-employer-feeds.md`) arrive here with `ats.type` `Lever`; start at `ats.url`.
+
 - **Form:** a single page. Resume upload autofills name, email, phone and
   location; then custom question cards, then EEO selects, then Submit
   (`#btn-submit`).
@@ -172,6 +174,8 @@ Notes from one application (2026-10):
   `--accept-dialogs` to the click.
 
 ## G. Greenhouse (`job-boards.greenhouse.io`, embedded `?gh_jid=`): easy
+
+Jobs from the `greenhouse` feed board (`board-employer-feeds.md`) arrive here with `ats.type` `Greenhouse`; start at `ats.url`.
 
 - No account or login. A single page: resume upload, contact, location,
   country, LinkedIn, custom questions, voluntary self-ID, Submit.
@@ -240,6 +244,8 @@ Notes from CareFirst, 2026-10:
 - Success: "Your application was received successfully".
 
 ## L. Unknown ATS
+
+Jobs from the `ashby` feed board (`board-employer-feeds.md`) have `ats.type` `Ashby` and no playbook of their own; use this section, starting at `ats.url`.
 
 1. Use the generic driving loop. Map fields from the profile, upload the resume,
    and advance page by page.

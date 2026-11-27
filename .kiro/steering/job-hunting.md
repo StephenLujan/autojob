@@ -72,6 +72,12 @@ tracker and secrets.
   sign-in, and any field you can't source.
 - **One CDP process at a time.** Run browser scripts one after another, never two
   at once (e.g. never resolve_addresses.js while you're mid-way through pw.js steps).
+- **Feed boards need no Chrome.** Boards with `kind: 'feed'` are fetched with
+  `node scripts/fetch_feeds.js`, not the browser. Their ids are not valid
+  arguments to `pw.js`.
+- **One writer of `jobs.json` at a time.** Never run `fetch_feeds.js` at the same
+  time as another script that writes `jobs.json` (`pw.js extractJobs`, `jobs.js`,
+  `resolve_addresses.js`, `check_commute.js`, `screen_jobs.js`). Run them one after another.
 - **Job statuses change only through `node scripts/jobs.js`.** Never hand-edit
   `jobs.json` or `apply_log.json`.
 - **Secrets stay in files.** Never print values from `.env`, `applicants/<id>/.env`
@@ -85,16 +91,19 @@ tracker and secrets.
 | `scripts/launch_chrome.js` | start the applicant's debug Chrome |
 | `scripts/pw.js` | single-action browser driver (search and apply) |
 | `scripts/boards/<id>.js` | one module per job board: URLs, result-card parser, sign-in and wall detection (`_template.js` = interface) |
+| `scripts/boards/<id>.js` (`kind: 'feed'`) | feed board modules (greenhouse, lever, ashby; `_template-feed.js` = interface): fetch an employer's public job feed over HTTP. No Chrome. Not valid arguments to `pw.js`; see `board-employer-feeds.md` |
+| `scripts/fetch_feeds.js` | discovery from `profile.search.employers`: fetches each employer's feed, keeps cards matching the applicant's titles, location and workplace, and merges them into `jobs.json` as `new` |
 | `scripts/jobs.js` | job tracker: `next`, `list`, `stats`, `show`, `shortlist`, `set` |
 | `scripts/resolve_addresses.js` | read real street addresses from job pages (any board) |
 | `scripts/check_commute.js` | Google Routes commute check against the applicant's rules |
 | `scripts/verify_shortlist.js` | expired / board-apply / company-site check of the shortlist |
 | `scripts/extract_resume.js` | resume PDF to `resume_raw.txt` and `resume.md`; `--check` confirms resume.md has the resume's words and no others |
 | `scripts/screen_jobs.js` | run the applicant's opt-in screening filters over the full saved posting text of tracked jobs (card text only when none is saved); each filter gives a verdict (`clear`, `flagged`, `unverified`) with quoted evidence; `--skip` marks flagged `new` jobs `skipped` |
-| `scripts/filters/<id>.js` | one module per screening filter (`_template.js` = interface); doc `filter-<id>.md` |
+| `scripts/filters/<id>.js` | one module per screening filter (`_template.js` = interface); doc `filter-<id>.md`. Filters: `clearance` (`filter-clearance.md`), `ai-training-gig` (`filter-ai-training-gig.md`), `gig-marketplace` (`filter-gig-marketplace.md`), `recruiter-spam` (`filter-recruiter-spam.md`) |
 | `scripts/lib/` | shared code (applicant resolution, job store, board and filter registries, address parsing, saved posting text in `postingtext.js`, resume cleanup and check) |
 | `test/` | unit tests for `scripts/lib/` (`npm test`, or `npm.cmd test` in PowerShell); run them after changing shared code |
 | `.kiro/steering/board-<id>.md` | how to use one job board: sign-in, walls, searching, its own apply form |
+| `.kiro/steering/filter-<id>.md` | how to use and read one screening filter (`clearance`, `ai-training-gig`, `gig-marketplace`, `recruiter-spam`); read when `profile.search.filters` includes that id |
 | `applicants/_template/` | template for new applicants (the only tracked applicant folder) |
 | `applicants/<id>/` | one applicant, gitignored: `profile.js`, `notes.md`, `private.js`, `.env`, resume, `resume_raw.txt`, `resume.md`, `chrome-profile/`, `screenshots/`, `jobs/` |
 | `applicants/<id>/jobs/` | `jobs.json`, `apply_log.json`, `shortlist-YYYY-MM-DD.md` |

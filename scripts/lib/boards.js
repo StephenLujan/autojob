@@ -7,7 +7,9 @@ const fs = require('fs');
 const path = require('path');
 
 const DIR = path.join(__dirname, '..', 'boards');
-const REQUIRED = ['id', 'name', 'hosts', 'accountUrl', 'jobUrl', 'extractCards'];
+const REQUIRED_BROWSER = ['id', 'name', 'hosts', 'accountUrl', 'jobUrl', 'extractCards'];
+const REQUIRED_FEED = ['id', 'name', 'hosts', 'fetch'];
+const REQUIRED = REQUIRED_BROWSER; // kept for existing importers
 const DEFAULTS = {
   searchUrl: null,             // fn({query, location, radiusMiles}) -> results URL. Either this or searchFormUrl.
   searchFormUrl: null,         // boards whose results can't be deep-linked: open this form, fill it per the board doc
@@ -27,20 +29,35 @@ const DEFAULTS = {
   afterApply: [],              // [{ id, label }] follow-ups every job from this board needs once applied
 };
 
+// Feed boards have no browser pages; these inert values keep browser-only code paths safe.
+const FEED_DEFAULTS = {
+  accountUrl: null, searchUrl: null, searchFormUrl: null, extractCards: null,
+  jobUrl: () => '',
+};
+
 let cache = null;
 
-function load() {
-  if (cache) return cache;
-  cache = new Map();
-  for (const file of fs.readdirSync(DIR).filter(f => f.endsWith('.js') && !f.startsWith('_')).sort()) {
-    const mod = require(path.join(DIR, file));
-    const missing = REQUIRED.filter(k => mod[k] === undefined);
+/** Validate [{ file, mod }] and build the id -> board Map. */
+function buildRegistry(entries) {
+  const map = new Map();
+  for (const { file, mod } of entries) {
+    const kind = mod.kind || 'browser';
+    const required = kind === 'feed' ? REQUIRED_FEED : REQUIRED_BROWSER;
+    const missing = required.filter(k => mod[k] === undefined);
     if (missing.length) throw new Error(`scripts/boards/${file} is missing: ${missing.join(', ')}`);
     if (`${mod.id}.js` !== file) throw new Error(`scripts/boards/${file}: id "${mod.id}" must match the file name`);
     if (!/^[a-z0-9-]+$/.test(mod.id)) throw new Error(`scripts/boards/${file}: id must be lowercase letters, digits, hyphens`);
-    if (!mod.searchUrl && !mod.searchFormUrl) throw new Error(`scripts/boards/${file} needs searchUrl or searchFormUrl`);
-    cache.set(mod.id, { ...DEFAULTS, ...mod });
+    if (kind === 'browser' && !mod.searchUrl && !mod.searchFormUrl) throw new Error(`scripts/boards/${file} needs searchUrl or searchFormUrl`);
+    map.set(mod.id, kind === 'feed' ? { ...DEFAULTS, ...FEED_DEFAULTS, ...mod } : { ...DEFAULTS, ...mod });
   }
+  return map;
+}
+
+function load() {
+  if (cache) return cache;
+  const entries = fs.readdirSync(DIR).filter(f => f.endsWith('.js') && !f.startsWith('_')).sort()
+    .map(file => ({ file, mod: require(path.join(DIR, file)) }));
+  cache = buildRegistry(entries);
   return cache;
 }
 
@@ -50,6 +67,16 @@ const ids = () => [...load().keys()];
 function get(id) {
   const b = load().get(id);
   if (!b) throw new Error(`Unknown job board "${id}". Available: ${ids().join(', ')}`);
+  return b;
+}
+
+const feedBoards = () => list().filter(b => b.kind === 'feed');
+const browserBoards = () => list().filter(b => (b.kind || 'browser') === 'browser');
+
+/** Like get(id), but refuses feed boards, which are not driven through the browser. */
+function getBrowser(id) {
+  const b = get(id);
+  if (b.kind === 'feed') throw new Error(`${id} is a feed board; it is fetched with scripts/fetch_feeds.js, not the browser`);
   return b;
 }
 
@@ -63,11 +90,15 @@ function forUrl(url) {
 /** Boards this applicant searches (profile.search.boards), defaulting to every board. */
 function enabledIds(profile) {
   const want = profile && profile.search && profile.search.boards;
-  return Array.isArray(want) && want.length ? want : ids();
+  const browserIds = browserBoards().map(b => b.id);
+  return (Array.isArray(want) && want.length ? want : browserIds).filter(id => browserIds.includes(id));
 }
 
 function enabledFor(profile) {
   return enabledIds(profile).map(get);
 }
 
-module.exports = { DIR, REQUIRED, list, ids, get, forUrl, enabledIds, enabledFor };
+module.exports = {
+  DIR, REQUIRED, REQUIRED_BROWSER, REQUIRED_FEED, FEED_DEFAULTS,
+  buildRegistry, list, ids, get, getBrowser, feedBoards, browserBoards, forUrl, enabledIds, enabledFor,
+};

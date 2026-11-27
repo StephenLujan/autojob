@@ -29,24 +29,33 @@
  * (verified, else the card hint, else the most lenient limit), and
  * `jobs.js annotate --workplace` re-judges it without a new API call.
  * Jobs verified as remote, or whose location is just "Remote", are skipped.
- * Destination priority: resolvedAddress > job.address > "company, City ST ZIP"
- * (zip-centroid, PROVISIONAL — never shortlist on it).
+ * Destination priority: resolvedAddress > job.address (street precision), else
+ *   - feed-board jobs: the location text alone ("city-centroid", PROVISIONAL);
+ *   - other jobs: "company, City ST ZIP" ("zip-centroid", PROVISIONAL).
+ * Never shortlist on a centroid. A city-centroid estimate is never judged
+ * "not reachable": over-limit, no-route and thrown routing errors are stored as
+ * Provisional records (reachable: null, reason "Provisional: ...") until a
+ * street address is supplied with --set-address.
+ * Strict mode (profile.commute.requireStreetAddress === true, any other value is
+ * off): a non-remote job without a street address, from any board, gets no Routes
+ * call and a Strict_Rejection (reachable: false, needsAddress: true,
+ * precision: null). It is reported on its own "excluded" summary line. A job with
+ * a Strict_Rejection or Provisional record re-enters the default scope once it
+ * has a resolvedAddress; --set-address replaces either with a street record.
  */
 const { getContext } = require('./lib/context');
 const S = require('./lib/jobstore');
 const C = require('./lib/commute');
+const Boards = require('./lib/boards');
 
-const ctx = getContext();
-const cfg = ctx.profile.commute || {};
-const MODE = String(cfg.mode || 'TRANSIT').toUpperCase();
-const ORIGIN = cfg.origin;
-const API_KEY = process.env.GOOGLE_MAPS_API_KEY;
 const MODES = ['TRANSIT', 'DRIVE', 'BICYCLE', 'WALK'];
-const TZ = cfg.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+const modeOf = cfg => String((cfg && cfg.mode) || 'TRANSIT').toUpperCase();
+const tzOf = cfg => (cfg && cfg.timeZone) || Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 function fail(msg) { console.error(msg); process.exit(1); }
 
-function timing() {
+function timing(cfg) {
+  const TZ = tzOf(cfg);
   if (!cfg.arriveBy) return null;
   if (!/^\d{1,2}:\d{2}$/.test(cfg.arriveBy)) fail(`profile.commute.arriveBy must look like "09:00" (got "${cfg.arriveBy}")`);
   const date = C.typicalWeekday(TZ);
@@ -56,8 +65,10 @@ function timing() {
   return { date, arriveBy: cfg.arriveBy, timeZone: TZ, arrive, depart };
 }
 
-async function route(destination) {
-  const t = timing();
+/** Default routeFn: the only caller of the global fetch. */
+async function route(destination, cfg) {
+  const MODE = modeOf(cfg), TZ = tzOf(cfg), ORIGIN = cfg.origin, API_KEY = process.env.GOOGLE_MAPS_API_KEY;
+  const t = timing(cfg);
   const body = { origin: { address: ORIGIN }, destination: { address: destination }, travelMode: MODE, computeAlternativeRoutes: false };
   if (MODE === 'TRANSIT') {
     body.transitPreferences = { routingPreference: 'FEWER_TRANSFERS' };
@@ -101,37 +112,61 @@ async function route(destination) {
   return { mode: MODE, minutes, miles, transfers, lines, limits, ...(timingOut ? { timing: timingOut } : {}) };
 }
 
-function destinationFor(job) {
-  if (job.resolvedAddress) return { destination: job.resolvedAddress, precision: 'street' };
-  if (job.address) return { destination: `${job.address}, ${job.location || ''}`.replace(/,\s*$/, ''), precision: 'street' };
-  return { destination: `${job.company}, ${job.location}`, precision: 'zip-centroid' };
-}
+const boardKindOf = job => {
+  try { const b = Boards.get(job.board); return b && b.kind === 'feed' ? 'feed' : 'browser'; } catch { return 'browser'; }
+};
 
-async function checkAndStore(jobs, job) {
-  const { destination, precision } = destinationFor(job);
+async function checkAndStore(jobs, job, cfg, routeFn) {
+  const MODE = modeOf(cfg);
+  const { destination, precision } = C.destinationFor(job, boardKindOf(job), cfg);
   let result;
+  if (destination == null) {
+    // Strict_Rejection: no street address, so no routing call is made.
+    result = { mode: MODE, minutes: null, miles: null, reachable: false, needsAddress: true, precision: null, destination: null,
+      reason: 'No street address; excluded because commute.requireStreetAddress is true', checkedAt: new Date().toISOString() };
+    for (const j of jobs) if (j.jobId === job.jobId) j.commute = result;
+    return result;
+  }
   try {
-    const measured = await route(destination);
-    result = { ...measured, ...C.judge(cfg, measured, C.workplaceOf(job)), precision, destination, checkedAt: new Date().toISOString() };
+    const measured = await routeFn(destination, cfg);
+    result = { ...measured, ...C.judgeDestination(cfg, measured, C.workplaceOf(job), precision), precision, destination, checkedAt: new Date().toISOString() };
   } catch (e) {
-    result = { mode: MODE, reachable: null, reason: e.message, precision, destination, checkedAt: new Date().toISOString() };
+    result = precision === 'city-centroid'
+      ? { mode: MODE, reachable: null, needsAddress: true, reason: `Provisional: ${e.message}`, precision, destination, checkedAt: new Date().toISOString() }
+      : { mode: MODE, reachable: null, reason: e.message, precision, destination, checkedAt: new Date().toISOString() };
   }
   for (const j of jobs) if (j.jobId === job.jobId) j.commute = result;
   return result;
 }
 
+const isStrictRejection = r => !!r && r.precision === null && r.needsAddress === true;
+const isProvisional = r => !!r && r.needsAddress === true && r.reachable === null;
+const strictOn = cfg => !!cfg && cfg.requireStreetAddress === true;
+
 const isRemote = j => j.workplace === 'remote' || /^\s*remote\b/i.test(j.location || '');
 
+/** Default/explicit scope of a commute run. */
+function selectToCheck(jobs, ids, recheck, cfg) {
+  return S.uniqueJobs(jobs).filter(j => {
+    if (ids.length) return ids.includes(j.jobId) && !(strictOn(cfg) && isRemote(j));
+    if (S.CLOSED.has(S.statusOf(j))) return false;
+    if (isRemote(j)) return false;
+    if (!recheck && j.commute && !(j.resolvedAddress && (isStrictRejection(j.commute) || isProvisional(j.commute)))) return false;
+    return j.resolvedAddress || j.address || j.location;
+  });
+}
 function describe(r) {
   const when = r.timing ? (r.timing.departAt ? ` (leave ${r.timing.departAt} → ${r.timing.arriveAt || '?'}, ${r.timing.date})` : ` (arrive by ${r.timing.arriveBy}, ${r.timing.date})`) : '';
-  const zip = r.precision === 'zip-centroid' ? '  [ZIP-CENTROID: provisional]' : '';
+  const zip = r.precision === 'zip-centroid' ? '  [ZIP-CENTROID: provisional]' : r.precision === 'city-centroid' ? '  [CITY-CENTROID: provisional]' : '';
   const per = r.reachableFor ? `  [onsite ${r.reachableFor.onsite ? '✓' : '✗'} / hybrid ${r.reachableFor.hybrid ? '✓' : '✗'}]` : '';
   if (r.reachable === true) return `✓ ${r.minutes} min${r.miles != null ? ` / ${r.miles} mi` : ''}${r.lines ? `, ${r.lines}` : ''}${when}${per}${zip}`;
+  if (isStrictRejection(r)) return `✗ excluded: no street address (commute.requireStreetAddress is true)`;
   if (r.reachable === false) return `✗ ${r.reason}${when}${per}${zip}`;
   return `? ${r.reason}`;
 }
 
-function ruleText() {
+function ruleText(cfg) {
+  const MODE = modeOf(cfg), TZ = tzOf(cfg);
   const m = cfg.maxMinutes;
   const mins = m !== null && typeof m === 'object' ? Object.entries(m).map(([k, v]) => `${k} ≤${v} min`).join(', ')
     : (C.lenientMinutes(cfg) != null ? `≤${C.lenientMinutes(cfg)} min` : null);
@@ -140,6 +175,12 @@ function ruleText() {
 }
 
 async function main() {
+  const ctx = getContext();
+  const cfg = ctx.profile.commute || {};
+  const MODE = modeOf(cfg);
+  const ORIGIN = cfg.origin;
+  const API_KEY = process.env.GOOGLE_MAPS_API_KEY;
+  const routeFn = route;
   const args = [...ctx.argv];
   if (MODE === 'OFF') { console.log(`Commute filter is OFF for applicant "${ctx.id}" (profile.commute.mode). Nothing to check.`); return; }
   if (!MODES.includes(MODE)) fail(`profile.commute.mode must be one of ${MODES.join(', ')} or OFF (got "${MODE}").`);
@@ -149,8 +190,8 @@ async function main() {
   if (args[0] === '--test') {
     const address = args.slice(1).join(' ');
     if (!address) fail('usage: check_commute.js --test "<full street address>"');
-    const measured = await route(address);
-    console.log(JSON.stringify({ applicant: ctx.id, rule: ruleText(), from: '(profile.commute.origin)', to: address,
+    const measured = await routeFn(address, cfg);
+    console.log(JSON.stringify({ applicant: ctx.id, rule: ruleText(cfg), from: '(profile.commute.origin)', to: address,
       ...measured, ...C.judge(cfg, measured, null) }, null, 2));
     return;
   }
@@ -164,7 +205,7 @@ async function main() {
     const job = jobs.find(j => j.jobId === jobId);
     if (!job) fail(`No job ${jobId}`);
     for (const j of jobs) if (j.jobId === jobId) { j.resolvedAddress = address; j.addressResolved = true; j.addressSource = 'manual-lookup'; }
-    const r = await checkAndStore(jobs, job);
+    const r = await checkAndStore(jobs, job, cfg, routeFn);
     S.saveJobs(ctx.paths, jobs);
     console.log(`${job.title} @ ${job.company} → ${address}: ${describe(r)}`);
     return;
@@ -172,30 +213,30 @@ async function main() {
 
   const recheck = args.includes('--all');
   const ids = args.filter(a => !a.startsWith('--'));
-  const toCheck = S.uniqueJobs(jobs).filter(j => {
-    if (ids.length) return ids.includes(j.jobId);
-    if (S.CLOSED.has(S.statusOf(j))) return false;
-    if (isRemote(j)) return false;
-    if (!recheck && j.commute) return false;
-    return j.resolvedAddress || j.address || j.location;
-  });
+  const toCheck = selectToCheck(jobs, ids, recheck, cfg);
   if (!toCheck.length) { console.log('No jobs to check.'); return; }
 
   const remoteSkipped = S.uniqueJobs(jobs).filter(j => !S.CLOSED.has(S.statusOf(j)) && isRemote(j)).length;
-  console.log(`Applicant ${ctx.id}: ${MODE}, ${ruleText()}. Checking ${toCheck.length} job(s)${remoteSkipped ? ` (${remoteSkipped} remote job(s) skipped)` : ''}...\n`);
-  const tally = { reachable: 0, unreachable: 0, error: 0, zipCentroid: 0 };
+  console.log(`Applicant ${ctx.id}: ${MODE}, ${ruleText(cfg)}. Checking ${toCheck.length} job(s)${remoteSkipped ? ` (${remoteSkipped} remote job(s) skipped)` : ''}...\n`);
+  const tally = { reachable: 0, unreachable: 0, error: 0, excluded: 0, zipCentroid: 0, cityCentroid: 0 };
   for (const job of toCheck) {
     process.stdout.write(`  ${job.title} @ ${job.company} (${job.resolvedAddress || job.location}) ... `);
-    const r = await checkAndStore(jobs, job);
+    const r = await checkAndStore(jobs, job, cfg, routeFn);
     console.log(describe(r));
-    if (r.reachable === true) tally.reachable++; else if (r.reachable === false) tally.unreachable++; else tally.error++;
+    if (isStrictRejection(r)) tally.excluded++;
+    else if (r.reachable === true) tally.reachable++; else if (r.reachable === false) tally.unreachable++; else tally.error++;
     if (r.precision === 'zip-centroid') tally.zipCentroid++;
+    if (r.precision === 'city-centroid') tally.cityCentroid++;
     await new Promise(res => setTimeout(res, 300));
   }
   S.saveJobs(ctx.paths, jobs);
   console.log(`\n=== Commute check complete ===\n  ✓ reachable: ${tally.reachable}\n  ✗ not reachable: ${tally.unreachable}` +
     (tally.error ? `\n  ? errors: ${tally.error}` : '') +
-    (tally.zipCentroid ? `\n  ⚠ ${tally.zipCentroid} routed to a ZIP centroid only (provisional; resolve the street address before shortlisting)` : ''));
+    (tally.excluded ? `\n  excluded (no street address, commute.requireStreetAddress): ${tally.excluded}` : '') +
+    (tally.zipCentroid ? `\n  ⚠ ${tally.zipCentroid} routed to a ZIP centroid only (provisional; resolve the street address before shortlisting)` : '') +
+    (tally.cityCentroid ? `\n  ⚠ ${tally.cityCentroid} routed to a city centroid only (provisional; supply a street address with --set-address before shortlisting)` : ''));
 }
 
-main().catch(e => fail(`FATAL: ${e.message}`));
+module.exports = { checkAndStore, describe, ruleText, timing, route, isRemote, isStrictRejection, isProvisional, strictOn, modeOf, boardKindOf, selectToCheck };
+
+if (require.main === module) main().catch(e => fail(`FATAL: ${e.message}`));

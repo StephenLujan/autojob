@@ -1,0 +1,28 @@
+{
+  "ai-training-gig": {
+    "denyCompanies": ["DataAnnotation", "YO IT Consulting", "YO AI Labs", "Alignerr"],
+    "millPhrases": [
+      "train (the )?next generation ai",
+      "no prior ai experience required",
+      "per project pay",
+      "unlimited earning potential",
+      "no interview,? start today"
+    ]
+  },
+  "gig-marketplace": {
+    "denyCompanies": ["Twine", "Ethos"],
+    "millPhrases": [
+      "expert opportunity",
+      "pay per task",
+      "unlimited earning potential"
+    ]
+  },
+  "recruiter-spam": {
+    "denyCompanies": [],
+    "millPhrases": [
+      "line\\s*/\\s*telegram",
+      "line id[:\\s]",
+      "no interview,? start today"
+    ]
+  }
+}

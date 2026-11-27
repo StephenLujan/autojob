@@ -1,0 +1,36 @@
+[
+  {
+    "id": "aaaa-1111",
+    "text": "Operations Coordinator",
+    "hostedUrl": "https://jobs.lever.co/acme/aaaa-1111",
+    "applyUrl": "https://jobs.lever.co/acme/aaaa-1111/apply",
+    "workplaceType": "hybrid",
+    "categories": { "location": "Towson, MD" },
+    "descriptionPlain": "Coordinate operations.",
+    "lists": [{ "text": "Requirements", "content": "<li>Organized</li><li>Friendly &amp; calm</li>" }],
+    "additionalPlain": "Equal opportunity employer."
+  },
+  {
+    "id": "bbbb-2222",
+    "text": "Support Specialist",
+    "hostedUrl": "https://jobs.lever.co/acme/bbbb-2222",
+    "workplaceType": "on-site",
+    "categories": { "location": "Remote" },
+    "descriptionPlain": "Support people."
+  },
+  {
+    "id": "cccc-3333",
+    "text": "Program Assistant",
+    "hostedUrl": "https://jobs.lever.co/acme/cccc-3333",
+    "workplaceType": "unspecified",
+    "categories": { "location": "Remote (US)" },
+    "descriptionPlain": "Assist programs."
+  },
+  {
+    "id": "dddd-4444",
+    "text": "Receptionist",
+    "hostedUrl": "https://jobs.lever.co/acme/dddd-4444",
+    "categories": { "location": "Columbia, MD" },
+    "descriptionPlain": "Front desk."
+  }
+]

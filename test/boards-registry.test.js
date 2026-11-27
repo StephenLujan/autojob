@@ -1,0 +1,61 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const Boards = require('../scripts/lib/boards.js');
+
+const feedMod = { id: 'acme-feed', name: 'Acme Feed', hosts: ['acme.example'], fetch: async () => [] };
+const browserMod = {
+  id: 'acme-web', name: 'Acme Web', hosts: ['web.example'], accountUrl: 'https://web.example/me',
+  jobUrl: id => `https://web.example/j/${id}`, extractCards: () => [], searchUrl: () => 'https://web.example/s',
+};
+
+test('feed module with only id, name, hosts, fetch is accepted', () => {
+  const map = Boards.buildRegistry([{ file: 'acme-feed.js', mod: { kind: 'feed', ...feedMod } }]);
+  const b = map.get('acme-feed');
+  assert.ok(b);
+  assert.equal(b.kind, 'feed');
+  assert.equal(b.accountUrl, null);
+  assert.equal(b.jobUrl('x'), '');
+  assert.equal(typeof b.fetch, 'function');
+});
+
+test('feed module without fetch is rejected naming the file', () => {
+  const { fetch, ...noFetch } = feedMod;
+  assert.throws(
+    () => Boards.buildRegistry([{ file: 'acme-feed.js', mod: { kind: 'feed', ...noFetch } }]),
+    /acme-feed\.js.*fetch/);
+});
+
+test('registry loads from in-memory entries and feed boards are usable via get/getBrowser', () => {
+  // Real registry: feed boards remain reachable through get, but not through getBrowser.
+  const feed = Boards.feedBoards()[0];
+  assert.ok(feed, 'at least one real feed board');
+  assert.equal(Boards.get(feed.id), feed);
+  assert.throws(() => Boards.getBrowser(feed.id),
+    new Error(`${feed.id} is a feed board; it is fetched with scripts/fetch_feeds.js, not the browser`));
+  const browser = Boards.browserBoards()[0];
+  assert.equal(Boards.getBrowser(browser.id), browser);
+  const map = Boards.buildRegistry([
+    { file: 'acme-web.js', mod: browserMod },
+    { file: 'acme-feed.js', mod: { kind: 'feed', ...feedMod } },
+  ]);
+  assert.equal(map.size, 2);
+});
+
+test('enabledIds excludes feed ids with and without search.boards', () => {
+  const feedIds = Boards.feedBoards().map(b => b.id);
+  const browserIds = Boards.browserBoards().map(b => b.id);
+  assert.ok(feedIds.length && browserIds.length);
+  const without = Boards.enabledIds({ search: {} });
+  assert.deepEqual(without, browserIds);
+  assert.deepEqual(Boards.enabledIds(null), browserIds);
+  const withBoards = Boards.enabledIds({ search: { boards: [browserIds[0], ...feedIds] } });
+  assert.deepEqual(withBoards, [browserIds[0]]);
+  for (const id of feedIds) assert.ok(!without.includes(id) && !withBoards.includes(id));
+});
+
+test('_template-feed.js exists and the loader skips it', () => {
+  assert.ok(fs.existsSync(path.join(Boards.DIR, '_template-feed.js')));
+  assert.ok(!Boards.ids().some(id => id.startsWith('_') || id === 'template-feed'));
+});
