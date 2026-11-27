@@ -245,15 +245,15 @@ EEO questions on the current page; this is for any it leaves.
   in the Chrome window.
 
 **F6. Knockout screeners.**
-- "How many years of X?": apply Skill_Match against `profile.skills.paid`.
-  - **Skill_Match:** compare the skill in the question to the `skills.paid`
+- "How many years of X?": find the matching `profile.skills.paid` entry.
+  - **Matching:** compare the skill in the question to the `skills.paid`
     names case-insensitively, ignoring punctuation and a trailing version or
     edition word (e.g. "Excel 2019" matches "Excel"). Accept clear synonyms and
     abbreviations (e.g. "JS" and "JavaScript"). When several entries match, use
     the largest `years`.
   - Answer with that `years` rounded down to a whole number (`2.75` becomes
     `2`). Count no `skills.other` entry and no certification.
-  - **No Paid_Skill matches:** read the `workHistory` titles, employers and
+  - **No `skills.paid` entry matches:** read the `workHistory` titles, employers and
     bullets and `resume.md`, and sum the paid years of the roles that clearly
     involve the skill. Count overlapping roles once. If you are unsure whether a
     role involves the skill, ask the applicant. If the skill does not appear in

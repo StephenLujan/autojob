@@ -172,7 +172,7 @@ at load with the file name and the missing fields.
 
 **`fetch(query)` contract.** `query` is
 `{ slug, company, timeoutMs, fetchImpl }`. It returns a promise of Feed_Cards
-and rejects with a Feed_Error.
+and rejects with a feed error.
 - Send at most one request per call. Never retry.
 - Apply `query.timeoutMs` with an `AbortController`. The 20000 ms default lives
   in `fetch_feeds.js`.
@@ -180,7 +180,7 @@ and rejects with a Feed_Error.
   tests can stub the network.
 - Do no title or location filtering. `fetch_feeds.js` does that.
 - Wrap the step that maps raw entries to cards in try/catch. Anything thrown
-  that is not already a Feed_Error must be rethrown as `invalid-response`.
+  that is not already a feed error must be rethrown as `invalid-response`.
 
 **Feed_Card shape:** `nativeId` (required, the feed's own id), `title`,
 `company` (copy `query.company` unchanged, since duplicate detection uses it),
@@ -192,7 +192,7 @@ is the ATS name in `scripts/lib/ats.js` (`Greenhouse`, `Lever`, `Ashby`) and `re
 provides one. The fetcher stores `description` as posting text (source `feed`)
 and never in `jobs.json`.
 
-**Feed_Error codes** (an `Error` with `code`, `type`, `slug`, `company`, plus
+**Feed error codes** (an `Error` with `code`, `type`, `slug`, `company`, plus
 `status` or `retryAfter` where noted; never put headers or `.env` values in the
 message): `not-found` (404), `rate-limited` (429, `retryAfter` from
 `Retry-After`), `http-error` (other non-2xx, with `status`), `network`,
@@ -213,7 +213,7 @@ a stubbed `fetchImpl` to `fetch` or to `runFeeds(ctx, { fetchImpl })`.
 - Add a 2 to 3 job fixture under `test/fixtures/feeds/` and assert the card
   fields (`nativeId`, plain-text `description`, `workplace`/`workplaceHint`,
   `ats`).
-- Assert each Feed_Error code from a stub: 404, 429 with `Retry-After`, another
+- Assert each feed error code from a stub: 404, 429 with `Retry-After`, another
   status, a throwing stub (`network`), a stub that never resolves with a short
   `timeoutMs` (`timeout`), invalid JSON, a missing posting list, and a raw entry
   that makes mapping throw (`invalid-response`).

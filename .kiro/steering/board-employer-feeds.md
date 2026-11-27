@@ -128,7 +128,7 @@ skips feed jobs.
 - Without one (default mode): routed to the location text alone, precision
   `city-centroid`. An estimate within the limit gives `reachable: true`, shown as
   `(city!)`. Anything else (over the limit, too many transfers, no route, routing
-  error) gives a Provisional_Record: `reachable: null`, `needsAddress: true`,
+  error) gives a provisional record: `reachable: null`, `needsAddress: true`,
   reason starting `Provisional:`. It is never marked unreachable on a city guess.
 - `jobs.js list --reachable` shows only `reachable === true`, so provisional jobs
   stay out until an address is supplied. The shortlist rule is unchanged: it needs
@@ -138,7 +138,7 @@ skips feed jobs.
 
 When `profile.commute.requireStreetAddress` is exactly `true` (default `false`),
 every job without a street address, from every board, is excluded at the commute
-check with no Routes call. It is stored as a Strict_Rejection (`reachable: false`,
+check with no Routes call. It is stored as a strict rejection (`reachable: false`,
 `needsAddress: true`, `precision: null`, reason naming the setting) and shown as
 `no street address`. `jobs.js stats` counts these as `commute.noStreetAddress`,
 not under `unreachable` or `error`. Remote jobs are still skipped. Use it for
@@ -146,7 +146,7 @@ applicants who ride transit and must not rely on a centroid.
 
 ### Jobs flagged `needsAddress`
 
-For a Provisional_Record or a Strict_Rejection, the job needs a real address:
+For a provisional record or a strict rejection, the job needs a real address:
 
 1. Find it on the employer's posting or careers page (open it in the browser,
    or ask the applicant).
