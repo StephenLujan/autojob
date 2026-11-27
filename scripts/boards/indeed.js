@@ -38,26 +38,42 @@ module.exports = {
   settleMs: 2500,
   dailyPageBudget: 150,        // page loads per day (policies.dailyPageBudget.indeed overrides)
 
-  extractCards: () => Array.from(document.querySelectorAll('.job_seen_beacon, [data-testid="slider_item"]')).map(card => {
-    const pick = sel => { const el = card.querySelector(sel); return (el && el.innerText || '').trim(); };
-    const linkEl = card.querySelector('a[data-jk], a[id^="job_"]');
-    const href = (linkEl && linkEl.href) || '';
-    const jk = (linkEl && linkEl.dataset && linkEl.dataset.jk) || (href.match(/jk=([^&]+)/) || [])[1] || '';
-    return {
-      nativeId: jk,
-      title: pick('[data-testid="jobTitle"], h2.jobTitle a, .jcs-JobTitle'),
-      company: pick('[data-testid="company-name"], .companyName'),
-      location: pick('[data-testid="text-location"], .companyLocation'),
-      salary: pick('[data-testid="attribute_snippet_testid"], .salary-snippet-container'),
-      // Store the stable viewjob URL, not the /rc/clk tracking link.
-      url: jk ? `https://www.indeed.com/viewjob?jk=${jk}` : href,
-      // Whole card text, for screening filters (scripts/filters/).
-      cardText: (card.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 800),
-      // From the card only; verify in the posting body before relying on it.
-      workplaceHint: /hybrid/i.test(pick('[data-testid="text-location"], .companyLocation')) ? 'hybrid'
-        : /\bremote\b/i.test(pick('[data-testid="text-location"], .companyLocation')) ? 'remote' : undefined,
-    };
-  }).filter(j => j.nativeId && j.title),
+  // `.job_seen_beacon` sits inside `[data-testid="slider_item"]`, so both selectors find
+  // the same job (2026-11-26 fixture: 42 cards for 21 jobs). Each job is returned once.
+  // The location element also holds Indeed's commute label ("25 min", then "·"), which is dropped.
+  extractCards: () => {
+    const cleanLocation = raw => String(raw || '')
+      .replace(/^\s*\d+\s*(?:hr|hrs|hours?|min|mins|minutes)\b(?:\s*\d+\s*(?:min|mins|minutes)\b)?/i, '')
+      .split(/\n|·/).map(s => s.trim())
+      .filter(s => s && !/^\d+\s*(?:hr|hrs|hours?|min|mins|minutes)\b(?:\s*\d+\s*(?:min|mins|minutes)\b)?$/i.test(s))
+      .join(' ').replace(/\s+/g, ' ').trim();
+    const byJk = new Map();
+    for (const card of document.querySelectorAll('.job_seen_beacon, [data-testid="slider_item"]')) {
+      const pick = sel => { const el = card.querySelector(sel); return (el && el.innerText || '').trim(); };
+      const linkEl = card.querySelector('a[data-jk], a[id^="job_"]');
+      const href = (linkEl && linkEl.href) || '';
+      const jk = (linkEl && linkEl.dataset && linkEl.dataset.jk) || (href.match(/jk=([^&]+)/) || [])[1] || '';
+      const location = cleanLocation(pick('[data-testid="text-location"], .companyLocation'));
+      const job = {
+        nativeId: jk,
+        title: pick('[data-testid="jobTitle"], h2.jobTitle a, .jcs-JobTitle'),
+        company: pick('[data-testid="company-name"], .companyName'),
+        location,
+        salary: pick('[data-testid="attribute_snippet_testid"], .salary-snippet-container'),
+        // Store the stable viewjob URL, not the /rc/clk tracking link.
+        url: jk ? `https://www.indeed.com/viewjob?jk=${jk}` : href,
+        // Whole card text, for screening filters (scripts/filters/).
+        cardText: (card.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 800),
+        // From the card only; verify in the posting body before relying on it.
+        workplaceHint: /hybrid/i.test(location) ? 'hybrid' : /\bremote\b/i.test(location) ? 'remote' : undefined,
+      };
+      if (!job.nativeId || !job.title) continue;
+      const filled = j => Object.values(j).filter(v => v !== undefined && v !== '').length;
+      const seen = byJk.get(jk);
+      if (!seen || filled(job) > filled(seen)) byJk.set(jk, job);
+    }
+    return [...byJk.values()];
+  },
 
   // How pw.js submit recognises a finished Indeed Easy Apply (smartapply).
   successUrl: /smartapply\.indeed\.com\/.*post-apply|\/post-apply\b/i,
