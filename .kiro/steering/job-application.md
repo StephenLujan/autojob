@@ -149,7 +149,8 @@ blindly re-clicking "Continue" into a validation error it couldn't see.
    changed. An unchanged page returns `not-advanced` with the blocking field's
    error; fix the field, then advance again. **Never click an advance button in a
    loop** — `advance` refuses a blind repeat (stop `repeat-advance`), and it
-   refuses a Submit-like control (that is STEP 4).
+   refuses a Submit-like control or a board's own Submit or Save button, such as
+   the MWEJobs record Save (that is `pw.js submit`, STEP 4).
 
 Control tips:
 - Custom dropdowns are often `div[role="combobox"]` or a button plus a listbox, and

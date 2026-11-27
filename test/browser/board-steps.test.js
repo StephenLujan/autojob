@@ -161,6 +161,15 @@ test('MWEJobs board actions on local pages', { skip }, async t => {
     assert.equal(posts.filter(p => p.path === 'record').length, 0);
   });
 
+  await t.test('advance on the record form\'s Save is refused (submit-like), by text and by selector', async () => {
+    for (const args of [['advance', 'Save'], ['advance', '--css', SAVE]]) {
+      const r = await pw('--tab', 'applicationsx.aspx', ...args);
+      assert.equal(r.status, 3, `${args.join(' ')}: ${r.stdout}${r.stderr}`);
+      assert.equal(r.json.stop, 'submit-like', r.stdout);
+    }
+    assert.equal(posts.filter(p => p.path === 'record').length, 0, 'advance saved the record form');
+  });
+
   await t.test('the record Save goes through the submit gate, and a fill by hand after the OK needs a new one', async () => {
     const id = 'testmwe:77';
     const fu = ['--tab', 'applicationsx.aspx'];

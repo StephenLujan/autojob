@@ -969,11 +969,12 @@ async function main() {
       let choice = null;
       try {
         const loc = target.locator(arg1).first();
-        if (await loc.count()) {
-          const tw = await tripwireLocator(target, page, loc);
-          if (tw.refused) { result = tw.refused; break; }
-          choice = choiceClickLog(tw.descriptor, tw.fieldKind);
-        }
+        // Wait for a late-rendered target, then check it before the click (never click unchecked).
+        try { await loc.waitFor({ state: 'attached', timeout: 10000 }); }
+        catch (e) { result = e.name === 'TimeoutError' ? { ok:false, error:`no element for selector ${arg1}` } : { ok:false, error: e.message.split('\n')[0] }; break; }
+        const tw = await tripwireLocator(target, page, loc);
+        if (tw.refused) { result = tw.refused; break; }
+        choice = choiceClickLog(tw.descriptor, tw.fieldKind);
         await loc.click({ timeout: 10000 });
       } catch (e) { result = { ok:false, error: e.message.split('\n')[0] }; break; }
       await delay(3000);
@@ -1507,27 +1508,26 @@ async function main() {
     case 'advance': {
       // advance "<visible text>" | advance --css "<css>": click a Next/Continue-style
       // control, then confirm the page moved (URL or heading changed). Refuses the
-      // final Submit, and refuses a blind repeat when nothing was answered since.
+      // final Submit (submit-like text, or a board submit/save selector such as the
+      // MWEJobs record Save) and an AI attestation, like click, failing closed; and
+      // refuses a blind repeat when nothing was answered since.
       const css = arg1 === '--css' ? arg2 : null;
       const text = css ? null : arg1;
       const button = css || text;
       if (!button) { result = { ok:false, error:'usage: pw.js advance "<visible text>" | pw.js advance --css "<css>"' }; break; }
-      const found = await target.evaluate((arg) => {
-        const norm = s => (s||'').replace(/\s+/g,' ').trim().toLowerCase();
-        let el;
-        if (arg.css) el = document.querySelector(arg.css);
-        else {
-          const want = norm(arg.text);
-          const els = Array.from(document.querySelectorAll('button, a, [role="button"], input[type="submit"], input[type="button"]')).filter(e => e.offsetParent !== null || e.getClientRects().length);
-          el = els.find(e => norm(e.innerText||e.textContent||e.value) === want) || els.find(e => norm(e.innerText||e.textContent||e.value).includes(want));
-        }
-        if (!el) return { found:false };
-        el.setAttribute('data-autojob-tw', '1');
-        return { found:true, text:(el.innerText||el.textContent||el.value||'').replace(/\s+/g,' ').trim().slice(0,60) };
-      }, { css, text });
-      if (!found.found) { result = { ok:false, error:`no advance control matching ${css ? `selector ${css}` : `"${text}"`}` }; break; }
-      if (Tripwires.isSubmitLike(found.text)) {
-        result = Stops.stop('submit-like', 'This looks like the final Submit, not a page advance. Use pw.js submit <jobId> after the review step.');
+      const notFound = { ok:false, error:`no advance control matching ${css ? `selector ${css}` : `"${text}"`}` };
+      let found = null;
+      try { await clearTwTags(target); found = await target.evaluate(advanceEval, { css, text, dryRun: true }); }
+      catch { result = uncheckedTarget(); break; }
+      if (!found || !found.found) { result = notFound; break; }
+      let d = null;
+      try { d = await describeTagged(target, submitSelsFor(page)); } catch {}
+      if (!d || !d.found) { result = uncheckedTarget(); break; }
+      const { refusal } = tripwireDecision(d, 'click');
+      if (refusal) {
+        result = refusal.stop === 'submit-like'
+          ? { ...refusal, error: 'This looks like the final Submit, not a page advance. Use pw.js submit <jobId> after the review step.' }
+          : refusal;
         break;
       }
       const beforeUrl = safeUrl(page);
@@ -1542,7 +1542,8 @@ async function main() {
           { hint: 'Fix the blocking field (fill/select), then advance again.' });
         break;
       }
-      await target.evaluate(() => { const el = document.querySelector('[data-autojob-tw="1"]'); if (el) { el.removeAttribute('data-autojob-tw'); el.scrollIntoView({ block:'center' }); el.click(); } });
+      const clicked = await target.evaluate(advanceEval, { css, text, dryRun: false });
+      if (!clicked || !clicked.found) { result = notFound; break; }
       let advanced = false, afterUrl = beforeUrl, afterHeading = beforeHeading;
       for (let i = 0; i < 20 && !advanced; i++) {
         await delay(500);
@@ -1581,6 +1582,23 @@ async function main() {
 }
 
 function safeUrl(p) { try { return p.url(); } catch { return ''; } }
+
+/** In-page: find advance's control by arg.css or visible text (exact, else contains); dry-run tags it, else clicks it. Self-contained. */
+function advanceEval(arg) {
+  const norm = s => (s||'').replace(/\s+/g,' ').trim().toLowerCase();
+  let el;
+  if (arg.css) el = document.querySelector(arg.css);
+  else {
+    const want = norm(arg.text);
+    const els = Array.from(document.querySelectorAll('button, a, [role="button"], input[type="submit"], input[type="button"]')).filter(e => e.offsetParent !== null || e.getClientRects().length);
+    el = els.find(e => norm(e.innerText||e.textContent||e.value) === want) || els.find(e => norm(e.innerText||e.textContent||e.value).includes(want));
+  }
+  if (!el) return { found:false };
+  if (arg.dryRun) { el.setAttribute('data-autojob-tw', '1'); return { found:true }; }
+  el.scrollIntoView({ block:'center' });
+  el.click();
+  return { found:true };
+}
 
 /** In-page click by visible text (exact, else contains unless arg.exact); dry-run tags it. Self-contained. */
 function clickTextEval(arg) {

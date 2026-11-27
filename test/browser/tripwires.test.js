@@ -34,6 +34,12 @@ const SHY = `<!doctype html><html><head><title>shy</title></head><body>
   .observe(document.body, { attributes: true, subtree: true, attributeFilter: ['data-autojob-tw'] });</script>
 </body></html>`;
 
+// A "Submit application" button that renders 4 s after load (single-page ATS review steps do this).
+const LATE = `<!doctype html><html><head><title>late</title></head><body><div id="slot"></div>
+<script>setTimeout(() => { document.getElementById('slot').innerHTML =
+  '<button type="button" id="late" onclick="document.title=\\'SUBMITTED\\'">Submit application</button>'; }, 4000);</script>
+</body></html>`;
+
 test('tripwires refuse submit/AI/EEO/signature; Next and acknowledgment work', { skip }, async (t) => {
   const repo = await H.makeRepo({
     profile: { policies: { submit: 'approve-each', eeo: 'decline', typedSignature: 'ask' } },
@@ -41,9 +47,16 @@ test('tripwires refuse submit/AI/EEO/signature; Next and acknowledgment work', {
       status: 'applying:form-filled', url: 'about:blank' }],
   });
   const chrome = await H.startChrome(repo.root, repo.port);
-  const server = await H.startServer({ '/apply': PAGE, '/shy': SHY });
+  const server = await H.startServer({ '/apply': PAGE, '/shy': SHY, '/late': LATE });
   t.after(async () => { await server.close(); await chrome.stop(); H.removeRepo(repo.root); });
   const pw = (...args) => H.runScript(repo.root, 'pw.js', [...args, '--job', 'indeed:tw1']);
+
+  // clickReal waits for a late-rendered target and checks it before clicking.
+  assert.equal((await pw('goto', `${server.origin}/late`)).json.ok, true);
+  const late = await pw('clickReal', '#late');
+  assert.equal(late.status, 3, late.stdout + late.stderr);
+  assert.equal(late.json.stop, 'submit-like');
+  assert.equal((await pw('url')).json.title, 'late', 'the late Submit was clicked');
 
   // Fail closed: when the target can't be read back, nothing is clicked.
   assert.equal((await pw('goto', `${server.origin}/shy`)).json.ok, true);
