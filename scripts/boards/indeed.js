@@ -27,7 +27,8 @@ module.exports = {
   expiredText: /this job has expired/i,
 
   // A flat ~3 s cadence tripped Cloudflare's "Just a moment..." loop; a
-  // jittered 11–18 s stopped it. After a challenge, scripts back off 25–40 s.
+  // jittered 11–18 s stopped it. PAGE_DELAY_MIN_MS/MAX_MS can only slow this.
+  // After a challenge, batch scripts stop loading Indeed pages for that run.
   pageDelayMs: [11000, 18000],
   settleMs: 2500,
 

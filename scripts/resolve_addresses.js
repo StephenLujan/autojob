@@ -24,8 +24,10 @@
  * Run check_commute.js afterwards.
  *
  * Pacing comes from each board module's pageDelayMs (Indeed: 11–18 s, because
- * faster tripped Cloudflare). Override for every board with PAGE_DELAY_MIN_MS /
- * PAGE_DELAY_MAX_MS. After an anti-bot wall the script backs off 25–40 s.
+ * faster tripped Cloudflare). PAGE_DELAY_MIN_MS / PAGE_DELAY_MAX_MS can only
+ * slow it; they never go below a board's minimum (see lib/pacing.js). At the
+ * first anti-bot wall the script stops loading that board's pages for this run
+ * and reports how many of its jobs are left for a later run.
  */
 const { chromium } = require('playwright');
 const { getContext } = require('./lib/context');
@@ -33,6 +35,7 @@ const { connectCdp } = require('./lib/cdp');
 const S = require('./lib/jobstore');
 const Boards = require('./lib/boards');
 const { extractStreetAddress } = require('./lib/address');
+const Pacing = require('./lib/pacing');
 
 const delay = ms => new Promise(r => setTimeout(r, ms));
 
@@ -69,9 +72,7 @@ function selectTargets(jobs, opts = {}) {
 }
 
 function pause(board) {
-  const min = Number(process.env.PAGE_DELAY_MIN_MS) || board.pageDelayMs[0];
-  const max = Number(process.env.PAGE_DELAY_MAX_MS) || board.pageDelayMs[1];
-  return delay(Math.floor(min + Math.random() * Math.max(0, max - min)));
+  return delay(Pacing.jitterMs(board));
 }
 
 async function main() {
@@ -103,8 +104,11 @@ async function main() {
 
   console.log(`Applicant ${ctx.id}: resolving street addresses for ${targets.length} job(s)...\n`);
   let resolved = 0, missed = 0, blocked = 0, expired = 0;
+  const walled = new Map(); // board id -> { name, leftForLater } for boards that showed a wall this run
 
   for (const job of targets) {
+    const wall = walled.get(job.board);
+    if (wall) { wall.leftForLater++; continue; } // don't load more pages from a walled board
     process.stdout.write(`  [${job.board}] ${job.title} @ ${job.company} (${job.location})... `);
     let board;
     try { board = Boards.get(job.board); } catch (e) { console.log(`? ${e.message}`); missed++; continue; }
@@ -115,10 +119,10 @@ async function main() {
       const text = await page.evaluate(() => document.body.innerText || '').catch(() => '');
 
       if (board.blockedText.test(text)) {
-        console.log(`⚠ ${board.name} anti-bot wall — skipped (retry in ~3 min, or resolve manually)`);
+        console.log(`⚠ ${board.name} anti-bot wall — stopping ${board.name} for this run`);
         blocked++;
-        // Rapid retries after a challenge extend the block, so back off harder.
-        await delay(25000 + Math.floor(Math.random() * 15000));
+        // More page loads after a challenge extend the block, so stop this board.
+        walled.set(board.id, { name: board.name, leftForLater: 0 });
         continue;
       }
       if (board.expiredText.test(text)) {
@@ -158,6 +162,7 @@ async function main() {
   if (expired) console.log(`  ✗ expired: ${expired}`);
   if (skippedFeedJobs) console.log(`  skippedFeedJobs: ${skippedFeedJobs} (${feedNote})`);
   if (blocked) console.log(`  ⚠ blocked by an anti-bot wall (retry after ~3 min): ${blocked}`);
+  for (const w of walled.values()) console.log(`  Stopped ${w.name} at an anti-bot wall; ${w.leftForLater} job(s) left for a later run.`);
   console.log(`\nNext: node scripts/check_commute.js --all  (re-routes using the real addresses)`);
 }
 

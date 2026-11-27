@@ -8,6 +8,11 @@
  * Navigates and reads only; never clicks Apply or submits. Do not run while
  * pw.js or another CDP script is attached.
  *
+ * Pacing: a jittered wait from the board module's pageDelayMs between pages
+ * (PAGE_DELAY_MIN_MS / PAGE_DELAY_MAX_MS can only slow it; see lib/pacing.js).
+ * After a board shows an anti-bot wall, its remaining jobs are not loaded in
+ * this run; they are reported as NOT CHECKED.
+ *
  *   node scripts/verify_shortlist.js              # every job with status "shortlisted"
  *   node scripts/verify_shortlist.js <jobId> ...  # only these
  */
@@ -16,6 +21,7 @@ const { getContext } = require('./lib/context');
 const { connectCdp } = require('./lib/cdp');
 const S = require('./lib/jobstore');
 const Boards = require('./lib/boards');
+const Pacing = require('./lib/pacing');
 
 const ctx = getContext();
 const delay = ms => new Promise(r => setTimeout(r, ms));
@@ -32,8 +38,16 @@ async function main() {
   const page = context.pages().find(p => { try { return !p.isClosed(); } catch { return false; } }) || await context.newPage();
 
   const results = [];
+  const walled = new Set(); // boards that showed an anti-bot wall in this run
   for (const job of targets) {
     let info = {}, board = null;
+    try { board = Boards.get(job.board); } catch {}
+    if (board && walled.has(board.id)) {
+      const verdict = `NOT CHECKED: ${board.name} showed an anti-bot wall earlier in this run`;
+      results.push({ rank: job.shortlistRank, jobId: job.jobId, company: job.company, title: job.title, verdict });
+      console.log(`#${job.shortlistRank ?? '-'} ${job.company} — ${job.title}: ${verdict}`);
+      continue;
+    }
     try {
       board = Boards.get(job.board);
       await page.goto(job.url || board.jobUrl(job.nativeId), { waitUntil: 'domcontentloaded', timeout: 30000 });
@@ -50,7 +64,7 @@ async function main() {
 
     let verdict;
     if (info.error) verdict = `ERROR: ${info.error}`;
-    else if (info.blocked) verdict = 'ANTI-BOT WALL — needs manual clear';
+    else if (info.blocked) { verdict = 'ANTI-BOT WALL — needs manual clear'; walled.add(board.id); }
     else if (info.expired) verdict = 'EXPIRED';
     else if (!info.type) verdict = 'apply type not checked (board has no applyType)';
     else verdict = { 'board-apply': `${board.name.toUpperCase()} APPLY`, 'company-site': 'COMPANY SITE', unclear: 'Apply button present (type unclear)', none: 'NO apply button found' }[info.type] || info.type;
@@ -60,7 +74,7 @@ async function main() {
 
     results.push({ rank: job.shortlistRank, jobId: job.jobId, company: job.company, title: job.title, verdict });
     console.log(`#${job.shortlistRank ?? '-'} ${job.company} — ${job.title}: ${verdict}  ${info.texts ? '[' + info.texts.join(', ') + ']' : ''}`);
-    if (board && targets.length > 1) await delay(Math.min(board.pageDelayMs[0], 5000));
+    if (board && targets.length > 1 && !walled.has(board.id)) await delay(Pacing.jitterMs(board));
   }
 
   console.log('\n===== SUMMARY =====');

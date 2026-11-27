@@ -40,10 +40,13 @@ the job URL is `https://www.indeed.com/viewjob?jk=<jk>`.
   the window and clear the gate.
 - Re-finding a specific listing by searching is unreliable: it may be expired or
   off page one.
-- `resolve_addresses.js` waits a jittered 11–18 s between Indeed job pages (the
-  module's `pageDelayMs`); a flat ~3 s cadence caused a "Just a moment…" loop.
-  After back-to-back runs, a 60–75 s cooldown isn't enough. Wait about 3
-  minutes, then re-run.
+- `resolve_addresses.js` and `verify_shortlist.js` wait a jittered 11–18 s
+  between Indeed job pages (the module's `pageDelayMs`); a flat ~3 s cadence
+  caused a "Just a moment…" loop. `PAGE_DELAY_MIN_MS` / `PAGE_DELAY_MAX_MS` can
+  only slow this, never go below it.
+- At the first wall in a run, both scripts stop loading Indeed pages and report
+  the jobs left for a later run. After back-to-back runs, a 60–75 s cooldown
+  isn't enough. Wait about 3 minutes, then re-run.
 - Expired listings say "This job has expired on Indeed" at the top. Some
   still appear in search results.
 
