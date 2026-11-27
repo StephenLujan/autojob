@@ -34,7 +34,7 @@ Module._load = function (request, parent, isMain) {
   if (request === 'playwright') return { chromium };
   if (/lib[\\\\/]context$/.test(request)) {
     return { getContext: () => ({
-      id: 't', cdpUrl: 'http://127.0.0.1:1', paths: {}, resumePath: null,
+      id: 't', cdpUrl: 'http://127.0.0.1:1', paths: JSON.parse(process.env.FAKE_PATHS), resumePath: null,
       argv: process.argv.slice(2),
       profile: JSON.parse(process.env.FAKE_PROFILE),
     }) };
@@ -43,11 +43,15 @@ Module._load = function (request, parent, isMain) {
 };
 `);
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+// A temp applicant folder, so pw.js's lock and guard files land there.
+const dir = path.join(tmp, 'applicant');
+const jobsDir = path.join(dir, 'jobs');
+const PATHS = { dir, jobsDir, jobs: path.join(jobsDir, 'jobs.json'), applyLog: path.join(jobsDir, 'apply_log.json') };
 
 function runPw(args, profile) {
   const r = spawnSync(process.execPath, ['-r', PRELOAD, PW, ...args], {
     encoding: 'utf8', timeout: 30000,
-    env: { ...process.env, FAKE_PROFILE: JSON.stringify(profile) },
+    env: { ...process.env, FAKE_PROFILE: JSON.stringify(profile), FAKE_PATHS: JSON.stringify(PATHS) },
   });
   let json = null;
   try { json = JSON.parse(r.stdout); } catch {}

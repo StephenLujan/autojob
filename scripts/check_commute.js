@@ -47,6 +47,7 @@ const { getContext } = require('./lib/context');
 const S = require('./lib/jobstore');
 const C = require('./lib/commute');
 const Boards = require('./lib/boards');
+const Locks = require('./lib/locks');
 
 const MODES = ['TRANSIT', 'DRIVE', 'BICYCLE', 'WALK'];
 const modeOf = cfg => String((cfg && cfg.mode) || 'TRANSIT').toUpperCase();
@@ -196,6 +197,7 @@ async function main() {
     return;
   }
 
+  Locks.exitIfBusy(() => S.holdJobsLock(ctx.paths));
   const jobs = S.loadJobs(ctx.paths);
 
   if (args[0] === '--set-address') {

@@ -14,6 +14,7 @@ const { getContext } = require('./lib/context');
 const S = require('./lib/jobstore');
 const Filters = require('./lib/filters');
 const Screening = require('./lib/screening');
+const Locks = require('./lib/locks');
 
 const ctx = getContext();
 const out = obj => process.stdout.write(JSON.stringify(obj, null, 2) + '\n');
@@ -28,6 +29,7 @@ function main() {
   const all = args.includes('--all');
   const doSkip = args.includes('--skip');
   const ids = args.filter(a => !a.startsWith('--'));
+  Locks.exitIfBusy(() => S.holdJobsLock(ctx.paths));
   const jobs = S.loadJobs(ctx.paths);
 
   const targets = Screening.selectTargets(ctx.paths, jobs, filters, { all, ids });

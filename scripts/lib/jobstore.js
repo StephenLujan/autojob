@@ -19,6 +19,7 @@
 const fs = require('fs');
 const path = require('path');
 const { localDate } = require('./applicant');
+const Locks = require('./locks');
 
 // Lifecycle: new -> shortlisted -> applying:reached-ats -> applying:form-filled -> applied
 // Side exits: skipped (chose not to apply), failed-abandoned (tried, could not), expired.
@@ -70,7 +71,35 @@ function writeJson(file, data) {
 }
 
 const loadJobs = paths => readJson(paths.jobs, []);
-const saveJobs = (paths, jobs) => writeJson(paths.jobs, jobs);
+
+const jobsBusyMessage = holder =>
+  `jobs.json is being written by ${holder.script || 'another script'} (pid ${holder.pid ?? 'unknown'}). Run one jobs.json writer at a time.`;
+
+/** Refuses (throws) while another live process holds the jobs.json lock. Callers that hold no lock still work. */
+function saveJobs(paths, jobs) {
+  const holder = Locks.heldByOther(Locks.jobsLockFile(paths));
+  if (holder) throw new Error(jobsBusyMessage(holder));
+  writeJson(paths.jobs, jobs);
+}
+
+/**
+ * Hold the jobs.json lock until this process exits (waits up to waitMs for another writer).
+ * Throws Locks.LockBusyError with a plain message when another writer keeps it.
+ */
+function holdJobsLock(paths, { waitMs = 5000 } = {}) {
+  const file = Locks.jobsLockFile(paths);
+  if (!file) return null;
+  try { return Locks.hold(file, { waitMs }); } catch (e) {
+    if (e instanceof Locks.LockBusyError) e.message = jobsBusyMessage(e.holder);
+    throw e;
+  }
+}
+
+/** Run fn while holding the jobs.json lock, then release it (unless this process already held it). */
+function withJobsLock(paths, fn, { waitMs = 5000 } = {}) {
+  const held = holdJobsLock(paths, { waitMs });
+  try { return fn(); } finally { if (held && !held.reentrant) Locks.release(held.file); }
+}
 
 function appendLog(paths, entry) {
   const log = readJson(paths.applyLog, []);
@@ -288,6 +317,7 @@ function updateShortlistRow(paths, jobId, status) {
 
 module.exports = {
   STATUSES, CLOSED, FOLLOWUP_STATES, ANNOTATIONS, readJson, writeJson, loadJobs, saveJobs, appendLog,
+  holdJobsLock, withJobsLock,
   dupKey, addJobs, activeTwins, uniqueJobs, statusOf, setStatus, updateShortlistRow,
   boardFollowUps, mergeFollowUps, pendingFollowUps, setFollowUp, annotate,
 };

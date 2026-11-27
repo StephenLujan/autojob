@@ -26,6 +26,7 @@ const { getContext } = require('./lib/context');
 const S = require('./lib/jobstore');
 const { localDate } = require('./lib/applicant');
 const PostingText = require('./lib/postingtext');
+const Locks = require('./lib/locks');
 
 let ctx; // set in main(), so requiring this file for tests has no side effects
 const out = obj => process.stdout.write(JSON.stringify(obj, null, 2) + '\n');
@@ -75,6 +76,7 @@ function brief(j) {
   };
 }
 
+const MUTATING = new Set(['shortlist', 'set', 'annotate', 'followup', 'text']);
 const LIST_DEFAULT_LIMIT = 25; // an unfiltered list of hundreds of jobs floods the agent's context
 
 const RESUME_HINT = {
@@ -87,6 +89,8 @@ function main() {
   ctx = getContext();
   const argv = [...ctx.argv];
   const cmd = argv.shift();
+  // Commands that write jobs.json hold its lock for the whole run, taken before reading it.
+  if (MUTATING.has(cmd)) Locks.exitIfBusy(() => S.holdJobsLock(ctx.paths));
   const jobs = S.loadJobs(ctx.paths);
 
   switch (cmd) {

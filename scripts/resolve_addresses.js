@@ -36,6 +36,8 @@ const S = require('./lib/jobstore');
 const Boards = require('./lib/boards');
 const { extractStreetAddress } = require('./lib/address');
 const Pacing = require('./lib/pacing');
+const Locks = require('./lib/locks');
+const Stops = require('./lib/stops');
 
 const delay = ms => new Promise(r => setTimeout(r, ms));
 
@@ -82,6 +84,9 @@ async function main() {
   const boardIdx = args.indexOf('--board');
   const onlyBoard = boardIdx !== -1 ? args.splice(boardIdx, 2)[1] : null;
   const onlyIds = args.filter(a => !a.startsWith('--'));
+  const busy = Locks.holdCdp(ctx);
+  if (busy) { console.log(JSON.stringify(busy, null, 2)); process.exit(Stops.STOP_EXIT); }
+  Locks.exitIfBusy(() => S.holdJobsLock(ctx.paths));
   const jobs = S.loadJobs(ctx.paths);
 
   if (onlyBoard) Boards.get(onlyBoard); // fail fast on a typo

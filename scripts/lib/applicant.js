@@ -82,6 +82,14 @@ function applicantPaths(id) {
     jobsDir,
     jobs: path.join(jobsDir, 'jobs.json'),
     applyLog: path.join(jobsDir, 'apply_log.json'),
+    guardDir: path.join(dir, 'guard'),                 // per-board pacing, budget, wall and login state (lib/guards.js)
+    answersDir: path.join(jobsDir, 'answers'),
+    plansDir: path.join(jobsDir, 'plans'),
+    fixturesStaging: path.join(dir, 'fixtures-staging'),
+    cdpLock: path.join(dir, 'cdp.lock'),               // one browser script at a time (lib/locks.js)
+    jobsLock: path.join(jobsDir, 'jobs.json.lock'),    // one jobs.json writer at a time
+    routeCache: path.join(jobsDir, 'route-cache.json'),
+    setupState: path.join(dir, 'setup-state.json'),
   };
 }
 

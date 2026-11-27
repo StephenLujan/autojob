@@ -70,6 +70,7 @@ const A = require('./lib/applicant');
 const Redact = require('./lib/redact');
 const Stops = require('./lib/stops');
 const Tripwires = require('./lib/tripwires');
+const Locks = require('./lib/locks');
 
 const ctx = getContext();
 
@@ -127,6 +128,8 @@ async function resolveFrame(page, want) {
 
 async function main() {
   if (!action) { out({ ok:false, error:'no action (see the usage comment at the top of scripts/pw.js)' }); process.exit(1); }
+  const busy = Locks.holdCdp(ctx);
+  if (busy) { out(busy); process.exitCode = Stops.exitCodeFor(busy); return; }
   let browser;
   try {
     browser = await connectCdp(chromium, ctx);
@@ -243,7 +246,7 @@ async function main() {
         const pageUrl = safeUrl(page);
         const board = Boards.forUrl(pageUrl);
         if (board && fullText) {
-          const posting = PostingText.saveForPage(ctx.paths, S.loadJobs(ctx.paths), board, pageUrl, fullText);
+          const posting = S.withJobsLock(ctx.paths, () => PostingText.saveForPage(ctx.paths, S.loadJobs(ctx.paths), board, pageUrl, fullText));
           if (posting) result.postingText = posting;
         }
       } catch (e) {
@@ -669,7 +672,10 @@ async function main() {
       const board = arg1 ? Boards.getBrowser(arg1) : Boards.forUrl(safeUrl(page));
       if (!board) { result = { ok:false, error:`this page (${safeUrl(page)}) is not a known board; pass the board id`, boards: Boards.ids() }; break; }
       const cards = await page.evaluate(board.extractCards);
-      const { added, total } = S.addJobs(ctx.paths, board, cards, { foundVia: safeUrl(page) });
+      let merged;
+      try { merged = S.withJobsLock(ctx.paths, () => S.addJobs(ctx.paths, board, cards, { foundVia: safeUrl(page) })); }
+      catch (e) { if (e instanceof Locks.LockBusyError) { result = Stops.stop('busy', e.message); break; } throw e; }
+      const { added, total } = merged;
       result = { ok:true, board: board.id, scraped: cards.length, added: added.length, total,
         addedJobs: added.map(j => ({ jobId:j.jobId, title:j.title, company:j.company, location:j.location,
           ...(j.possibleDuplicateOf ? { possibleDuplicateOf: j.possibleDuplicateOf } : {}) })),

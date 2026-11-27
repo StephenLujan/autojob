@@ -22,11 +22,17 @@ const { connectCdp } = require('./lib/cdp');
 const S = require('./lib/jobstore');
 const Boards = require('./lib/boards');
 const Pacing = require('./lib/pacing');
+const Locks = require('./lib/locks');
+const Stops = require('./lib/stops');
 
 const ctx = getContext();
 const delay = ms => new Promise(r => setTimeout(r, ms));
+const out = obj => process.stdout.write(JSON.stringify(obj, null, 2) + '\n');
 
 async function main() {
+  const busy = Locks.holdCdp(ctx);
+  if (busy) { out(busy); process.exit(Stops.STOP_EXIT); }
+  Locks.exitIfBusy(() => S.holdJobsLock(ctx.paths));
   const jobs = S.loadJobs(ctx.paths);
   const ids = ctx.argv.filter(a => !a.startsWith('--'));
   const targets = S.uniqueJobs(jobs).filter(j => ids.length ? ids.includes(j.jobId) : S.statusOf(j) === 'shortlisted')

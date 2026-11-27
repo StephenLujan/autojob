@@ -249,7 +249,9 @@ module.exports = {
 if (require.main === module) {
   (async () => {
     const { getContext } = require('./lib/context');
-    const result = await runFeeds(getContext());
+    const ctx = getContext();
+    require('./lib/locks').exitIfBusy(() => S.holdJobsLock(ctx.paths));
+    const result = await runFeeds(ctx);
     out(result);
     process.exit(result.ok ? 0 : 1);
   })().catch(e => { console.error(e.message); process.exit(1); });
