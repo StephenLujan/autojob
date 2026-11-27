@@ -87,18 +87,23 @@ function fieldKind(label, value = '', tag = '') {
 }
 
 /**
- * For a click/check/choice about to happen: null to allow, or a stop to refuse.
- *   ai-attestation  always, when the text is an AI-use attestation
- *   eeo-policy      policies.eeo === 'decline', an EEO question, a non-decline option
- *   signature       a signature field and policies.typedSignature === 'ask'
+ * For a choice about to be made (ticking a box, picking a radio/select option):
+ * null to allow, or a stop to refuse.
+ *   ai-attestation  the option/label is an AI-use attestation (always)
+ *   eeo-policy      policies.eeo === 'decline', the question is an EEO question,
+ *                   and the option is not a decline option
+ *   signature       the field is a signature field and policies.typedSignature === 'ask'
+ * `question` is the field's own question (a fieldset legend or its label), not
+ * the surrounding page text, so an AI or EEO field elsewhere on a small form
+ * does not taint an unrelated choice.
  */
 function checkChoice({ question = '', option = '', label = '' } = {}, policies = {}) {
   const q = String(question || ''); const o = String(option || ''); const l = String(label || '');
-  const combined = `${q} ${o} ${l}`;
-  if (isAiAttestation(combined)) {
+  const choiceText = `${o} ${l}`;
+  if (isAiAttestation(choiceText)) {
     return stop('ai-attestation', 'This looks like a promise not to use AI tools to apply. An agent-filled application cannot truthfully agree. Ask the applicant how to answer; do not tick it to get past a required field.');
   }
-  if (policies.eeo === 'decline' && isEeoQuestion(q || combined) && !isDeclineOption(o || l)) {
+  if (policies.eeo === 'decline' && isEeoQuestion(q || l) && !isDeclineOption(choiceText)) {
     return stop('eeo-policy', 'policies.eeo is decline: pick the decline option for this question. If there is none, ask the applicant.');
   }
   if (policies.typedSignature === 'ask' && fieldKind(l || q) === 'signature') {
@@ -108,15 +113,25 @@ function checkChoice({ question = '', option = '', label = '' } = {}, policies =
 }
 
 /**
- * For a click (a button, link, radio or checkbox the agent is about to click):
- * null to allow, or a stop. `matchedSubmit` is true when the element's selector
- * is one of the board's submitSelectors or an afterApply saveSelector.
+ * For a click the agent is about to make: null to allow, or a stop.
+ *   matchedSubmit  the element's selector is a board submitSelector or an
+ *                  afterApply saveSelector (always submit-like).
+ *   isChoice       the element is a checkbox/radio/select option (EEO and the
+ *                  AI/signature choice checks apply). A plain button or link is
+ *                  only checked for submit-like text and an AI attestation in
+ *                  its own text; its surrounding question is not consulted.
+ *   questionLabel  the choice's own question (fieldset legend or radiogroup label).
  */
-function clickRefusal({ text = '', context = '', label = '', matchedSubmit = false } = {}, policies = {}) {
+function clickRefusal({ text = '', label = '', questionLabel = '', matchedSubmit = false, isChoice = false } = {}, policies = {}) {
   if (matchedSubmit || isSubmitLike(text)) {
     return stop('submit-like', 'This looks like the final Submit. Use pw.js submit <jobId> after the review step (for iCIMS "Submit Profile" that is not the final submit, ask the applicant to click it).');
   }
-  return checkChoice({ question: context, option: text, label }, policies);
+  if (!isChoice) {
+    return isAiAttestation(`${text} ${label}`)
+      ? stop('ai-attestation', 'This looks like a promise not to use AI tools to apply. Ask the applicant how to answer; do not click it to get past a required field.')
+      : null;
+  }
+  return checkChoice({ question: questionLabel || label, option: text, label }, policies);
 }
 
 /** For a text fill: null to allow, or a stop (a signature typed under policies.typedSignature 'ask'). */

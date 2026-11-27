@@ -211,6 +211,73 @@ function logActionResult(page, result) {
   }
 }
 
+/** The board's final-submit selectors for this page (submitSelectors + afterApply saveSelectors). */
+function submitSelsFor(page) {
+  const b = Boards.forUrl(safeUrl(page));
+  if (!b) return [];
+  return [...(b.submitSelectors || []), ...((b.afterApply || []).map(f => f.saveSelector).filter(Boolean))];
+}
+
+/**
+ * Read the element the last dry-run tagged with data-autojob-tw, returning its
+ * text, question context (closest fieldset legend, role=radiogroup label, or
+ * the nearest ancestor text up to 300 chars), label, value, tag and whether its
+ * selector is a board submit/save selector. Removes the tag. Written once and
+ * shared by every mutating action's tripwire check.
+ */
+function describeTagged(target, submitSels) {
+  return target.evaluate((submitSels) => {
+    const el = document.querySelector('[data-autojob-tw="1"]');
+    if (!el) return { found: false };
+    el.removeAttribute('data-autojob-tw');
+    const C = s => (s || '').replace(/\s+/g, ' ').trim();
+    const label = (() => {
+      if (el.id) { const l = document.querySelector('label[for="' + CSS.escape(el.id) + '"]'); if (l) return l.innerText; }
+      const w = el.closest('label'); if (w) return w.innerText;
+      return el.getAttribute('aria-label') || el.name || el.placeholder || '';
+    })();
+    // The field's OWN question: a fieldset legend or a radiogroup label only.
+    // Not the surrounding page text, so an EEO/AI field elsewhere on a small
+    // form can't taint an unrelated choice.
+    const questionLabel = (() => {
+      const f = el.closest('fieldset'), lg = f && f.querySelector('legend'); if (lg && C(lg.innerText)) return C(lg.innerText).slice(0, 300);
+      const g = el.closest('[role=radiogroup],[role=group]');
+      if (g) { let t = g.getAttribute('aria-label') || ''; const b = (g.getAttribute('aria-labelledby') || '').split(/\s+/).filter(Boolean); if (!t && b.length) t = b.map(i => (document.getElementById(i) || {}).innerText || '').join(' '); if (C(t)) return C(t).slice(0, 300); }
+      return '';
+    })();
+    return { found: true, text: C(el.innerText || el.textContent || el.value), label: C(label), questionLabel, value: el.value || '', tag: el.tagName.toLowerCase(), type: (el.type || '').toLowerCase(), matchedSubmit: (submitSels || []).some(s => { try { return el.matches(s); } catch { return false; } }) };
+  }, submitSels);
+}
+
+/**
+ * Run a mutating in-page action with a tripwire check. `evalFn(arg)` finds its
+ * target; with arg.dryRun true it tags the element (data-autojob-tw) and returns
+ * { found: true } WITHOUT acting; otherwise it acts and returns its result. We
+ * dry-run first, read the tagged element with describeTagged, decide node-side
+ * with the (unit-tested) tripwire functions, and only run for real when allowed.
+ * `choiceText` (the option being chosen) overrides the element text for the check.
+ * Returns { refused } (a stop) or { value } (the action's own result).
+ */
+async function withTripwire(target, kind, page, evalFn, arg, { choiceText } = {}) {
+  const submitSels = submitSelsFor(page);
+  let found = null;
+  try { found = await target.evaluate(evalFn, { ...arg, dryRun: true }); } catch {}
+  if (found && found.found) {
+    let d = {};
+    try { d = await describeTagged(target, submitSels); } catch {}
+    if (d && d.found) {
+      const policies = ctx.profile.policies || {};
+      const text = choiceText !== undefined ? choiceText : d.text;
+      const isChoice = choiceText !== undefined || d.tag === 'select' || (d.tag === 'input' && /radio|checkbox/.test(d.type || ''));
+      const refusal = kind === 'fill'
+        ? Tripwires.fillRefusal({ label: d.label, value: d.value, tag: d.tag }, policies)
+        : Tripwires.clickRefusal({ text, label: d.label, questionLabel: d.questionLabel, matchedSubmit: d.matchedSubmit, isChoice }, policies);
+      if (refusal) { refusal.refusedOn = d.label || text || null; return { refused: refusal, descriptor: d }; }
+    }
+  }
+  return { value: await target.evaluate(evalFn, { ...arg, dryRun: false }) };
+}
+
 const JUNK_FRAME = /doubleclick|googletagmanager|google-analytics|facebook\.com\/tr|bat\.bing|adservice|pixel/i;
 const CAPTCHA_FRAME = /recaptcha|hcaptcha|turnstile|challenges\.cloudflare|arkoselabs|funcaptcha/i;
 
@@ -329,14 +396,17 @@ async function main() {
       // dialog (confirm/alert) the click triggers. Used for portals whose
       // submit fires a confirm() that the default dismiss would cancel.
       acceptDialogs = true;
-      const found = await target.evaluate((sel) => {
-        const el = document.querySelector(sel);
-        if (!el) return false;
+      const r = await withTripwire(target, 'click', page, (arg) => {
+        const el = document.querySelector(arg.sel);
+        if (!el) return { found:false };
+        if (arg.dryRun) { el.setAttribute('data-autojob-tw', '1'); return { found:true }; }
         el.click();
-        return true;
-      }, arg1).catch(() => false);
+        return { found:true };
+      }, { sel: arg1 });
+      if (r.refused) { result = r.refused; break; }
+      const found = !!(r.value && r.value.found);
       await delay(2500);
-      result = { ok: !!found, found, url: safeUrl(page) };
+      result = { ok: found, found, url: safeUrl(page) };
       break;
     }
 
@@ -401,21 +471,23 @@ async function main() {
 
     case 'click':
     case 'clickExact': {
-      const clicked = await target.evaluate(({ text, exact }) => {
+      const r = await withTripwire(target, 'click', page, (arg) => {
         const norm = s => (s||'').replace(/\s+/g,' ').trim().toLowerCase();
-        const want = norm(text);
+        const want = norm(arg.text);
         const els = Array.from(document.querySelectorAll(
           'button, a, [role="button"], [role="radio"], [role="tab"], [role="option"], label, input[type="submit"], input[type="button"]'
         )).filter(e => e.offsetParent !== null || e.getClientRects().length);
         let el = els.find(e => norm(e.innerText||e.textContent||e.value) === want);
-        if (!el && !exact) el = els.find(e => norm(e.innerText||e.textContent||e.value).includes(want));
+        if (!el && !arg.exact) el = els.find(e => norm(e.innerText||e.textContent||e.value).includes(want));
         if (!el) return { found:false };
+        if (arg.dryRun) { el.setAttribute('data-autojob-tw', '1'); return { found:true }; }
         el.scrollIntoView({ block:'center' });
         el.click();
         return { found:true, on: (el.innerText||el.textContent||el.value||'').replace(/\s+/g,' ').trim().slice(0,60) };
       }, { text: arg1, exact: action === 'clickExact' });
+      if (r.refused) { result = r.refused; break; }
       await delay(1000);
-      result = clicked.found ? { ok:true, clicked: clicked.on } : { ok:false, error:`no element matching "${arg1}"` };
+      result = r.value.found ? { ok:true, clicked: r.value.on } : { ok:false, error:`no element matching "${arg1}"` };
       break;
     }
 
@@ -431,8 +503,8 @@ async function main() {
         value = process.env[arg2];
         if (!value) { result = { ok:false, error:`${arg2} is not set in applicants/${ctx.id}/.env (or the repo-root .env)` }; break; }
       }
-      const r = await target.evaluate(({ rx, value }) => {
-        const re = new RegExp(rx, 'i');
+      const evalFn = (arg) => {
+        const re = new RegExp(arg.rx, 'i');
         const labelFor = (el) => {
           if (el.id) { const l = document.querySelector(`label[for="${CSS.escape(el.id)}"]`); if (l) return l.innerText; }
           const w = el.closest('label'); if (w) return w.innerText;
@@ -447,10 +519,19 @@ async function main() {
         const el = Array.from(document.querySelectorAll('input:not([type="hidden"]):not([type="radio"]):not([type="checkbox"]):not([type="file"]), textarea'))
           .find(e => re.test(labelFor(e)) || re.test(e.name||'') || re.test(e.id||''));
         if (!el) return { found:false };
-        setVal(el, value);
+        if (arg.dryRun) { el.setAttribute('data-autojob-tw', '1'); return { found:true }; }
+        setVal(el, arg.value);
         return { found:true, label: labelFor(el).replace(/\s+/g,' ').trim().slice(0,50), id: el.id || '', name: el.name || '' };
-      }, { rx: arg1, value });
-      result = r.found ? { ok:true, filled: r.label, id: r.id, name: r.name, value: action === 'fillSecret' ? `(${arg2})` : Redact.redactValue(value, secrets()) } : { ok:false, error:`no field matching /${arg1}/` };
+      };
+      let rr;
+      if (action === 'fill') {
+        const r = await withTripwire(target, 'fill', page, evalFn, { rx: arg1, value });
+        if (r.refused) { result = r.refused; break; }
+        rr = r.value;
+      } else {
+        rr = await target.evaluate(evalFn, { rx: arg1, value, dryRun: false });
+      }
+      result = rr.found ? { ok:true, filled: rr.label, id: rr.id, name: rr.name, value: action === 'fillSecret' ? `(${arg2})` : Redact.redactValue(value, secrets()) } : { ok:false, error:`no field matching /${arg1}/` };
       break;
     }
 
@@ -459,7 +540,8 @@ async function main() {
       // arg2 = option label. Among radios whose label matches, pick the one whose
       // CLOSEST ancestor contains the question text, so two Yes/No questions on
       // one page can't be confused.
-      const r = await target.evaluate(({ group, option }) => {
+      const r = await withTripwire(target, 'click', page, (arg) => {
+        const { group, option, dryRun } = arg;
         const norm = s => (s||'').replace(/\s+/g,' ').trim().toLowerCase();
         const wantOpt = norm(option);
         const wantGroup = group === '*' ? '' : norm(group);
@@ -494,36 +576,43 @@ async function main() {
         } else {
           ambiguous = cands.length > 1;
         }
+        if (dryRun) { el.setAttribute('data-autojob-tw', '1'); return { found:true }; }
         el.scrollIntoView({ block:'center' });
         el.click();
         return { found:true, option: labelOf(el).replace(/\s+/g,' ').trim().slice(0,50), checked: el.checked ?? el.getAttribute('aria-checked'), id: el.id || '', ambiguous };
-      }, { group: arg1 || '', option: arg2 });
+      }, { group: arg1 || '', option: arg2 }, { choiceText: arg2 });
+      if (r.refused) { result = r.refused; break; }
       await delay(500);
-      result = r.found ? { ok:true, ...r, ...(r.ambiguous ? { warning:'several matching options; verify with scan that the right question changed, else use clickSelector "#id"' } : {}) }
-                       : { ok:false, error:r.reason };
+      const rr = r.value;
+      result = rr.found ? { ok:true, ...rr, ...(rr.ambiguous ? { warning:'several matching options; verify with scan that the right question changed, else use clickSelector "#id"' } : {}) }
+                       : { ok:false, error:rr.reason };
       break;
     }
 
     case 'check':
     case 'uncheck': {
       const want = action === 'check';
-      const r = await target.evaluate(({ label, want }) => {
+      const r = await withTripwire(target, 'click', page, (arg) => {
         const norm = s => (s||'').replace(/\s+/g,' ').trim().toLowerCase();
-        const needle = norm(label);
+        const needle = norm(arg.label);
         const boxes = Array.from(document.querySelectorAll('input[type="checkbox"], [role="checkbox"]'));
         const labelOf = (el) => { if (el.id){const l=document.querySelector(`label[for="${CSS.escape(el.id)}"]`);if(l)return l.innerText;} const w=el.closest('label'); if(w)return w.innerText; return el.getAttribute('aria-label')||el.innerText||''; };
         const isOn = el => el.checked ?? (el.getAttribute('aria-checked') === 'true');
         const el = boxes.find(b => norm(labelOf(b)).includes(needle));
         if (!el) return { found:false, available: boxes.map(b => labelOf(b).replace(/\s+/g,' ').trim().slice(0,60)).filter(Boolean).slice(0,12) };
-        if (isOn(el) !== want) el.click();
+        if (arg.dryRun) { el.setAttribute('data-autojob-tw', '1'); return { found:true }; }
+        if (isOn(el) !== arg.want) el.click();
         return { found:true, label: labelOf(el).replace(/\s+/g,' ').trim().slice(0,60), checked: isOn(el) };
       }, { label: arg1, want });
-      result = r.found ? { ok:true, ...r } : { ok:false, error:`no checkbox matching "${arg1}"`, available: r.available };
+      if (r.refused) { result = r.refused; break; }
+      const rr = r.value;
+      result = rr.found ? { ok:true, ...rr } : { ok:false, error:`no checkbox matching "${arg1}"`, available: rr.available };
       break;
     }
 
     case 'selectOption': {
-      const r = await target.evaluate(({ label, option }) => {
+      const r = await withTripwire(target, 'click', page, (arg) => {
+        const { label, option, dryRun } = arg;
         const norm = s => (s||'').replace(/\s+/g,' ').trim().toLowerCase();
         const sels = Array.from(document.querySelectorAll('select'));
         const labelOf = (el) => { if (el.id){const l=document.querySelector(`label[for="${CSS.escape(el.id)}"]`);if(l)return l.innerText;} const w=el.closest('label'); if(w)return w.innerText; return el.getAttribute('aria-label')||el.name||''; };
@@ -532,12 +621,15 @@ async function main() {
         const opts = Array.from(sel.options);
         const opt = opts.find(o => norm(o.text) === norm(option)) || opts.find(o => norm(o.text).includes(norm(option)) || norm(o.value) === norm(option));
         if (!opt) return { found:false, reason:'option not in list', options: opts.map(o=>o.text).slice(0,40) };
+        if (dryRun) { sel.setAttribute('data-autojob-tw', '1'); return { found:true }; }
         sel.value = opt.value;
         sel.dispatchEvent(new Event('input',{bubbles:true}));
         sel.dispatchEvent(new Event('change',{bubbles:true}));
         return { found:true, select: labelOf(sel).replace(/\s+/g,' ').trim().slice(0,60), chose: opt.text };
-      }, { label: arg1, option: arg2 });
-      result = r.found ? { ok:true, ...r } : { ok:false, error:`selectOption failed: ${r.reason}`, detail:r };
+      }, { label: arg1, option: arg2 }, { choiceText: arg2 });
+      if (r.refused) { result = r.refused; break; }
+      const rr = r.value;
+      result = rr.found ? { ok:true, ...rr } : { ok:false, error:`selectOption failed: ${rr.reason}`, detail:rr };
       break;
     }
 
@@ -570,6 +662,14 @@ async function main() {
       // and for widgets that only populate on a real click (iCIMS).
       try {
         const combo = target.locator(arg1).first();
+        if (await combo.count()) {
+          await combo.evaluate(el => el.setAttribute('data-autojob-tw', '1')).catch(() => {});
+          const d = await describeTagged(target, submitSelsFor(page)).catch(() => ({}));
+          const refusal = d && d.found
+            ? Tripwires.clickRefusal({ text: arg2, label: d.label, questionLabel: d.questionLabel, matchedSubmit: d.matchedSubmit, isChoice: true }, ctx.profile.policies || {})
+            : null;
+          if (refusal) { refusal.refusedOn = d.label || arg2; result = refusal; break; }
+        }
         await combo.scrollIntoViewIfNeeded().catch(()=>{});
         await combo.click({ timeout: 8000 });
         await delay(500);
@@ -595,11 +695,13 @@ async function main() {
     case 'comboPick': {
       // Open an ARIA combobox (arg1 = selector) and pick the option whose text
       // matches arg2, all within one page interaction so the popup doesn't close.
-      const r = await target.evaluate(async ({ sel, option }) => {
+      const r = await withTripwire(target, 'click', page, async (arg) => {
+        const { sel, option, dryRun } = arg;
         const norm = s => (s||'').replace(/\s+/g,' ').trim().toLowerCase();
         const want = norm(option);
         const combo = document.querySelector(sel);
-        if (!combo) return { ok:false, reason:'combobox not found' };
+        if (!combo) return dryRun ? { found:false } : { ok:false, reason:'combobox not found' };
+        if (dryRun) { combo.setAttribute('data-autojob-tw', '1'); return { found:true }; }
         combo.scrollIntoView({ block:'center' });
         combo.click();
         const wait = ms => new Promise(r=>setTimeout(r,ms));
@@ -617,8 +719,10 @@ async function main() {
         opt.click();
         await wait(300);
         return { ok:true, chose: opt.innerText.replace(/\s+/g,' ').trim().slice(0,40) };
-      }, { sel: arg1, option: arg2 });
-      result = r.ok ? { ok:true, chose:r.chose } : { ok:false, error:r.reason, detail:r.sample };
+      }, { sel: arg1, option: arg2 }, { choiceText: arg2 });
+      if (r.refused) { result = r.refused; break; }
+      const rr = r.value;
+      result = rr.ok ? { ok:true, chose:rr.chose } : { ok:false, error:rr.reason, detail:rr.sample };
       break;
     }
 
@@ -627,7 +731,16 @@ async function main() {
       // open popups, and some widgets ignore element.click().
       const before = context.pages().length;
       try {
-        await target.locator(arg1).first().click({ timeout: 10000 });
+        const loc = target.locator(arg1).first();
+        if (await loc.count()) {
+          await loc.evaluate(el => el.setAttribute('data-autojob-tw', '1')).catch(() => {});
+          const d = await describeTagged(target, submitSelsFor(page)).catch(() => ({}));
+          const refusal = d && d.found
+            ? Tripwires.clickRefusal({ text: d.text, label: d.label, questionLabel: d.questionLabel, matchedSubmit: d.matchedSubmit, isChoice: d.tag === 'select' || (d.tag === 'input' && /radio|checkbox/.test(d.type || '')) }, ctx.profile.policies || {})
+            : null;
+          if (refusal) { refusal.refusedOn = d.label || d.text || arg1; result = refusal; break; }
+        }
+        await loc.click({ timeout: 10000 });
       } catch (e) { result = { ok:false, error: e.message.split('\n')[0] }; break; }
       await delay(3000);
       const pages = context.pages();
@@ -637,15 +750,18 @@ async function main() {
     }
 
     case 'clickSelector': {
-      const r = await target.evaluate((sel) => {
-        const el = document.querySelector(sel);
+      const r = await withTripwire(target, 'click', page, (arg) => {
+        const el = document.querySelector(arg.sel);
         if (!el) return { found:false };
+        if (arg.dryRun) { el.setAttribute('data-autojob-tw', '1'); return { found:true }; }
         el.scrollIntoView({ block:'center' });
         el.click();
         return { found:true, text:(el.innerText||el.textContent||'').replace(/\s+/g,' ').trim().slice(0,40), expanded: el.getAttribute('aria-expanded') };
-      }, arg1);
+      }, { sel: arg1 });
+      if (r.refused) { result = r.refused; break; }
       await delay(700);
-      result = r.found ? { ok:true, ...r } : { ok:false, error:`no element for selector ${arg1}` };
+      const rr = r.value;
+      result = rr.found ? { ok:true, ...rr } : { ok:false, error:`no element for selector ${arg1}` };
       break;
     }
 

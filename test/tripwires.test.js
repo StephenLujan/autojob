@@ -94,12 +94,17 @@ test('checkChoice: ai-attestation always; eeo-policy under decline; signature un
   assert.equal(T.checkChoice({ question: 'First name', option: 'Jane' }, policies), null);
 });
 
-test('clickRefusal: submit-like text or a matched submit selector; passes choices to checkChoice', () => {
+test('clickRefusal: submit-like, AI in own text, and EEO only for a choice with a real question', () => {
   assert.equal(T.clickRefusal({ text: 'Submit application' }, {}).stop, 'submit-like');
   assert.equal(T.clickRefusal({ text: 'Next', matchedSubmit: true }, {}).stop, 'submit-like');
   assert.equal(T.clickRefusal({ text: 'Continue' }, {}), null);
+  // AI attestation in the clicked element's own text, even for a plain button.
   assert.equal(T.clickRefusal({ text: 'I agree', label: 'I will not use AI tools' }, {}).stop, 'ai-attestation');
-  assert.equal(T.clickRefusal({ text: 'Male', context: 'Gender' }, { eeo: 'decline' }).stop, 'eeo-policy');
+  // EEO fires only for a choice whose question is an EEO question.
+  assert.equal(T.clickRefusal({ text: 'Male', questionLabel: 'Gender', isChoice: true }, { eeo: 'decline' }).stop, 'eeo-policy');
+  assert.equal(T.clickRefusal({ text: 'Decline to self-identify', questionLabel: 'Gender', isChoice: true }, { eeo: 'decline' }), null);
+  // A plain button whose SURROUNDING page mentions EEO is not refused (not a choice).
+  assert.equal(T.clickRefusal({ text: 'Next', questionLabel: 'Gender', isChoice: false }, { eeo: 'decline' }), null);
 });
 
 test('fillRefusal: a signature typed field under ask', () => {
