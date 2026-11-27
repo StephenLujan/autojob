@@ -107,6 +107,7 @@ DC/Baltimore.
 | `AGENTS.md` | Generated router for non-Kiro coding agents (`scripts/gen_agents_md.js`; `CLAUDE.md` and `GEMINI.md` import it) |
 | `applicants/_template/` | Template for a new applicant's profile and secrets |
 | `applicants/<id>/` | One applicant's private data (gitignored) |
+| `archive/` | Historical design records (the old `.kiro/specs`); superseded, don't follow them |
 
 Common commands (Kiro normally runs these itself):
 

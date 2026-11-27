@@ -1,5 +1,5 @@
 // Lever feed board: reads the public postings API, no browser involved.
-// Fetched by scripts/fetch_feeds.js. See .kiro/specs/employer-ats-feeds/design.md.
+// Fetched by scripts/fetch_feeds.js. See archive/kiro-specs/employer-ats-feeds/design.md (historical).
 
 const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'", nbsp: ' ' };
 
