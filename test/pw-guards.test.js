@@ -255,6 +255,28 @@ test('already-applied: an applied job\'s ATS URL is refused; its posting only wh
   assert.deepEqual(navs(a).map(e => e.goto), [POSTING], 'only the follow-up visit navigated');
 });
 
+test('choose-tab: with two real tabs a page-changing action needs --tab; read-only actions work', t => {
+  const a = applicant(t);
+  const pages = ['https://ats.example.com/apply/1', 'https://mail.example.com/inbox', 'about:blank', 'chrome://newtab/'];
+  const click = runPw(a, ['click', 'Next'], { pages });
+  assert.equal(click.status, 3, click.stdout + click.stderr);
+  assert.equal(click.json.stop, 'choose-tab');
+  assert.deepEqual(click.json.tabs, ['https://ats.example.com/apply/1', 'https://mail.example.com/inbox']);
+  assert.match(click.json.error, /Add --tab "<part of the URL>", or close extra tabs with keepOnly\./);
+  for (const action of [['goto', 'https://ats.example.com/apply/2'], ['fill', 'Name', 'x'], ['session', 'indeed']]) {
+    assert.equal(runPw(a, action, { pages }).json.stop, 'choose-tab', action[0]);
+  }
+  const scan = runPw(a, ['scan'], { pages });
+  assert.equal(scan.json.ok, true, scan.stdout);
+  assert.equal(runPw(a, ['url'], { pages }).json.ok, true);
+  const tabbed = runPw(a, ['click', 'Next', '--tab', 'ats.example.com'], { pages });
+  assert.equal(tabbed.status, 0, tabbed.stdout + tabbed.stderr);
+  assert.equal(tabbed.json.ok, true);
+  const one = runPw(a, ['click', 'Next'], { pages: ['https://ats.example.com/apply/1', 'about:blank'] });
+  assert.equal(one.json.ok, true, 'one real tab: no --tab needed');
+  assert.deepEqual(navs(a), []);
+});
+
 test('budget: search and session count pages too', t => {
   const a = applicant(t);
   writeGuard(a, 'indeed', { pages: { date: localDate(), count: 150 } });

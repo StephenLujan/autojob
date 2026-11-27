@@ -169,7 +169,9 @@ function runScript(root, script, args = [], env = {}) {
 }
 
 function removeRepo(root) {
-  fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  // Chrome's helper processes can still write into the profile for a moment after the
+  // main process exits (seen as ENOTEMPTY); keep retrying with a growing delay.
+  fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 }
 
 module.exports = {

@@ -47,8 +47,10 @@
  *
  * Global flags (anywhere on the command line):
  *   --applicant <id>      act for a non-active applicant (uses their Chrome/port)
- *   --tab <url part>      act on the open tab whose URL contains this text (default:
- *                         the last real tab Chrome reports, which isn't always the newest)
+ *   --tab <url part>      act on the open tab whose URL contains this text. Required for
+ *                         actions that change a page while more than one real tab is open
+ *                         (else stop choose-tab); url, pages, keepOne, keepOnly, scan, read,
+ *                         screenshot, probe, probeSelects, listOptions, extractJobs don't need it
  *   --frame <target>      run the action inside an iframe: CSS selector of the
  *                         <iframe>, a substring of its URL, or its name (iCIMS etc.)
  *   --accept-dialogs      accept confirm()/beforeunload dialogs (default: dismiss).
@@ -57,6 +59,19 @@
  *
  * It never clicks a submit button on its own; "submit" is just a normal click
  * the agent issues deliberately, following the applicant's submit policy.
+ *
+ * Guards. A refusal is a stop: { ok:false, stop, error, personMustDo?, until? }, exit
+ * code 3. Tell the user what it says and wait; never work around it.
+ *   busy              another browser script is using this applicant's Chrome (cdp.lock)
+ *   choose-tab        several tabs are open: add --tab
+ *   wall              a board is paused after an anti-bot or time-out page (until a time)
+ *   budget            a board's daily page budget (policies.dailyPageBudget) is used up
+ *   login-failed      read saw the board's failed sign-in page
+ *   login-blocked     fillSecret on that board, within 24 h of the failure (or until the .env changes)
+ *   already-applied   an applied job's application (or its posting with no follow-up pending)
+ *   upload-outside    a file outside the applicant folder, or a private one
+ * Board page loads (goto, gotoHere, search, nextPage, session) wait out the board's
+ * pageDelayMs since the last load by any script. State: applicants/<id>/guard/<board>.json.
  */
 const fs = require('fs');
 const path = require('path');
@@ -126,17 +141,28 @@ function appliedMatch(url) {
   return { refuse: Stops.stop('already-applied', `${job.title} at ${job.company} was applied to on ${when}. Don't open its application again.`, { jobId: job.jobId }) };
 }
 
+const isJunk = u => !u || u === 'about:blank' || /^(chrome|chrome-extension|blob|devtools):/.test(u) || /recaptcha|gstatic/i.test(u);
+const openPages = context => context.pages().filter(p => { try { return !p.isClosed(); } catch { return false; } });
+/** Open http(s) tabs, without blank, browser-internal and CAPTCHA pages. */
+const realTabs = context => openPages(context).filter(p => { let u=''; try{u=p.url();}catch{} return !isJunk(u) && /^https?:/.test(u); });
+
 function pickPage(context) {
   if (tabTarget) {
     const hit = context.pages().filter(p => { try { return !p.isClosed() && p.url().includes(tabTarget); } catch { return false; } });
     if (hit.length) return hit[hit.length - 1];
   }
-  const isJunk = u => !u || u === 'about:blank' || /^(chrome|chrome-extension|blob|devtools):/.test(u) || /recaptcha|gstatic/i.test(u);
-  const cands = context.pages().filter(p => { try { return !p.isClosed(); } catch { return false; } });
-  const real = cands.filter(p => { let u=''; try{u=p.url();}catch{} return !isJunk(u) && /^https?:/.test(u); });
-  const list = real.length ? real : cands;
+  const real = realTabs(context);
+  const list = real.length ? real : openPages(context);
   return list[list.length - 1];
 }
+
+// Actions that change a page. With more than one real tab open they need --tab,
+// so they never act on whichever tab Chrome happens to list last.
+const PAGE_CHANGING = new Set([
+  'goto', 'gotoHere', 'click', 'clickExact', 'clickSelector', 'clickReal', 'clickAccept', 'fill', 'fillSecret',
+  'selectRadio', 'check', 'uncheck', 'selectOption', 'comboPick', 'comboPickReal', 'upload', 'session', 'search',
+  'nextPage', 'boardAction', 'fillKnown', 'fillPlan', 'fillPrivate', 'advance', 'submit',
+]);
 
 const JUNK_FRAME = /doubleclick|googletagmanager|google-analytics|facebook\.com\/tr|bat\.bing|adservice|pixel/i;
 const CAPTCHA_FRAME = /recaptcha|hcaptcha|turnstile|challenges\.cloudflare|arkoselabs|funcaptcha/i;
@@ -193,6 +219,17 @@ async function main() {
     try { await page.waitForLoadState('domcontentloaded', { timeout: 6000 }); } catch {}
     await delay(300);
     page = pickPage(context); // re-pick after settle
+  }
+
+  if (!tabTarget && PAGE_CHANGING.has(action)) {
+    const tabs = realTabs(context).map(safeUrl);
+    if (tabs.length > 1) {
+      out(Stops.stop('choose-tab', `${tabs.length} tabs are open, so pw.js won't guess which one ${action} should change. Add --tab "<part of the URL>", or close extra tabs with keepOnly.`,
+        { tabs: tabs.map(u => u.slice(0, 120)) }));
+      process.exitCode = Stops.STOP_EXIT;
+      await browser.close();
+      return;
+    }
   }
 
   // `target` is where DOM actions run: the page, or the iframe given by --frame.
