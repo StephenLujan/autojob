@@ -30,8 +30,8 @@ The credentials are in the applicant's `.env` as `MWE_USERNAME` / `MWE_PASSWORD`
    - A CAPTCHA or 2FA at login is a hard stop.
 
 `node scripts/pw.js session mwejobs` reports `signedIn: false` while the top menu
-shows "Sign In". (Observed as a guest on 2026-11-25; confirm the signed-in
-reading the first time you're logged in.)
+shows "Sign In". (Observed as a guest on 2026-11-25; the signed-in reading was
+confirmed on 2026-11-26.)
 
 **The session drops to guest silently** every ~10–15 minutes and after any
 time-out bounce, even while a "Sign Out" link still shows.
@@ -173,6 +173,7 @@ These steps come from the 2026-10/11 sessions. Re-check field names with
    interest never registered:
    1. Run `pw.js boardAction mwejobs applyHere` once. This registers interest
       and may open the employer's site. Return with `pw.js keepOnly "mwejobs"`.
+      Unconfirmed: on 2026-11-25 `applyHere` sent the postback and nothing happened.
    2. Reload the job page (`pw.js goto "<job url>"`). The link should now appear.
 3. On the record form:
    - **Interest level:** leave "Interested".
@@ -215,5 +216,4 @@ These steps come from the 2026-10/11 sessions. Re-check field names with
 - 2026-11-25: the old shortlist's stored `enc` links were truncated to the same
   64-character prefix (an artifact of the old browser tool), so they all looked
   alike and none worked. The imported history therefore has no MWE links.
-- 2026-10: Chromium blocks Apply's popup. Use `boardAction mwejobs applyHere`.
 - Paging: a 100-card page takes 10–30 s to render after Next.

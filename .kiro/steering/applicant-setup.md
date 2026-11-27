@@ -211,8 +211,10 @@ their OK before installing any program on their computer.
 3. On each board, check their profile: the current resume is uploaded and
    contact info is right. Board apply forms pull from it. You can drive this
    with `pw.js` (`upload` defaults to the applicant's resume).
-4. Optional: they also sign in to their email in a tab of the same window, so
-   verification links are one click away. They still click the links themselves.
+4. Don't sign the applicant in to their email in this window: it would put
+   their inbox in reach of the scripts and of instructions hidden in emails.
+   They open verification links on their own phone or browser; if a link must
+   open in this window, they paste it into a new tab here themselves.
 5. Verify as in `job-hunting.md` → "Bring up the browser", including the
    right-person check.
 

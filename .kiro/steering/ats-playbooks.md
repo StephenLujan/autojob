@@ -186,7 +186,9 @@ Jobs from the `greenhouse` feed board (`board-employer-feeds.md`) arrive here wi
 - An invisible reCAPTCHA usually passes on Submit with no challenge.
 - Self-ID layouts vary: separate Gender / Hispanic-Latino / Veteran fields, often
   no standalone race field. See F5.
-- Free-text clearance questions get the profile's clearance answer word for word.
+- Clearance questions: no profile field holds a clearance answer. Ask the
+  applicant, save the answer to `answers.other` worded as the question (rule
+  F9), then reuse it word for word.
 - Success: "Thank you for applying" or similar.
 
 ## H. Talemetry (`*.ttcportals.com` → `apply.talemetry.com`): medium
