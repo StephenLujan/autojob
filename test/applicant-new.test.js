@@ -61,4 +61,7 @@ test('a fresh applicant has the commute filter off, so show reports no Maps-key 
   assert.ok(Array.isArray(show.problems), JSON.stringify(show));
   assert.ok(!show.problems.some(p => /GOOGLE_MAPS_API_KEY/.test(p)), JSON.stringify(show.problems));
   assert.strictEqual(show.secrets.GOOGLE_MAPS_API_KEY, 'missing');
+  // Unreviewed board terms are a note, not a problem.
+  assert.ok(show.notes.some(n => /Terms of use not reviewed for: indeed\b/.test(n)), JSON.stringify(show.notes));
+  assert.ok(!show.problems.some(p => /Terms of use/.test(p)));
 });

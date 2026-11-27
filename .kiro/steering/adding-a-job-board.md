@@ -41,7 +41,12 @@ so never rename a board once jobs from it are tracked.
 
 1. **Check the terms.** Read the board's terms of use. If they forbid automated
    access outright, tell the user before building anything. Either way, keep a
-   person in the loop and pace conservatively.
+   person in the loop and pace conservatively. The module's `terms` record
+   (`{ url, reviewed, permitted }`) is filled in by the person who read the
+   terms: the terms URL, the date they read it (`YYYY-MM-DD`), and in a few
+   words what automated use the terms permit. Leave it `null` until then; never
+   fill `reviewed` or `permitted` yourself. While `reviewed` is `null`,
+   `applicant.js show` and `start.js` list the board under `notes`.
 2. **Explore the board** in the applicant's Chrome. Run `launch_chrome.js`, have
    the user sign in by hand, then use `pw.js goto`, `read`, `scan` and
    `probe "<visible text>"`. Find:

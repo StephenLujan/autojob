@@ -59,3 +59,20 @@ test('_template-feed.js exists and the loader skips it', () => {
   assert.ok(fs.existsSync(path.join(Boards.DIR, '_template-feed.js')));
   assert.ok(!Boards.ids().some(id => id.startsWith('_') || id === 'template-feed'));
 });
+
+test('terms record: null by default, present on the real browser boards, unreviewed boards listed as a note', () => {
+  const Health = require('../scripts/lib/health.js');
+  const b = Boards.buildRegistry([{ file: 'acme-web.js', mod: browserMod }]).get('acme-web');
+  assert.deepEqual(b.terms, { url: null, reviewed: null, permitted: null });
+  assert.equal(Boards.termsReviewed(b), false);
+  for (const id of ['indeed', 'mwejobs']) {
+    const mod = require(`../scripts/boards/${id}.js`);
+    assert.deepEqual(Object.keys(mod.terms).sort(), ['permitted', 'reviewed', 'url'], id);
+  }
+  const reviewed = { ...b, id: 'ok-board', terms: { url: 'https://web.example/terms', reviewed: '2026-11-26', permitted: 'personal use' } };
+  assert.equal(Boards.termsReviewed(reviewed), true);
+  assert.deepEqual(Health.termsNotes([reviewed]), []);
+  const notes = Health.termsNotes([b, reviewed]);
+  assert.equal(notes.length, 1);
+  assert.match(notes[0], /^Terms of use not reviewed for: acme-web\. /);
+});

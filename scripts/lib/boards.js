@@ -38,6 +38,10 @@ const DEFAULTS = {
                                // { name: { description, args, steps: [...] } } (lib/boardsteps.js) for `pw.js boardAction`
   searchAction: null,          // name of a steps action that `pw.js search <board> "<title>" "<location>"` runs
   afterApply: [],              // [{ id, label }] follow-ups every job from this board needs once applied
+  // The board's terms of use, as a person read them: { url, reviewed: 'YYYY-MM-DD', permitted: '<what
+  // automated use the terms allow>' }. Filled by a person, never by an agent. Until `reviewed` is set,
+  // applicant.js show and start.js list the board under notes.
+  terms: { url: null, reviewed: null, permitted: null },
 };
 
 // Feed boards have no browser pages; these inert values keep browser-only code paths safe.
@@ -107,6 +111,9 @@ function forUrl(url) {
   return list().find(b => b.hosts.some(h => host === h || host.endsWith(`.${h}`))) || null;
 }
 
+/** True once a person recorded when they read the board's terms of use. */
+const termsReviewed = board => !!(board && board.terms && board.terms.reviewed);
+
 /** Boards this applicant searches (profile.search.boards), defaulting to every board. */
 function enabledIds(profile) {
   const want = profile && profile.search && profile.search.boards;
@@ -120,5 +127,5 @@ function enabledFor(profile) {
 
 module.exports = {
   DIR, REQUIRED, REQUIRED_BROWSER, REQUIRED_FEED, FEED_DEFAULTS,
-  buildRegistry, list, ids, get, getBrowser, feedBoards, browserBoards, forUrl, enabledIds, enabledFor,
+  buildRegistry, list, ids, get, getBrowser, feedBoards, browserBoards, forUrl, enabledIds, enabledFor, termsReviewed,
 };

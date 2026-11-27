@@ -3,7 +3,8 @@
  * without printing the profile itself. Used by `applicant.js show` (which adds
  * the profile summary only with --full) and `start.js`.
  *
- *   profileHealth(id) -> { problems, unknown, boards, secrets, cdpPort, jobsTracked }
+ *   profileHealth(id) -> { problems, notes, unknown, boards, secrets, cdpPort, jobsTracked }
+ *     notes: things to know that are not problems, e.g. boards whose terms of use no person has reviewed
  *   identityIn(text, profile) -> { nameFound, emailFound }
  *
  * profileHealth loads the applicant's .env into process.env (as every script does),
@@ -43,6 +44,14 @@ function signInSecrets(board) {
   const act = board && board.actions && board.actions.signIn;
   if (!act || !Array.isArray(act.steps)) return [];
   return act.steps.filter(s => s && s.type === 'fillSecret' && s.env).map(s => s.env);
+}
+
+/** One note naming the boards whose terms of use no person has reviewed (board.terms.reviewed). */
+function termsNotes(boards) {
+  const unreviewed = (boards || []).filter(b => !Boards.termsReviewed(b)).map(b => b.id);
+  return unreviewed.length
+    ? [`Terms of use not reviewed for: ${unreviewed.join(', ')}. A person reads each board's terms and fills its terms record (scripts/boards/<id>.js, adding-a-job-board.md step 1).`]
+    : [];
 }
 
 function profileHealth(id) {
@@ -97,8 +106,10 @@ function profileHealth(id) {
   const secretNames = ['GOOGLE_MAPS_API_KEY', 'ATS_USERNAME', 'ATS_PASSWORD'];
   for (const b of enabled.map(Boards.get)) for (const name of signInSecrets(b)) if (!secretNames.includes(name)) secretNames.push(name);
   const secrets = Object.fromEntries(secretNames.map(k => [k, process.env[k] ? 'set' : 'missing']));
+  const notes = termsNotes(enabled.map(Boards.get));
   return {
     problems,
+    notes,
     unknown: g.unknown,
     boards: { enabled, available: Boards.browserBoards().map(b => `${b.id} (${b.name})`), feed: Boards.feedBoards().map(b => `${b.id} (${b.name})`) },
     secrets,
@@ -127,4 +138,4 @@ function identityIn(text, profile = {}) {
   };
 }
 
-module.exports = { ports, envProblems, signInSecrets, profileHealth, identityIn };
+module.exports = { ports, envProblems, signInSecrets, termsNotes, profileHealth, identityIn };

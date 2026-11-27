@@ -16,7 +16,7 @@
  *      a board that shows the account holder must show this applicant (else wrong-person)
  *   8. what to do next
  *
- * Prints { ok, applicant, checks: [{ check, ok, detail }], fix, personMustDo, next }
+ * Prints { ok, applicant, checks: [{ check, ok, detail }], fix, notes?, personMustDo, next }
  * (plus stop and error when it stopped). Exit 0, or 3 when it stopped or a
  * person must do something first (it then also plays a sound and shows a
  * desktop notification, lib/notify.js). Do the `fix` items yourself; tell the
@@ -77,6 +77,7 @@ async function main() {
   const personMustDo = [];
   let stopCode = null, stopError = null, error = null;
   let id = null, profile = null;
+  let notes = []; // not problems: e.g. boards whose terms no person has reviewed
 
   const finish = () => {
     const ok = !stopCode && !error && !personMustDo.length;
@@ -93,7 +94,7 @@ async function main() {
       if (fix.length) next = `Do the fix items first, then ${next}`;
     }
     const pm = personMustDo.join(' ') || null;
-    out({ ok, applicant: id, checks, fix, personMustDo: pm, next,
+    out({ ok, applicant: id, checks, fix, ...(notes.length ? { notes } : {}), personMustDo: pm, next,
       ...(stopCode ? { stop: stopCode, error: stopError } : error ? { error } : {}) });
     if (pm) notify(pm, { profile });
     process.exitCode = ok ? 0 : 3;
@@ -118,6 +119,7 @@ async function main() {
   checks.push({ check: 'profile', ok: health.problems.length === 0,
     detail: health.problems.length ? `${health.problems.length} problem(s), listed under fix` : 'no problems' });
   fix.push(...health.problems);
+  notes = health.notes || [];
 
   // 4. Guards
   const summary = Guards.summary(paths, { profile });

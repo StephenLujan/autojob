@@ -6,6 +6,8 @@ module.exports = {
   id: 'indeed',
   name: 'Indeed',
   hosts: ['indeed.com'],
+  // Filled in by a person who read the terms (adding-a-job-board.md step 1); not reviewed yet.
+  terms: { url: null, reviewed: null, permitted: null },
 
   accountUrl: 'https://myjobs.indeed.com/',
   signedOutUrl: /secure\.indeed\.com\/(auth|account)/i,

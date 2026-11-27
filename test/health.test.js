@@ -49,7 +49,8 @@ test('profileHealth returns health only: no policies, commute or search', () => 
   fs.writeFileSync(path.join(dir, 'jobs', 'jobs.json'), '[{"jobId":"mwejobs:1"},{"jobId":"mwejobs:2"}]');
   try {
     const h = Health.profileHealth(id);
-    assert.deepEqual(Object.keys(h).sort(), ['boards', 'cdpPort', 'jobsTracked', 'problems', 'secrets', 'unknown']);
+    assert.deepEqual(Object.keys(h).sort(), ['boards', 'cdpPort', 'jobsTracked', 'notes', 'problems', 'secrets', 'unknown']);
+    assert.ok(h.notes.some(n => /Terms of use not reviewed for: mwejobs\./.test(n)), JSON.stringify(h.notes));
     assert.equal(h.cdpPort, 19777);
     assert.equal(h.jobsTracked, 2);
     assert.deepEqual(h.boards.enabled, ['mwejobs']);

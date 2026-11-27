@@ -20,6 +20,8 @@ module.exports = {
   id: 'mwejobs',
   name: 'MWEJobs',
   hosts: ['mwejobs.maryland.gov'],
+  // Filled in by a person who read the terms (adding-a-job-board.md step 1); not reviewed yet.
+  terms: { url: null, reviewed: null, permitted: null },
 
   loginUrl: 'https://mwejobs.maryland.gov/vosnet/LoginIntro2.aspx',
   accountUrl: 'https://mwejobs.maryland.gov/vosnet/jobbanks/jobsearchcriteriaquick.aspx',

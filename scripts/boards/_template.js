@@ -71,6 +71,11 @@ module.exports = {
   // for 24 h, or until the applicant's .env changes.
   // loginFailedText: /incorrect (?:user ?name|password)/i,
 
+  // The board's terms of use, filled in by a PERSON who read them (adding-a-job-board.md
+  // step 1), never by an agent: the URL, the date they read it, and in a few words
+  // what automated use the terms permit. Until `reviewed` is set, applicant.js show
+  // and start.js list this board under notes.
+  terms: { url: null, reviewed: null, permitted: null },
   // IN-PAGE: read result cards on the current results page.
   // Return [{ nativeId, title, company, location, salary, url }]; nativeId is required.
   // Optional extra fields are stored on the job as-is, e.g.:

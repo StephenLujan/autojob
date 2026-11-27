@@ -48,6 +48,7 @@ function show(id, full) {
     jobsTracked: h.jobsTracked,
     secrets: h.secrets,
     problems: h.problems,
+    ...(h.notes.length ? { notes: h.notes } : {}),
     unknownAskWhenNeeded: h.unknown,
   });
 }
