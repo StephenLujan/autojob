@@ -122,14 +122,18 @@ switch (cmd) {
     if (!arg || !A.ID_RE.test(arg)) { out({ ok: false, error: 'usage: applicant.js new <id>   (lowercase letters, digits, hyphens; e.g. jane-doe)' }); process.exit(1); }
     const dest = A.applicantPaths(arg).dir;
     if (fs.existsSync(dest)) { out({ ok: false, error: `${dest} already exists` }); process.exit(1); }
-    copyTemplate(dest);
+    // Ports in use before the copy: the new folder's template port must not count as taken.
     const used = new Set(Object.values(ports()).filter(Boolean));
+    copyTemplate(dest);
+    A.restrictPermissions(dest);
     let port = A.DEFAULT_CDP_PORT;
     while (used.has(port)) port++;
     const profileFile = A.applicantPaths(arg).profile;
     fs.writeFileSync(profileFile, fs.readFileSync(profileFile, 'utf8').replace(/cdpPort:\s*\d+/, `cdpPort: ${port}`));
     fs.writeFileSync(A.ACTIVE_FILE, arg + '\n');
     out({ ok: true, created: dest, active: arg, cdpPort: port,
+      ...(process.platform === 'win32' ? { permissionsNote:
+        `Windows: to limit this folder to the current account, run in PowerShell (with the person's OK): icacls "${dest}" /inheritance:r /grant:r "${process.env.USERNAME || '<your Windows user name>'}:(OI)(CI)F"` } : {}),
       next: [
         `Put the resume PDF in ${dest}`,
         'node scripts/extract_resume.js, then structure resume.md and run: node scripts/extract_resume.js --check',

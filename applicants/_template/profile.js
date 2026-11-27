@@ -173,5 +173,5 @@ module.exports = {
   // ── Browser ──────────────────────────────────────────────────────────
   // Each applicant needs a DIFFERENT port so two people's Chrome logins can
   // never be confused. `applicant.js new` picks a free one.
-  browser: { cdpPort: 9222 },
+  browser: { cdpPort: 9300 },
 };

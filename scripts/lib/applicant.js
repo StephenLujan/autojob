@@ -18,7 +18,7 @@ const TEMPLATE_DIR = path.join(APPLICANTS_DIR, '_template');
 const ACTIVE_FILE = path.join(APPLICANTS_DIR, '.active');
 const ROOT_ENV_FILE = path.join(ROOT, '.env');
 const ID_RE = /^[a-z0-9][a-z0-9-]*$/;
-const DEFAULT_CDP_PORT = 9222;
+const DEFAULT_CDP_PORT = 9300; // first port `applicant.js new` tries; away from Chrome's usual 9222
 
 function listApplicants() {
   if (!fs.existsSync(APPLICANTS_DIR)) return [];
@@ -83,6 +83,18 @@ function applicantPaths(id) {
     jobs: path.join(jobsDir, 'jobs.json'),
     applyLog: path.join(jobsDir, 'apply_log.json'),
   };
+}
+
+/**
+ * Owner-only access: 700 on the applicant folder, 600 on .env and private.js.
+ * Each chmod is best-effort (a missing file or a filesystem without modes is fine).
+ * On Windows, chmod doesn't change folder ACLs; applicant.js prints an icacls command instead.
+ */
+function restrictPermissions(dir) {
+  try { fs.chmodSync(dir, 0o700); } catch {}
+  for (const name of ['.env', 'private.js']) {
+    try { fs.chmodSync(path.join(dir, name), 0o600); } catch {}
+  }
 }
 
 function loadProfile(id) {
@@ -357,5 +369,5 @@ module.exports = {
   validateFilterOptions,
   ROOT, APPLICANTS_DIR, TEMPLATE_DIR, ACTIVE_FILE, ROOT_ENV_FILE, ID_RE, DEFAULT_CDP_PORT,
   listApplicants, readActiveFile, takeApplicantFlag, resolveApplicantId,
-  applicantPaths, loadProfile, loadEnv, cdpPort, cdpUrl, resumePath, localDate,
+  applicantPaths, restrictPermissions, loadProfile, loadEnv, cdpPort, cdpUrl, resumePath, localDate,
 };

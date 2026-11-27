@@ -55,7 +55,13 @@ their OK before installing any program on their computer.
 
 1. **Create the folder.** Pick an id like `jane-doe` (lowercase, hyphens) and run
    `node scripts/applicant.js new <id>`. This copies `applicants/_template/`, picks a
-   Chrome port no other applicant uses, and makes the new applicant active.
+   Chrome port no other applicant uses (from 9300 up), and makes the new applicant
+   active. It limits the folder to the owner (700, and 600 on `.env` and
+   `private.js`).
+   - **Windows:** file modes don't protect folders there. The output has a
+     `permissionsNote` with an `icacls` command. It removes inherited access and
+     gives only the person's own account full control. Explain that, and with
+     their OK run it in PowerShell. (This command is untested.)
 2. **Get the resume.** Ask the user for the file and copy it into
    `applicants/<id>/`. Employers see the filename, so prefer
    "Firstname Lastname Resume.pdf". A Word file must be exported to PDF first.
