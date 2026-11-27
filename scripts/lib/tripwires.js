@@ -29,6 +29,10 @@ const PATTERNS = {
   // 60 characters of an AI term). "if you are an AI/a bot/…" matches on its own.
   aiTerm: { source: String.raw`artificial intelligence|\bA\.I\.|\bAI\b|chatgpt|\bgpt\b|generative|\bllm\b|language model|automated (?:tools|assistants|software)|\bbot\b`, flags: 'gi' },
   aiNegation: { source: String.raw`\bnot\b|\bno\b|\bnever\b|\bwon['’]?t\b|\bwill not\b|\bdid not\b|\bdidn['’]?t\b|\bwithout\b|\bprohibit\w*|\bforbidden\b|\bmay not\b|\bnot (?:allowed|permitted)\b`, flags: 'gi' },
+  // A bare "no" counts as a negation only when its clause also has one of these
+  // verbs ("no AI tools were used"), so the truthful "No" to "Do you have
+  // experience with generative AI tools?" is not read as an attestation.
+  aiUseVerb: { source: String.raw`\b(?:use[ds]?|using|assist(?:s|ed|ing|ance)?|writ(?:e|es|ten|ing)|wrote|generat(?:e|es|ed|ing)|draft(?:s|ed|ing)?)\b`, flags: 'i' },
   aiIfYouAre: { source: String.raw`if you(?:['’]re| are)\s+(?:an?\s+)?(?:ai|a\.i\.|bot|robot|language model|llm|chatbot|machine|large language model)`, flags: 'i' },
   eeo: { source: String.raw`\b(?:gender|sex|race|racial|ethnicity|ethnic|hispanic|latino|latina|latinx|veteran|disability|disabled|sexual orientation|transgender|pronouns?)\b`, flags: 'i' },
   decline: { source: String.raw`\b(?:decline|prefer not|rather not|(?:do ?n['’]?t|do not) (?:wish|want)|choose not|not to (?:answer|disclose|respond|self[- ]?identify|say|specify)|no answer)\b`, flags: 'i' },
@@ -47,15 +51,21 @@ function isSubmitLike(text) { return rx(PATTERNS.submitLike, 'i').test(String(te
 
 /**
  * A promise not to use AI to complete the application. True when "if you are
- * an AI…" appears, or a negation is within 60 characters of an AI term.
+ * an AI…" appears, or a negation is within 60 characters of an AI term. A bare
+ * "no" is a negation only when its clause (text between . ; ! ? or a line break)
+ * has a use verb (PATTERNS.aiUseVerb).
  * Plain disclosures ("AI reviews applications; a human decides") do not match.
  */
 function isAiAttestation(text) {
-  const s = String(text || '');
+  // "A.I." becomes "AI" so its periods don't split a clause.
+  const s = String(text || '').replace(/\bA\.I\./gi, 'AI');
   if (rx(PATTERNS.aiIfYouAre).test(s)) return true;
   const ai = [...s.matchAll(rx(PATTERNS.aiTerm))].map(m => [m.index, m.index + m[0].length]);
   if (!ai.length) return false;
-  const neg = [...s.matchAll(rx(PATTERNS.aiNegation))].map(m => [m.index, m.index + m[0].length]);
+  const clauseAt = i => s.slice(s.slice(0, i).search(/[^.;!?\n]*$/), i) + s.slice(i).match(/^[^.;!?\n]*/)[0];
+  const neg = [...s.matchAll(rx(PATTERNS.aiNegation))]
+    .filter(m => m[0].toLowerCase() !== 'no' || rx(PATTERNS.aiUseVerb).test(clauseAt(m.index)))
+    .map(m => [m.index, m.index + m[0].length]);
   for (const [as, ae] of ai) for (const [ns, ne] of neg) {
     if (Math.max(0, Math.max(as, ns) - Math.min(ae, ne)) <= 60) return true;
   }

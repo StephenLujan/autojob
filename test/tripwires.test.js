@@ -113,6 +113,22 @@ test('clickRefusal: submit-like, AI in own text, and EEO only for a choice with 
   // A plain button whose SURROUNDING page mentions EEO is not refused (not a choice).
   assert.equal(T.clickRefusal({ text: 'Next', questionLabel: 'Gender', isChoice: false }, { eeo: 'decline' }), null);
 });
+test('clickRefusal: the truthful "No" to an AI-experience select is allowed; "No" to "did you use AI" is not', () => {
+  // A select or combobox carries its question in its own label.
+  const pick = (label, option) => T.clickRefusal({ text: option, label, isChoice: true }, {});
+  for (const [label, option] of [
+    ['Do you have experience with generative AI tools?', 'No'],
+    ['Do you have experience with generative AI tools?', 'Yes'],
+    ['Have you worked with ChatGPT or other LLMs?', 'No'],
+    ['Years of AI/ML experience', 'No experience'],
+    ['Experience with A.I. platforms', 'No'],
+  ]) assert.equal(pick(label, option), null, `${label} -> ${option}`);
+  for (const [label, option] of [
+    ['Did you use AI to complete this application?', 'No'],
+    ['I certify that I will not use AI tools to complete this application', 'Yes'],
+  ]) assert.equal((pick(label, option) || {}).stop, 'ai-attestation', `${label} -> ${option}`);
+  assert.equal(T.isAiAttestation('I confirm no A.I. tools were used'), true);
+});
 
 test('fillRefusal: a signature typed field under ask', () => {
   assert.equal(T.fillRefusal({ label: 'Signature', tag: 'input' }, { typedSignature: 'ask' }).stop, 'signature');
