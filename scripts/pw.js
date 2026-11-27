@@ -956,10 +956,14 @@ async function main() {
       try { merged = S.withJobsLock(ctx.paths, () => S.addJobs(ctx.paths, board, cards, { foundVia: safeUrl(page) })); }
       catch (e) { if (e instanceof Locks.LockBusyError) { result = Stops.stop('busy', e.message); break; } throw e; }
       const { added, total } = merged;
+      const morePages = cards.length > 0 && !!board.nextPageSelector && await page.evaluate(sel => { const el = document.querySelector(sel); return !!el && !el.closest('.disabled') && el.getAttribute('aria-disabled') !== 'true'; }, board.nextPageSelector).catch(() => false);
       result = { ok:true, board: board.id, scraped: cards.length, added: added.length, total,
         addedJobs: added.map(j => ({ jobId:j.jobId, title:j.title, company:j.company, location:j.location,
           ...(j.possibleDuplicateOf ? { possibleDuplicateOf: j.possibleDuplicateOf } : {}) })),
-        ...(cards.length === 0 ? { hint:'No cards found. Results may still be loading (wait and retry), an anti-bot page may be showing (read), or the board layout changed (update extractCards in the board module).' } : {}) };
+        ...(cards.length === 0 ? { hint:'No cards found. Results may still be loading (wait and retry), an anti-bot page may be showing (read), or the board layout changed (update extractCards in the board module).' } : {}),
+        ...(cards.length ? { next: morePages
+          ? `node scripts/pw.js nextPage ${board.id}, then node scripts/pw.js extractJobs ${board.id} (2–3 pages per search)`
+          : 'When every search is done: node scripts/screen_jobs.js --skip (or node scripts/run_search.js --steps screen,addresses,commute)' } : {}) };
       break;
     }
 

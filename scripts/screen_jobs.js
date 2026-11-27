@@ -17,13 +17,14 @@ const Screening = require('./lib/screening');
 const Locks = require('./lib/locks');
 
 const ctx = getContext();
+const NEXT = 'node scripts/jobs.js list --status new';
 const { out } = require('./lib/out');
 
 function main() {
   const args = ctx.argv;
   const filters = Filters.enabledFor(ctx.profile);
   if (!filters.length) {
-    out({ ok: true, applicant: ctx.id, message: 'No screening filters enabled (profile.search.filters is empty). Nothing to do.', available: Filters.ids() });
+    out({ ok: true, applicant: ctx.id, message: 'No screening filters enabled (profile.search.filters is empty). Nothing to do.', available: Filters.ids(), next: NEXT });
     return;
   }
   const all = args.includes('--all');
@@ -50,6 +51,7 @@ function main() {
     }
   }
   if (picks.length) console.log(doSkip ? `\nSkipped ${picks.length} flagged job(s).` : `\n${picks.length} flagged job(s) still new; run with --skip to mark them skipped.`);
+  console.log(`\nNext: ${NEXT} (mark obvious misfits skipped)`);
 }
 
 main();

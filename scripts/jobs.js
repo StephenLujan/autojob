@@ -8,6 +8,7 @@
  *   node scripts/jobs.js list [--status s1,s2] [--board id] [--reachable] [--followups] [--limit N | --all]
  *                                                     first 25 matching jobs unless --limit N or --all
  *   node scripts/jobs.js stats
+ *   node scripts/jobs.js status                     plain sentences: the shortlist, what's next, paused boards
  *   node scripts/jobs.js show <jobId>
  *   node scripts/jobs.js shortlist <jobId> [<jobId> ...]   mark shortlisted, ranked in the order given
  *   node scripts/jobs.js set <jobId> <status> [--note "..."] [--ats-type T] [--ats-url U] [--req-id R] [--method M]
@@ -44,6 +45,8 @@ const Answerlog = require('./lib/answerlog');
 const Stops = require('./lib/stops');
 const Locks = require('./lib/locks');
 const Ats = require('./lib/ats');
+const Guards = require('./lib/guards');
+const Boards = require('./lib/boards');
 
 let ctx; // set in main(), so requiring this file for tests has no side effects
 const { out } = require('./lib/out');
@@ -125,6 +128,82 @@ const unconfirmedHint = j =>
   `Confirmed: node scripts/jobs.js set ${j.jobId} applied --method "<how it was sent>". ` +
   `Not sent (the applicant confirms): node scripts/jobs.js set ${j.jobId} applying:form-filled --note "<what the applicant said>".`;
 
+/**
+ * What to work on now, in `jobs.js next` order: an unconfirmed Submit, then a pending
+ * follow-up, then a job mid-application, then the best shortlisted job.
+ * -> { kind: 'unconfirmed'|'followup'|'applying'|'shortlisted'|null, job, followUp?, counts }
+ */
+function pickNext(jobs) {
+  const uniq = S.uniqueJobs(jobs);
+  const follow = S.pendingFollowUps(jobs);
+  const unconfirmed = uniq.filter(j => S.statusOf(j) === 'submitted-unconfirmed');
+  const inProgress = uniq.filter(j => S.statusOf(j).startsWith('applying:'));
+  const queue = uniq.filter(j => S.statusOf(j) === 'shortlisted')
+    .sort((a, b) => (b.shortlistDate || '').localeCompare(a.shortlistDate || '') ||
+      (a.shortlistRank ?? 999) - (b.shortlistRank ?? 999));
+  const counts = { submittedUnconfirmed: unconfirmed.length, followUps: follow.length, inProgress: inProgress.length, shortlisted: queue.length };
+  if (unconfirmed.length) return { kind: 'unconfirmed', job: unconfirmed[0], counts };
+  if (follow.length) return { kind: 'followup', job: follow[0].job, followUp: follow[0].followUp, counts };
+  if (inProgress.length) return { kind: 'applying', job: inProgress[0], counts };
+  if (queue.length) return { kind: 'shortlisted', job: queue[0], counts };
+  return { kind: null, job: null, counts };
+}
+
+/** The `next` hint after `jobs.js set <jobId> <to>` (job is the record after the change). */
+function nextHint(job, to, read) {
+  const id = job.jobId;
+  if (to === 'applying:reached-ats') {
+    const doc = read || (job.ats && (Ats.docFor(job.ats.type) || (job.ats.url && Ats.forUrl(job.ats.url).doc))) || `.kiro/steering/board-${job.board}.md`;
+    return `Read ${doc} (only that file), then fill the form page by page: scan, fillKnown, then fillPlan or single fills, then advance. When every page is filled: node scripts/jobs.js set ${id} applying:form-filled`;
+  }
+  if (to === 'applying:form-filled') {
+    return `node scripts/pw.js screenshot --review ${id}, then node scripts/jobs.js review ${id} (show it word for word), ` +
+      `then node scripts/jobs.js approve ${id} --note "<what the applicant said>", then node scripts/pw.js submit ${id} "<Submit button text>"`;
+  }
+  if (to === 'submitted-unconfirmed') {
+    return `Confirm the success page (read or screenshot), then node scripts/jobs.js set ${id} applied --method "<how>". Never click Submit again.`;
+  }
+  if (to === 'applied') {
+    const pending = (job.followUps || []).filter(f => f.state === 'pending');
+    if (pending.length) {
+      const f = pending[0];
+      return `Follow-up now: ${f.label}. Then node scripts/jobs.js followup ${id} ${f.id} done --note "<what you did>".`;
+    }
+    return 'node scripts/jobs.js next';
+  }
+  if (S.CLOSED.has(to)) return 'node scripts/jobs.js next';
+  return null;
+}
+
+const SHORTLIST_NEXT = 'node scripts/verify_shortlist.js, then write the shortlist file (job-search.md step 9)';
+
+/**
+ * `jobs.js status`: plain sentences for the user, e.g. "Stephen Lujan: 4 jobs on the
+ * shortlist; next is Software Engineer at X (MWEJobs). 1 follow-up pending. Indeed is
+ * paused until 14:35 (anti-bot check)." guards: a Guards.summary() result.
+ */
+function statusText({ name, jobs, guards, nameOf = id => id, now } = {}) {
+  const uniq = S.uniqueJobs(jobs || []);
+  const p = pickNext(jobs || []);
+  const where = j => `${j.title} at ${j.company} (${nameOf(j.board)})`;
+  const onList = p.counts.shortlisted + p.counts.inProgress + p.counts.submittedUnconfirmed;
+  const parts = [];
+  const head = onList ? `${name}: ${onList} job${onList === 1 ? '' : 's'} on the shortlist` : `${name}: the shortlist is empty`;
+  if (p.kind === 'unconfirmed') parts.push(`${head}; next is confirming the Submit for ${where(p.job)}.`);
+  else if (p.kind === 'followup') parts.push(`${head}; next is the ${p.followUp.id} follow-up for ${where(p.job)}.`);
+  else if (p.kind === 'applying') parts.push(`${head}; next is ${where(p.job)}, already started (${S.statusOf(p.job)}).`);
+  else if (p.kind === 'shortlisted') parts.push(`${head}; next is ${where(p.job)}.`);
+  else {
+    const fresh = uniq.filter(j => S.statusOf(j) === 'new').length;
+    parts.push(`${head}.${fresh ? ` ${fresh} new job${fresh === 1 ? '' : 's'} to review.` : ''}`);
+  }
+  if (p.counts.followUps) parts.push(`${p.counts.followUps} follow-up${p.counts.followUps === 1 ? '' : 's'} pending.`);
+  parts.push(...Guards.summarySentences(guards || {}, { nameOf, now }));
+  return parts.join(' ');
+}
+
+const boardName = id => { try { return Boards.get(id).name; } catch { return id || 'unknown board'; } };
+
 function main() {
   ctx = getContext();
   const argv = [...ctx.argv];
@@ -135,40 +214,41 @@ function main() {
 
   switch (cmd) {
     case 'next': {
-      const uniq = S.uniqueJobs(jobs);
-      const follow = S.pendingFollowUps(jobs);
+      const p = pickNext(jobs);
       // First: a Submit that was clicked but never confirmed. Settle it before anything else.
-      const unconfirmed = uniq.filter(j => S.statusOf(j) === 'submitted-unconfirmed');
-      if (unconfirmed.length) {
-        const job = unconfirmed[0];
+      if (p.kind === 'unconfirmed') {
+        const job = p.job;
         out({ ok: true, applicant: ctx.id, next: brief(job), hint: unconfirmedHint(job),
-          remaining: { submittedUnconfirmed: unconfirmed.length, followUps: follow.length } });
+          remaining: { submittedUnconfirmed: p.counts.submittedUnconfirmed, followUps: p.counts.followUps } });
         return;
       }
-      if (follow.length) {
-        const { job, followUp } = follow[0];
+      if (p.kind === 'followup') {
+        const { job, followUp } = p;
         out({
           ok: true, applicant: ctx.id,
           next: brief(job),
           followUp,
           hint: `Already APPLIED (${job.appliedDate || 'date unknown'}). Do NOT apply again. Finish this follow-up first: ${followUp.label}. ` +
             `Then: node scripts/jobs.js followup ${job.jobId} ${followUp.id} done --note "..." (or not-needed / not-possible with a reason).`,
-          remaining: { followUps: follow.length },
+          remaining: { followUps: p.counts.followUps },
         });
         return;
       }
-      const inProgress = uniq.filter(j => S.statusOf(j).startsWith('applying:'));
-      const queue = uniq.filter(j => S.statusOf(j) === 'shortlisted')
-        .sort((a, b) => (b.shortlistDate || '').localeCompare(a.shortlistDate || '') ||
-          (a.shortlistRank ?? 999) - (b.shortlistRank ?? 999));
-      const pick = inProgress[0] || queue[0];
+      const pick = p.job;
       if (!pick) { out({ ok: true, applicant: ctx.id, next: null, message: 'Shortlist is empty: nothing to apply to. Build a new shortlist (TASK 1).' }); return; }
       out({
         ok: true, applicant: ctx.id,
         next: brief(pick),
         hint: RESUME_HINT[S.statusOf(pick)],
-        remaining: { inProgress: inProgress.length, shortlisted: queue.length },
+        remaining: { inProgress: p.counts.inProgress, shortlisted: p.counts.shortlisted },
       });
+      return;
+    }
+
+    case 'status': {
+      // Plain sentences for the user (no JSON).
+      const name = `${ctx.profile.firstName || ''} ${ctx.profile.lastName || ''}`.trim() || ctx.id;
+      console.log(statusText({ name, jobs, guards: Guards.summary(ctx.paths, { profile: ctx.profile }), nameOf: boardName }));
       return;
     }
 
@@ -231,7 +311,8 @@ function main() {
         if (twins.length) possibleDuplicates.push({ jobId: id, sameAs: twins.map(t => `${t.jobId} (${S.statusOf(t)})`) });
       });
       out({ ok: refused.length === 0, shortlisted: done, refused,
-        ...(possibleDuplicates.length ? { possibleDuplicates, duplicateHint: 'Same title, company and city as a job already in play (often the same posting on two boards, or a repost). Open both; if it is the same job at the same site, set one to skipped with --note "duplicate of <jobId>".' } : {}) });
+        ...(possibleDuplicates.length ? { possibleDuplicates, duplicateHint: 'Same title, company and city as a job already in play (often the same posting on two boards, or a repost). Open both; if it is the same job at the same site, set one to skipped with --note "duplicate of <jobId>".' } : {}),
+        ...(done.length ? { next: SHORTLIST_NEXT } : {}) });
       return;
     }
 
@@ -247,9 +328,12 @@ function main() {
       if (atsInfo.error) { out({ ok: false, error: atsInfo.error }); process.exit(1); }
       try {
         const r = S.setStatus(ctx.paths, jobs, id, status, { note, ats: atsInfo.ats, method });
+        const hint = nextHint(r.job, status, atsInfo.read);
         out({ ok: true, jobId: id, from: r.from, to: status, title: r.job.title, company: r.job.company,
           shortlistUpdated: r.shortlistFile || 'no matching shortlist row (fine if this job is not on a shortlist)',
-          ...(atsInfo.read ? { read: atsInfo.read } : {}), ...(atsInfo.check ? { check: atsInfo.check } : {}) });
+          ...(atsInfo.read ? { read: atsInfo.read } : {}), ...(atsInfo.check ? { check: atsInfo.check } : {}),
+          ...(r.job.followUps && r.job.followUps.length && status === 'applied' ? { followUps: r.job.followUps } : {}),
+          ...(hint ? { next: hint } : {}) });
       } catch (e) {
         out({ ok: false, error: e.message });
         process.exit(1);
@@ -337,10 +421,10 @@ function main() {
     }
 
     default:
-      out({ ok: false, error: `unknown command "${cmd || ''}"`, usage: 'next | list | stats | show <id> | shortlist <ids...> | set <id> <status> | annotate <id> ... | followup <id> <followUpId> <state> | text <id> [--file <path>] | review <id> | approve <id> --note "..."' });
+      out({ ok: false, error: `unknown command "${cmd || ''}"`, usage: 'next | list | stats | status | show <id> | shortlist <ids...> | set <id> <status> | annotate <id> ... | followup <id> <followUpId> <state> | text <id> [--file <path>] | review <id> | approve <id> --note "..."' });
       process.exit(1);
   }
 }
 
 if (require.main === module) main();
-module.exports = { commuteBadge, commuteStats };
+module.exports = { commuteBadge, commuteStats, pickNext, nextHint, statusText, SHORTLIST_NEXT };
