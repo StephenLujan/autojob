@@ -119,12 +119,15 @@ blindly re-clicking "Continue" into a validation error it couldn't see.
    (contact, work authorization from `answers.workAuthStatus`, EEO by policy,
    unchecking marketing, and an exact `skills.paid` name with numeric years) and
    reports `filled`, `left` (with a reason) and `honeypots`. It never navigates,
-   clicks a button, or overwrites a differing prefilled value. It needs the job
+   clicks a button, or overwrites a differing prefilled value. It leaves consents,
+   signatures, references, essays and anything a tripwire refuses. It needs the job
    to be `applying:*` (set it first, else stop `no-application`). Every value it
    fills goes to the per-job answers log that STEP 4 reviews.
 3. Decide the fields it `left` from the sources (never fabricate), then fill them:
    - Several at once: write a JSON plan (`{ host, fingerprint, fields: [{ field,
-     value, source }] }`, the `fingerprint` from the latest `scan`) with your file
+     value, source, kind? }] }`, the `fingerprint` from the latest `scan`; set
+     `kind` to `legal-consent`, `reference` or `essay` when the label doesn't
+     make that plain, so the review lists it under "Needs your OK") with your file
      tool under `applicants/<id>/jobs/plans/`, named after the job's id on its
      board (the part after `<board>:`) and the page, e.g.
      `plans/adc47613790761af-page2.json`, so `applicant.js cleanup` can find it.
