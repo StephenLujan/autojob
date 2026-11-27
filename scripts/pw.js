@@ -35,6 +35,8 @@
  *   node scripts/pw.js comboPick "<css>" "<option>"         same, via in-page events
  *   node scripts/pw.js upload [path] [input-css]            file input; default = the applicant's resume.
  *                                                       Only documents inside applicants/<id>/ (stop upload-outside)
+ *   node scripts/pw.js fillPlan <file>                      fill the current page from a JSON plan (inside the
+ *                                                       applicant folder); refuses a wrong host or a stale fingerprint
  *   node scripts/pw.js fillKnown                            fill only the fields answerable without judgement
  *                                                       (contact, work auth, EEO by policy, marketing, exact-skill years);
  *                                                       no navigation, no Submit; needs an applying:* job
@@ -98,6 +100,7 @@ const Locks = require('./lib/locks');
 const Guards = require('./lib/guards');
 const Answerlog = require('./lib/answerlog');
 const Answers = require('./lib/answers');
+const Fillplan = require('./lib/fillplan');
 
 const ctx = getContext();
 
@@ -470,6 +473,7 @@ async function main() {
     case 'scan': {
       const frames = frameTarget ? [] : listFrames(page);
       result = { ok:true, url: safeUrl(page), ...(frameTarget ? { frame: target.url() } : {}), ...(await scan(target)) };
+      result.fingerprint = Fillplan.fingerprint(safeUrl(page), result.heading, result.fields);
       if (frames.length) {
         result.frames = frames;
         result.frameHint = 'This page has iframes. If the form fields you expect are missing, re-run with --frame "<url part or iframe css>".';
@@ -939,6 +943,49 @@ async function main() {
       break;
     }
 
+    case 'fillPlan': {
+      // Fill a page from a JSON plan the agent wrote (so page text isn't shell-quoted).
+      const planArg = arg1;
+      if (!planArg) { result = { ok:false, error:'usage: pw.js fillPlan <plan file inside the applicant folder>' }; break; }
+      let real;
+      try { real = fs.realpathSync(path.isAbsolute(planArg) ? planArg : path.join(ctx.paths.dir, planArg)); }
+      catch { result = { ok:false, error:`plan file not found: ${planArg}` }; break; }
+      let dirReal; try { dirReal = fs.realpathSync(ctx.paths.dir); } catch { dirReal = ctx.paths.dir; }
+      const rel = path.relative(dirReal, real);
+      if (rel.startsWith('..') || path.isAbsolute(rel)) { result = { ok:false, error:`the plan file must be inside applicants/${ctx.id}/` }; break; }
+      let plan;
+      try { plan = JSON.parse(fs.readFileSync(real, 'utf8')); } catch (e) { result = { ok:false, error:`plan file is not valid JSON: ${e.message}` }; break; }
+      const verrs = Fillplan.validatePlan(plan);
+      if (verrs.length) { result = { ok:false, error:'invalid plan', problems: verrs }; break; }
+      const pageHost = Fillplan.hostOf(safeUrl(page));
+      if (Fillplan.hostOf(plan.host) !== pageHost) { result = Stops.stop('wrong-page', `the plan is for host "${plan.host}" but the page is "${pageHost}".`); break; }
+      const sc = await scan(target);
+      const fp = Fillplan.fingerprint(safeUrl(page), sc.heading, sc.fields);
+      if (plan.fingerprint !== fp) { result = Stops.stop('page-changed', 'The page changed since the scan this plan was written from. Run scan and update the plan.'); break; }
+      const secretSet = secrets();
+      const policies = ctx.profile.policies || {};
+      const changed = [], unchanged = [], errors = [], logEntries = [];
+      for (const f of plan.fields) {
+        const name = f.field.id || f.field.name || f.field.label;
+        if (Redact.redactValue(String(f.value), secretSet) === Redact.REDACTED) { errors.push({ field: name, error: 'the value equals a secret or private value; use fillSecret or fillPrivate' }); continue; }
+        const loc = await target.evaluate(fillPlanLocate, f.field);
+        if (!loc.found) { errors.push({ field: name, error: loc.ambiguous ? 'the label matches more than one field' : 'no matching field' }); continue; }
+        const d = await describeTagged(target, submitSelsFor(page)).catch(() => ({ found: false }));
+        const isChoice = loc.control === 'select' || loc.control === 'radio' || loc.control === 'checkbox';
+        const refusal = isChoice
+          ? Tripwires.clickRefusal({ text: String(f.value), label: (d && d.label) || '', questionLabel: (d && d.questionLabel) || '', isChoice: true }, policies)
+          : Tripwires.fillRefusal({ label: (d && d.label) || '', value: String(f.value), tag: (d && d.tag) || loc.tag }, policies);
+        if (refusal) { errors.push({ field: name, error: refusal.error, stop: refusal.stop }); continue; }
+        const res = await target.evaluate(fillPlanApply, { control: loc.control, value: f.value });
+        if (res.error) { errors.push({ field: name, error: res.error }); continue; }
+        (res.changed ? changed : unchanged).push({ field: name, source: f.source });
+        logEntries.push({ kind: 'answer', action: 'fillPlan', field: name, value: String(f.value), source: f.source, fieldKind: f.kind || null });
+      }
+      result = { ok: errors.length === 0, changed, unchanged, errors };
+      result._log = logEntries;
+      break;
+    }
+
     case 'fillKnown': {
       // One pass over the current page: fill only the fields the answers library
       // can source without judgement. No navigation, no Next/Submit, no retry.
@@ -1188,6 +1235,58 @@ function fillKnownApply(list) {
     out.push({ idx: d.idx, done: false, reason: 'unhandled' });
   }
   return out;
+}
+
+/**
+ * In-page locate for fillPlan: find a field by exact id, then exact name, then a
+ * unique case-insensitive <label> text. Tags it (data-autojob-tw for the tripwire
+ * read, data-autojob-fp for the apply) and returns its control kind. Self-contained.
+ */
+function fillPlanLocate(sel) {
+  const norm = s => (s || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  let el = null, ambiguous = false;
+  if (sel.id) el = document.getElementById(sel.id);
+  if (!el && sel.name) { const bn = Array.from(document.getElementsByName(sel.name)).filter(e => ['input', 'select', 'textarea'].includes(e.tagName.toLowerCase())); if (bn.length) el = bn[0]; }
+  if (!el && sel.label) {
+    const want = norm(sel.label); const hits = [];
+    for (const l of Array.from(document.querySelectorAll('label'))) {
+      if (norm(l.innerText) !== want) continue;
+      let t = null; if (l.htmlFor) t = document.getElementById(l.htmlFor); if (!t) t = l.querySelector('input,select,textarea');
+      if (t && !hits.includes(t)) hits.push(t);
+    }
+    if (hits.length === 1) el = hits[0]; else if (hits.length > 1) ambiguous = true;
+  }
+  if (!el) return { found: false, ambiguous };
+  el.setAttribute('data-autojob-tw', '1'); el.setAttribute('data-autojob-fp', '1');
+  const tag = el.tagName.toLowerCase(); const type = (el.type || '').toLowerCase();
+  let control = 'other';
+  if (tag === 'select') control = 'select';
+  else if (tag === 'textarea') control = 'text';
+  else if (tag === 'input') control = type === 'radio' ? 'radio' : type === 'checkbox' ? 'checkbox'
+    : ['text', 'email', 'tel', 'url', 'search', 'number', 'date', 'password', 'month', 'week', 'time', ''].includes(type) ? 'text' : 'other';
+  return { found: true, ambiguous: false, control, tag, type };
+}
+
+/** In-page apply for fillPlan: set the tagged field's value exactly once. Self-contained. */
+function fillPlanApply(arg) {
+  const norm = s => (s || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  const el = document.querySelector('[data-autojob-fp="1"]');
+  if (!el) return { error: 'the field was lost before filling' };
+  el.removeAttribute('data-autojob-fp');
+  const setVal = (e, v) => { const proto = e.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype; Object.getOwnPropertyDescriptor(proto, 'value').set.call(e, v); e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); };
+  const v = arg.value;
+  if (arg.control === 'checkbox') { const want = v === true || /^(true|yes|on|1|checked)$/i.test(String(v)); const before = !!el.checked; if (!!el.checked !== want) el.click(); return { changed: before !== !!el.checked }; }
+  if (arg.control === 'select') { const opt = Array.from(el.options).find(o => norm(o.text) === norm(v)) || Array.from(el.options).find(o => norm(o.text).includes(norm(v)) || norm(o.value) === norm(v)); if (!opt) return { error: `option "${v}" is not in the select` }; const before = el.value; el.value = opt.value; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); return { changed: before !== el.value }; }
+  if (arg.control === 'radio') {
+    const radios = Array.from(document.querySelectorAll('input[type=radio]')).filter(r => r.name === el.name);
+    const labelOf = r => { if (r.id) { const l = document.querySelector('label[for="' + CSS.escape(r.id) + '"]'); if (l) return l.innerText; } const w = r.closest('label'); if (w) return w.innerText; return r.getAttribute('aria-label') || r.value || ''; };
+    const pick = radios.find(r => norm(labelOf(r)) === norm(v)) || radios.find(r => norm(labelOf(r)).includes(norm(v)) || norm(r.value) === norm(v));
+    if (!pick) return { error: `radio option "${v}" not found` };
+    const before = pick.checked; pick.click(); return { changed: !before };
+  }
+  if (arg.control !== 'text') return { error: 'unsupported control; use comboPickReal' };
+  const before = el.value; if (norm(before) === norm(String(v))) return { changed: false };
+  setVal(el, String(v)); return { changed: true };
 }
 
 /** Turn a YYYY-MM-DD value into the requested format (YYYY/MM/DD tokens); other values pass through. */
