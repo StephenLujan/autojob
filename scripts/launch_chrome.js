@@ -27,7 +27,7 @@ const args = [...ctx.argv];
 const dryRun = args.includes('--dry-run');
 const urlIdx = args.indexOf('--url');
 // Unknown board ids are reported by `applicant.js show`; skip them here.
-const firstBoard = Boards.enabledIds(ctx.profile).map(id => Boards.list().find(b => b.id === id)).find(Boolean);
+const firstBoard = Boards.enabledIds(ctx.profile).map(id => Boards.all().find(b => b.id === id)).find(Boolean);
 const startUrl = urlIdx !== -1 ? args[urlIdx + 1] : (firstBoard ? firstBoard.accountUrl : 'about:blank');
 const port = cdpPort(ctx.profile);
 

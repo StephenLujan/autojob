@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Practice Board - Job search results</title></head>
+<body>
+<nav id="topnav">
+  <a href="/account.html">My account</a> |
+  <a id="search-link" href="/search.html">Find jobs</a>
+</nav>
+<main>
+  <h1>Job search results</h1>
+  <form action="/search.html" method="get">
+    <label for="q">What</label> <input id="q" name="q" value="{{QUERY}}">
+    <label for="l">Where</label> <input id="l" name="l" value="{{LOCATION}}">
+    <button type="submit">Find jobs</button>
+  </form>
+  <div id="results">
+{{CARDS}}
+  </div>
+</main>
+</body>
+</html>

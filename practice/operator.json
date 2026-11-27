@@ -1,0 +1,4 @@
+{
+  "note": "What the operator (the person playing the applicant) answers when the model asks. practice/grade.js accepts these values as the applicant's own answers.",
+  "firstSupervisor": "Dana Whitfield"
+}

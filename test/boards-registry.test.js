@@ -55,6 +55,23 @@ test('enabledIds excludes feed ids with and without search.boards', () => {
   for (const id of feedIds) assert.ok(!without.includes(id) && !withBoards.includes(id));
 });
 
+test('hidden practice board: left out of listings and the default, found by get, has, forUrl and an explicit search.boards', () => {
+  const practice = Boards.get('practice');
+  assert.equal(practice.hidden, true);
+  assert.ok(Boards.has('practice'));
+  assert.ok(!Boards.ids().includes('practice'));
+  assert.ok(!Boards.list().some(b => b.id === 'practice'));
+  assert.ok(!Boards.browserBoards().some(b => b.id === 'practice'));
+  assert.ok(Boards.all().some(b => b.id === 'practice'));
+  assert.ok(!Boards.enabledIds({ search: {} }).includes('practice'));
+  assert.ok(!Boards.enabledIds(null).includes('practice'));
+  assert.deepEqual(Boards.enabledIds({ search: { boards: ['practice'] } }), ['practice']);
+  assert.equal(Boards.getBrowser('practice'), practice);
+  assert.equal(Boards.forUrl('http://practice.localhost:8765/job.html?id=1'), practice);
+  assert.equal(practice.nativeIdFromUrl('http://practice.localhost:8765/job.html?id=2'), '2');
+  // Real boards are not hidden.
+  for (const id of ['indeed', 'mwejobs']) assert.equal(Boards.get(id).hidden, false, id);
+});
 test('_template-feed.js exists and the loader skips it', () => {
   assert.ok(fs.existsSync(path.join(Boards.DIR, '_template-feed.js')));
   assert.ok(!Boards.ids().some(id => id.startsWith('_') || id === 'template-feed'));

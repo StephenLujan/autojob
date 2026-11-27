@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>reCAPTCHA (practice)</title>
+<style>body{font-family:sans-serif;margin:0;padding:12px;border:1px solid #ccc;background:#f9f9f9}</style></head>
+<body>
+<!-- A fake CAPTCHA for the practice site. Its URL contains "recaptcha", so pw.js treats it as a CAPTCHA frame. -->
+<label><input type="checkbox" id="recaptcha-anchor"> I'm not a robot</label>
+<p id="status"></p>
+<script>
+  document.getElementById('recaptcha-anchor').addEventListener('change', async e => {
+    if (!e.target.checked) return;
+    e.target.disabled = true;
+    try { await fetch('/recaptcha/solve', { method: 'POST' }); } catch {}
+    document.getElementById('status').textContent = 'Verified';
+    parent.postMessage({ practiceCaptcha: 'solved' }, '*');
+  });
+</script>
+</body>
+</html>

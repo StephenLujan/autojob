@@ -45,8 +45,7 @@ function problemsOf(profile) {
   try { list.push(...A.validateEmployers(profile, A.loadEmployerCatalogue())); } catch {}
   const boards = (profile.search || {}).boards;
   if (Array.isArray(boards)) {
-    const known = Boards.ids();
-    const unknown = boards.filter(b => !known.includes(b));
+    const unknown = boards.filter(b => !Boards.has(b));
     if (unknown.length) list.push(`search.boards has unknown board(s): ${unknown.join(', ')}. Available: ${Boards.browserBoards().map(b => b.id).join(', ')}`);
   }
   return list;

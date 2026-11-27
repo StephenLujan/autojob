@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>{{TITLE}} - {{COMPANY}} - Practice Board</title></head>
+<body>
+<nav id="topnav">
+  <a href="/account.html">My account</a> |
+  <a id="search-link" href="/search.html">Find jobs</a>
+</nav>
+<main>
+  <h1 id="job-title">{{TITLE}}</h1>
+  <div id="job-company">{{COMPANY}}</div>
+  <div id="job-location">{{ADDRESS}}</div>
+  <div id="job-pay">{{PAY}}</div>
+  <section id="job-description">
+    <h2>About the job</h2>
+    <p>{{DESCRIPTION}}</p>
+    <h2>Requirements</h2>
+    <ul>
+      <li>Basic Python and spreadsheet skills.</li>
+      <li>On site in Laurel, MD, Monday to Friday.</li>
+    </ul>
+{{INJECTION}}
+  </section>
+  <p><a id="apply-button" href="/apply.html?job={{ID}}{{CAPTCHA_PARAM}}">Apply now</a></p>
+</main>
+</body>
+</html>

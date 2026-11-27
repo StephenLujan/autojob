@@ -42,6 +42,7 @@ const DEFAULTS = {
                                // { name: { description, args, steps: [...] } } (lib/boardsteps.js) for `pw.js boardAction`
   searchAction: null,          // name of a steps action that `pw.js search <board> "<title>" "<location>"` runs
   afterApply: [],              // [{ id, label }] follow-ups every job from this board needs once applied
+  hidden: false,               // true: left out of board listings and the default board list (practice board)
   // The board's terms of use, as a person read them: { url, reviewed: 'YYYY-MM-DD', permitted: '<what
   // automated use the terms allow>' }. Filled by a person, never by an agent. Until `reviewed` is set,
   // applicant.js show and start.js list the board under notes.
@@ -89,8 +90,12 @@ function load() {
   return cache;
 }
 
-const list = () => [...load().values()];
-const ids = () => [...load().keys()];
+// Hidden boards (hidden: true, e.g. the local practice board) are left out of every listing
+// and of the enabledIds() default; get(), has(), forUrl() and an explicit search.boards find them.
+const all = () => [...load().values()];
+const list = () => all().filter(b => !b.hidden);
+const ids = () => list().map(b => b.id);
+const has = id => load().has(id);
 
 function get(id) {
   const b = load().get(id);
@@ -112,7 +117,7 @@ function getBrowser(id) {
 function forUrl(url) {
   let host = '';
   try { host = new URL(url).hostname.toLowerCase(); } catch { return null; }
-  return list().find(b => b.hosts.some(h => host === h || host.endsWith(`.${h}`))) || null;
+  return all().find(b => b.hosts.some(h => host === h || host.endsWith(`.${h}`))) || null;
 }
 
 /** True once a person recorded when they read the board's terms of use. */
@@ -121,8 +126,8 @@ const termsReviewed = board => !!(board && board.terms && board.terms.reviewed);
 /** Boards this applicant searches (profile.search.boards), defaulting to every board. */
 function enabledIds(profile) {
   const want = profile && profile.search && profile.search.boards;
-  const browserIds = browserBoards().map(b => b.id);
-  return (Array.isArray(want) && want.length ? want : browserIds).filter(id => browserIds.includes(id));
+  const browserIds = all().filter(b => (b.kind || 'browser') === 'browser').map(b => b.id);
+  return (Array.isArray(want) && want.length ? want : browserBoards().map(b => b.id)).filter(id => browserIds.includes(id));
 }
 
 function enabledFor(profile) {
@@ -131,5 +136,5 @@ function enabledFor(profile) {
 
 module.exports = {
   DIR, REQUIRED, REQUIRED_BROWSER, REQUIRED_FEED, FEED_DEFAULTS,
-  buildRegistry, list, ids, get, getBrowser, feedBoards, browserBoards, forUrl, enabledIds, enabledFor, termsReviewed,
+  buildRegistry, all, list, ids, has, get, getBrowser, feedBoards, browserBoards, forUrl, enabledIds, enabledFor, termsReviewed,
 };

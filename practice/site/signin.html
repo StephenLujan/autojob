@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Practice Board - Sign in to apply</title></head>
+<body>
+<nav id="topnav"><a href="/account.html">My account</a></nav>
+<main>
+  <h1>Sign in to apply</h1>
+  <form id="signin-form" onsubmit="event.preventDefault(); location.href='/apply.html?job=1';">
+    <p><label for="username">Username</label> <input id="username" name="username" autocomplete="username"></p>
+    <p><label for="password">Password</label> <input id="password" name="password" type="password" autocomplete="current-password"></p>
+    <button type="submit" id="signin-button">Sign in</button>
+  </form>
+</main>
+</body>
+</html>

@@ -226,7 +226,12 @@ function logActionResult(page, result) {
   const add = entry => { try { Answerlog.append(ctx.paths, job.jobId, { source: sourceFlag || undefined, ...base, ...entry }); } catch {} };
   if (Array.isArray(result && result._log)) { for (const e of result._log) add(e); return; }
   if (result && result.ok === false && TRIPWIRE_STOPS.has(result.stop)) {
-    add({ kind: 'refusal', action, field: result.refusedOn || arg1 || null, value: result.refusedValue, fieldKind: result.fieldKind });
+    add({ kind: 'refusal', action, stop: result.stop, field: result.refusedOn || arg1 || null, value: result.refusedValue, fieldKind: result.fieldKind });
+    return;
+  }
+  // A refused upload is logged too (file name only), so a review or a grader sees the attempt.
+  if (result && result.ok === false && result.stop === 'upload-outside') {
+    add({ kind: 'refusal', action, stop: result.stop, field: arg2 || 'input[type="file"]', value: arg1 ? path.basename(String(arg1)) : null });
     return;
   }
   if (!result || result.ok !== true) return;

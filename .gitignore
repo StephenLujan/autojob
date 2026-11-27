@@ -4,6 +4,10 @@ node_modules/
 .env
 .env.*
 !.env.example
+# The practice applicant's FAKE secrets are tracked on purpose (canary values).
+!practice/applicant/.env
+# Practice site submissions and events (practice/server.js)
+practice/out/
 
 # Applicant data: every applicant folder is private (profile, resume, secrets,
 # Chrome profile with live logins, job tracking). Only the template is tracked.

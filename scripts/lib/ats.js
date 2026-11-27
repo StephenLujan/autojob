@@ -62,7 +62,7 @@ function docFor(type) {
   if (!t) return null;
   const row = [...TABLE, ...BY_TYPE_ONLY].find(r => r.type.toLowerCase() === t || r.id === t);
   if (row) return docOf(row);
-  const board = Boards.browserBoards().find(b => b.id === t || b.name.toLowerCase() === t);
+  const board = Boards.all().filter(b => (b.kind || 'browser') === 'browser').find(b => b.id === t || b.name.toLowerCase() === t);
   if (board) return `${DOCS_DIR}/board-${board.id}.md`;
   if (t === 'unknown') return UNKNOWN_DOC;
   return null;

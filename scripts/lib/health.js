@@ -92,7 +92,7 @@ function profileHealth(id) {
   const enabled = Boards.enabledIds(profile);
   const feedIds = Boards.feedBoards().map(b => b.id);
   const rawBoards = Array.isArray((profile.search || {}).boards) ? profile.search.boards : [];
-  const unknownBoards = rawBoards.filter(b => !Boards.ids().includes(b) && !feedIds.includes(b));
+  const unknownBoards = rawBoards.filter(b => !Boards.has(b) && !feedIds.includes(b));
   if (unknownBoards.length) problems.push(`search.boards has unknown board(s): ${unknownBoards.join(', ')}. Available: ${Boards.browserBoards().map(b => b.id).join(', ')}${feedIds.length ? `. Feed boards (${feedIds.join(', ')}) are set up with search.employers, not search.boards` : ''}`);
   const feedInBoards = rawBoards.filter(b => feedIds.includes(b));
   if (feedInBoards.length) problems.push(`search.boards lists feed board(s): ${feedInBoards.join(', ')}. Feed boards are driven by search.employers (fetched with scripts/fetch_feeds.js), not search.boards.`);
