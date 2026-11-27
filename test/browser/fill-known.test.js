@@ -124,3 +124,46 @@ test('fillKnown on a compact form fills each field from its own label', { skip }
     ['1 Main St', 'Baltimore', '21201', 'jane@example.com', '(555) 555-0100', '', 'MD'],
   );
 });
+// A work-history and emergency-contact page: only the applicant's own fields are theirs to fill.
+const HISTORY = `<!doctype html><html><body><h1>Work history</h1><form onsubmit="return false">
+  <fieldset><legend>Your contact details</legend>
+    <label for="ph">Phone</label><input id="ph" name="phone">
+    <label for="a1">Address Line 1</label><input id="a1" name="addressLine1">
+    <label for="a2">Address Line 2</label><input id="a2" name="addressLine2">
+  </fieldset>
+  <fieldset><legend>Most recent job</legend>
+    <label for="eph">Employer Phone</label><input id="eph" name="employerPhone">
+    <label for="ead">Employer Address</label><input id="ead" name="employerAddress">
+    <label for="sem">Supervisor Email</label><input id="sem" name="supervisorEmail">
+    <label for="sfn">Supervisor first name</label><input id="sfn" name="supervisorFirst">
+  </fieldset>
+  <label for="ecp">Emergency contact phone</label><input id="ecp" name="emergencyPhone">
+</form></body></html>`;
+test('fillKnown leaves other people\'s contact fields and the second address line', { skip }, async (t) => {
+  const repo = await H.makeRepo({
+    profile: {
+      firstName: 'Jane', lastName: 'Doe', email: 'jane@example.com', phone: '(555) 555-0100',
+      address: { street: '1 Main St', city: 'Baltimore', state: 'MD', zip: '21201' },
+      answers: { workAuthStatus: 'authorized' }, policies: { submit: 'approve-each', eeo: 'decline' },
+    },
+    jobs: [{ jobId: 'indeed:fk3', board: 'indeed', nativeId: 'fk3', title: 'Clerk', company: 'Co',
+      status: 'applying:reached-ats', url: 'about:blank' }],
+  });
+  const chrome = await H.startChrome(repo.root, repo.port);
+  const server = await H.startServer({ '/history': HISTORY });
+  t.after(async () => { await server.close(); await chrome.stop(); H.removeRepo(repo.root); });
+  const pw = (...args) => H.runScript(repo.root, 'pw.js', [...args, '--job', 'indeed:fk3']);
+  assert.equal((await pw('goto', `${server.origin}/history`)).json.ok, true);
+  const r = await pw('fillKnown');
+  assert.equal(r.json.ok, true, r.stdout + r.stderr);
+  for (const f of ['Employer Phone', 'Employer Address', 'Supervisor Email', 'Supervisor first name', 'Emergency contact phone']) {
+    assert.ok(r.json.left.some(l => l.field === f && /someone other than the applicant/.test(l.reason)), `${f}: ${r.stdout}`);
+  }
+  assert.ok(r.json.left.some(l => l.field === 'Address Line 2' && /second address line/.test(l.reason)), r.stdout);
+  const scan = await pw('scan');
+  const val = id => (scan.json.fields.find(f => f.id === id) || {}).value || '';
+  assert.deepEqual(
+    ['ph', 'a1', 'a2', 'eph', 'ead', 'sem', 'sfn', 'ecp'].map(val),
+    ['(555) 555-0100', '1 Main St', '', '', '', '', '', ''],
+  );
+});

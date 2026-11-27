@@ -228,6 +228,19 @@ const CONTACT_KINDS = [
   ['street', t => /address|street/.test(t) && !/e-?mail/.test(t)],
 ];
 
+// A contact-kind label about someone else ("Supervisor Phone", "Employer Address",
+// "Emergency contact phone", "Previous last name") or a second address line
+// ("Address Line 2", "Apt/Suite"): the applicant's own value would be wrong there.
+const OTHER_PARTY = /\b(employer|supervisor|manager|reference|referr(?:er|al|ed by)|emergency|contact person|school|college|university|previous|prior|former|maiden|company|business|spouse|parent|guardian|relative|landlord)/;
+const SECOND_LINE = /(?:line|address|addr|street)[\s_.-]*2(?!\d)|\bapt\b|apartment|\bsuite\b|\bunit\b/;
+/** Why a field with contact kind `kind` and label text `t` is left, or null when it is the applicant's own. */
+function notOwnContact(t, kind) {
+  const m = t.match(OTHER_PARTY);
+  if (m) return `the label names someone other than the applicant ("${m[1]}"); the agent decides this field`;
+  if (kind === 'street' && SECOND_LINE.test(t)) return 'a second address line; the agent decides this field';
+  return null;
+}
+
 /** Sponsorship, work authorization and EEO kinds: questions whose wording may sit next to the field. */
 function questionKind(t) {
   if (/sponsor/.test(t)) {
@@ -262,6 +275,9 @@ function questionKind(t) {
  * The context is read for question-style kinds (sponsorship, work
  * authorization, EEO), whose wording often sits next to a bare Yes/No, and for
  * a field with no label of its own when the context names exactly one kind.
+ * A contact-kind label that names another party (employer, supervisor,
+ * emergency contact, previous …) or a second address line is { kind: null,
+ * reason }: the applicant's own phone, email or street does not belong there.
  */
 function classifyField(field) {
   const labelName = norm([field.label, field.name, field.id].filter(Boolean).join(' '));
@@ -278,7 +294,10 @@ function classifyField(field) {
   const consent = consentKind(labelName);
   if (consent) return { kind: consent };
   const contact = CONTACT_KINDS.find(([, test]) => test(labelName, field));
-  if (contact) return { kind: contact[0] };
+  if (contact) {
+    const why = notOwnContact(labelName, contact[0]);
+    return why ? { kind: null, reason: why } : { kind: contact[0] };
+  }
   const own = questionKind(labelName);
   if (own) return own;
   if (!ctx) return { kind: null };
@@ -289,7 +308,10 @@ function classifyField(field) {
     const c = consentKind(ctx);
     if (c) return { kind: c };
     const hits = CONTACT_KINDS.filter(([, test]) => test(ctx, null));
-    if (hits.length === 1) return { kind: hits[0][0] };
+    if (hits.length === 1) {
+      const why = notOwnContact(ctx, hits[0][0]);
+      return why ? { kind: null, reason: why } : { kind: hits[0][0] };
+    }
   }
   return { kind: null };
 }
@@ -336,7 +358,7 @@ function decideFromSources(profile, privateData, field) {
   const answers = (profile || {}).answers || {};
   const c = classifyField(field);
   if (c.kind === 'honeypot') return { honeypot: true };
-  if (c.kind == null) return { left: 'the agent decides this field' };
+  if (c.kind == null) return { left: c.reason || 'the agent decides this field' };
 
   const control = field.control; // 'text' | 'select' | 'radio' | 'checkbox'
   const text = (value, source) => {

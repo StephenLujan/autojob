@@ -189,3 +189,25 @@ test('decide: the tripwires leave consents, signatures, references and refused a
   assert.equal(A.decide(p, {}, { control: 'checkbox', label: 'May we text you about your application?' }).kind, 'check');
   assert.equal(A.decide(p, {}, { control: 'text', label: 'Phone number' }).value, '(555) 555-0100');
 });
+
+test('decide: contact fields about someone else, and a second address line, are left', () => {
+  const p = prof();
+  for (const label of ['Supervisor Phone', 'Employer Phone', 'Emergency contact phone', 'Supervisor Email',
+    'Employer Address', 'Previous address (if less than 3 years)', 'School city', 'Manager email',
+    'Supervisor first name', 'Former last name', 'Contact person phone', 'Company website']) {
+    const d = A.decide(p, {}, { control: 'text', label });
+    assert.match(d.left || '', /someone other than the applicant/, `${label}: ${JSON.stringify(d)}`);
+  }
+  for (const f of [{ label: 'Address Line 2' }, { label: 'Address 2' }, { label: 'Street Address 2' },
+    { label: 'Address (Apt/Suite)' }, { label: '', name: 'addressLine2' }]) {
+    const d = A.decide(p, {}, { control: 'text', ...f });
+    assert.match(d.left || '', /second address line/, `${JSON.stringify(f)}: ${JSON.stringify(d)}`);
+  }
+  // A field with no label of its own and other-party context is left too.
+  assert.match(A.decide(p, {}, { control: 'text', label: 'q_9', name: 'q_9', context: 'Supervisor phone' }).left, /someone other/);
+  // The applicant's own fields still fill.
+  assert.equal(A.decide(p, {}, { control: 'text', label: 'Address Line 1' }).value, '1 Main St');
+  assert.equal(A.decide(p, {}, { control: 'text', label: 'Street address' }).value, '1 Main St');
+  assert.equal(A.decide(p, {}, { control: 'text', label: 'Mobile phone' }).value, '(555) 555-0100');
+  assert.equal(A.decide(p, {}, { control: 'text', label: 'City' }).value, 'Baltimore');
+});

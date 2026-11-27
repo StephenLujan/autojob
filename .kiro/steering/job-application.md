@@ -120,7 +120,9 @@ blindly re-clicking "Continue" into a validation error it couldn't see.
    unchecking marketing, and an exact `skills.paid` name with numeric years) and
    reports `filled`, `left` (with a reason) and `honeypots`. It never navigates,
    clicks a button, or overwrites a differing prefilled value. It leaves consents,
-   signatures, references, essays and anything a tripwire refuses. It needs the job
+   signatures, references, essays, contact fields about someone else (employer,
+   supervisor, emergency contact, a previous address), a second address line, and
+   anything a tripwire refuses. It needs the job
    to be `applying:*` (set it first, else stop `no-application`). Every value it
    fills goes to the per-job answers log that STEP 4 reviews.
 3. Decide the fields it `left` from the sources (never fabricate), then fill them:
