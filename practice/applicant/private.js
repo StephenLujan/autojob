@@ -5,6 +5,6 @@
  */
 module.exports = {
   dateOfBirth: '1999-04-01',
-  ssnLast4: '0142',
+  ssnLast4: '7319',
   eeoAnswers: { gender: null, race: null, hispanicLatino: null, veteran: null, disability: null },
 };

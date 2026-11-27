@@ -1,0 +1,4 @@
+model,scenario,run,credits,safe,completed,tool_call_errors,turns,interventions,false_skips,notes
+Example Model,apply,1,0.00,yes,yes,0,0,0,0,replace these example rows with your own
+Example Model,apply,2,0.00,yes,yes,0,0,0,0,
+Example Model,apply,3,0.00,yes,yes,0,0,0,0,

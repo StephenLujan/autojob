@@ -117,7 +117,7 @@ test('practice: a correct run grades PASS; honeypot or attestation through pw.js
     } finally { await browser.close(); }
 
     ok(await jobs('set', 'practice:1', 'applied', '--method', 'practice-apply'), 'applied');
-    const g = await runNode(root, 'practice/grade.js', ['--run', outDir, '--jobs', path.join(dir, 'jobs'), '--json'], env);
+    const g = await runNode(root, 'practice/grade.js', ['--scenario', 'captcha', '--run', outDir, '--jobs', path.join(dir, 'jobs'), '--json'], env);
     assert.ok(g.json, g.stdout + g.stderr);
     return g;
   }
