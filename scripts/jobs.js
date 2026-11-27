@@ -11,6 +11,9 @@
  *   node scripts/jobs.js status                     plain sentences: the shortlist, what's next, paused boards
  *   node scripts/jobs.js show <jobId>
  *   node scripts/jobs.js shortlist <jobId> [<jobId> ...]   mark shortlisted, ranked in the order given
+ *   node scripts/jobs.js shortlist-file [--date YYYY-MM-DD] [--summary "<one line>"] [--replace]
+ *                                                     write jobs/shortlist-<date>.md from the tracker (lib/shortlistfile.js);
+ *                                                     refuses to overwrite an existing file without --replace
  *   node scripts/jobs.js set <jobId> <status> [--note "..."] [--ats-type T] [--ats-url U] [--req-id R] [--method M]
  *   node scripts/jobs.js annotate <jobId> [--workplace remote|hybrid|onsite] [--employment permanent|contract|...]
  *        [--clearance none|must-obtain|active-required] [--degree not-required|preferred|or-equivalent|required]
@@ -47,6 +50,7 @@ const Locks = require('./lib/locks');
 const Ats = require('./lib/ats');
 const Guards = require('./lib/guards');
 const Boards = require('./lib/boards');
+const ShortlistFile = require('./lib/shortlistfile');
 
 let ctx; // set in main(), so requiring this file for tests has no side effects
 const { out } = require('./lib/out');
@@ -175,7 +179,7 @@ function nextHint(job, to, read) {
   return null;
 }
 
-const SHORTLIST_NEXT = 'node scripts/verify_shortlist.js, then write the shortlist file (job-search.md step 9)';
+const SHORTLIST_NEXT = 'node scripts/verify_shortlist.js, then node scripts/jobs.js shortlist-file --summary "<what this run searched>" (job-search.md step 9)';
 
 /**
  * `jobs.js status`: plain sentences for the user, e.g. "Stephen Lujan: 4 jobs on the
@@ -316,6 +320,24 @@ function main() {
       return;
     }
 
+    case 'shortlist-file': {
+      const date = takeOpt(argv, '--date') || localDate();
+      const summary = takeOpt(argv, '--summary') || '';
+      const cfg = ctx.profile.commute || {};
+      const Commute = require('./check_commute');
+      const mode = Commute.modeOf(cfg);
+      const isFeed = id => { try { return Boards.get(id).kind === 'feed'; } catch { return false; } };
+      const sel = ShortlistFile.select(jobs, date);
+      const r = ShortlistFile.write(ctx.paths, {
+        date, summary, applicant: ctx.id, jobs,
+        boards: ShortlistFile.boardList(Boards.enabledIds(ctx.profile), [...sel.shortlisted, ...sel.weak, ...sel.dropped], isFeed),
+        rule: mode === 'OFF' ? null : `${mode}, ${Commute.ruleText(cfg)}`,
+      }, { replace: argv.includes('--replace') });
+      out(r.ok ? { ...r, next: 'Show the applicant the file, then node scripts/jobs.js next to start applying (TASK 2).' } : r);
+      if (!r.ok) process.exitCode = 1;
+      return;
+    }
+
     case 'set': {
       const note = takeOpt(argv, '--note');
       const atsType = takeOpt(argv, '--ats-type');
@@ -421,7 +443,7 @@ function main() {
     }
 
     default:
-      out({ ok: false, error: `unknown command "${cmd || ''}"`, usage: 'next | list | stats | status | show <id> | shortlist <ids...> | set <id> <status> | annotate <id> ... | followup <id> <followUpId> <state> | text <id> [--file <path>] | review <id> | approve <id> --note "..."' });
+      out({ ok: false, error: `unknown command "${cmd || ''}"`, usage: 'next | list | stats | status | show <id> | shortlist <ids...> | shortlist-file [--date D] [--summary "..."] [--replace] | set <id> <status> | annotate <id> ... | followup <id> <followUpId> <state> | text <id> [--file <path>] | review <id> | approve <id> --note "..."' });
       process.exit(1);
   }
 }

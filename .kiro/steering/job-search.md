@@ -163,7 +163,12 @@ user, and later run the remaining steps with `--steps`, e.g.
    already in play; resolve those as in step 6.
 8. **Optional:** `node scripts/verify_shortlist.js` tags each job `board-apply`
    (the board's own form) or `company-site`, and marks expired listings.
-9. **Write the shortlist file** from the template below, then present it.
+9. **Write the shortlist file:**
+   `node scripts/jobs.js shortlist-file --summary "<what this run searched (boards, titles, areas), listings found, addresses resolved>"`,
+   then present it. It writes `jobs/shortlist-<today>.md` from the tracker (see
+   "Shortlist file" below). `--date YYYY-MM-DD` picks another day's shortlist.
+   It refuses to overwrite an existing file; add `--replace` to rewrite it from
+   the tracker (hand edits in it are lost).
 
 ## Commute rules
 
@@ -223,26 +228,18 @@ posting text, or over card text when none is saved. To add one, copy
 `scripts/filters/_template.js` and write its `filter-<id>.md` (what each rule
 means, what evidence it quotes, known failure modes).
 
-## Shortlist template
+## Shortlist file
 
-The first column must be `Status` and each row must include the jobId.
-`jobs.js set` rewrites that Status cell when an application moves forward.
+`jobs.js shortlist-file` builds the file from what the tracker holds, so record
+facts first (`annotate`, `set ... --note`). Its header names the applicant, the
+boards and the commute rule, followed by your `--summary` line. Then:
 
-```markdown
-# Job Shortlist: YYYY-MM-DD (<applicant id>)
-Boards: <board ids>. Commute rule: <mode>, ≤ <maxMinutes> min, ≤ <maxTransfers> transfers, street-verified.
-> What this run searched (boards, titles, areas), how many listings were found, and how many addresses were resolved.
-
-## Shortlisted
-| Status | # | Job | Company | Board | Workplace | Pay | Commute | Address | Fit | Link | jobId |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| shortlisted | 1 | **Customer Service Associate** | Example Co | indeed | onsite | $15–$19/hr | 20 min, 0 transfers, <line> | 36 Light St, Baltimore 21202 | Why it fits, in one line | [open](<job url>) | indeed:<id> |
-| shortlisted | 2 | **Senior Software Engineer** | Example Corp | mwejobs | remote | $120k–$150k | n/a (remote) | n/a | Why it fits; clearance none; degree "or equivalent" | [open](<job url>) | mwejobs:<id> |
-
-## Reachable but weak fit (not recommended)
-| Job | Company | Board | Pay | Commute | Why flagged | Link |
-|---|---|---|---|---|---|---|
-
-## Dropped, with reasons
-- <Job> @ <Company> (<board>): 48 min + 1 transfer (board label said 15 min)
-```
+- **Shortlisted:** jobs shortlisted that day, best first. Columns: `Status | # |
+  Job | Company | Board | Workplace | Pay | Commute | Address | Fit | Link |
+  jobId`. Status comes first and every row has the jobId, so `jobs.js set`
+  rewrites that Status cell when an application moves forward. Fit is the
+  `--fit` note.
+- **Reachable but weak fit:** `new` jobs with a verified workplace and a fit
+  note that are reachable (or remote) but not shortlisted. The fit note says why.
+- **Dropped, with reasons:** jobs set to `skipped`, `expired` or
+  `failed-abandoned` that day, with their `--note`.
