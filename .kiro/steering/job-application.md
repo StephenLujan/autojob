@@ -6,32 +6,17 @@ description: TASK 2: apply to the next shortlisted job, resumable, on a board's 
 # TASK 2: apply to jobs on the shortlist
 
 One job at a time, start to finish. Answers come only from the applicant's
-`profile.js`, `notes.md` and `resume.md` (read them in Step 0 of
-`job-hunting.md`). The resume to upload is `profile.resumeFile`; `pw.js upload`
+`profile.js`, `notes.md` and `resume.md` (read them at the start of the
+session). The resume to upload is `profile.resumeFile`; `pw.js upload`
 uses it by default.
 
 ## The procedure
 
-**STEP 1: Pick the job.** Run `node scripts/jobs.js next`.
-
-If it returns a `followUp`, the job is ALREADY applied to. Do NOT apply
-again. Do that follow-up as the job's board doc describes (its "After
-applying" section), then run
-`node scripts/jobs.js followup <jobId> <followUpId> done --note "<what you did>"`.
-Use `not-needed` or `not-possible` with a reason if it truly can't be done.
-Then run `next` again.
-
-Otherwise, branch on the returned status:
-- `shortlisted`: a new application. Go to STEP 2.
-- `applying:reached-ats`: a previous session reached the form. Open `ats.url` (or
-  the job URL), sign in if asked, and go to STEP 3. Don't restart from search.
-- `applying:form-filled`: a previous session filled everything. Open the form,
-  check every page is still filled, and go to STEP 4.
-- `submitted-unconfirmed`: Submit was clicked but success was never confirmed.
-  Do NOT click Submit again. Follow the hint: check the open page, or ask the
-  applicant whether a confirmation page or email arrived. Then set `applied`
-  (STEP 5), or `applying:form-filled` if the applicant confirms it wasn't sent.
-- `next: null`: the shortlist is empty. Tell the user and offer TASK 1.
+**STEP 1: Pick the job.** Run `node scripts/jobs.js next` and follow its hint.
+It serves, in order: a Submit that wasn't confirmed (never click Submit again), a
+follow-up on a job already applied to (never apply again), a job a previous
+session started, then the next shortlisted job. `next: null` means the shortlist
+is empty.
 
 **STEP 2: Open the job and reach the application.**
 1. Read `board-<board>.md` for the job's board (`board` in the `jobs.js next`

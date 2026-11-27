@@ -115,11 +115,24 @@ function submitPolicyLine(profile) {
 }
 const LIST_DEFAULT_LIMIT = 25; // an unfiltered list of hundreds of jobs floods the agent's context
 
-const RESUME_HINT = {
-  'applying:reached-ats': 'A previous session reached the application form. Open ats.url (or the job url), sign in if needed, and continue filling. Do not restart from search.',
-  'applying:form-filled': 'A previous session filled the whole form. Open it, verify every page is still filled, then go to the review/submit step.',
-  'shortlisted': 'New application. Open the job url and start the apply flow.',
-};
+/** The one steering file for a job's application form: its ATS doc, else its board doc. */
+function formDoc(job, read) {
+  return read || (job.ats && (Ats.docFor(job.ats.type) || (job.ats.url && Ats.forUrl(job.ats.url).doc))) || `.kiro/steering/board-${job.board}.md`;
+}
+
+/** The `jobs.js next` hint for a shortlisted or half-done job (the STEP 1 branches of job-application.md). */
+function resumeHint(job) {
+  const id = job.jobId;
+  const status = S.statusOf(job);
+  if (status === 'applying:reached-ats') {
+    return `A previous session reached the application form. Read ${formDoc(job)} (only that file), open ats.url (or the job url), ` +
+      'sign in if asked, and continue filling (STEP 3 of job-application.md). Do not restart from search.';
+  }
+  if (status === 'applying:form-filled') {
+    return 'A previous session filled the whole form. Open it and check every page is still filled. Then STEP 4: ' + nextHint(job, status);
+  }
+  return `New application (STEP 2 of job-application.md). Read .kiro/steering/board-${job.board}.md, then node scripts/pw.js goto "${job.url || '<job url>'}" and read the posting.`;
+}
 
 const localTime = iso => {
   const d = new Date(iso);
@@ -157,8 +170,7 @@ function pickNext(jobs) {
 function nextHint(job, to, read) {
   const id = job.jobId;
   if (to === 'applying:reached-ats') {
-    const doc = read || (job.ats && (Ats.docFor(job.ats.type) || (job.ats.url && Ats.forUrl(job.ats.url).doc))) || `.kiro/steering/board-${job.board}.md`;
-    return `Read ${doc} (only that file), then fill the form page by page: scan, fillKnown, then fillPlan or single fills, then advance. When every page is filled: node scripts/jobs.js set ${id} applying:form-filled`;
+    return `Read ${formDoc(job, read)} (only that file), then fill the form page by page: scan, fillKnown, then fillPlan or single fills, then advance. When every page is filled: node scripts/jobs.js set ${id} applying:form-filled`;
   }
   if (to === 'applying:form-filled') {
     return `node scripts/pw.js screenshot --review ${id}, then node scripts/jobs.js review ${id} (show it word for word), ` +
@@ -232,18 +244,23 @@ function main() {
           ok: true, applicant: ctx.id,
           next: brief(job),
           followUp,
-          hint: `Already APPLIED (${job.appliedDate || 'date unknown'}). Do NOT apply again. Finish this follow-up first: ${followUp.label}. ` +
-            `Then: node scripts/jobs.js followup ${job.jobId} ${followUp.id} done --note "..." (or not-needed / not-possible with a reason).`,
+          hint: `Already APPLIED (${job.appliedDate || 'date unknown'}). Do NOT apply again. Finish this follow-up first: ${followUp.label}, ` +
+            `as the "After applying" section of .kiro/steering/board-${job.board}.md describes. ` +
+            `Then: node scripts/jobs.js followup ${job.jobId} ${followUp.id} done --note "<what you did>" (or not-needed / not-possible with a reason), then node scripts/jobs.js next.`,
           remaining: { followUps: p.counts.followUps },
         });
         return;
       }
       const pick = p.job;
-      if (!pick) { out({ ok: true, applicant: ctx.id, next: null, message: 'Shortlist is empty: nothing to apply to. Build a new shortlist (TASK 1).' }); return; }
+      if (!pick) {
+        out({ ok: true, applicant: ctx.id, next: null, message: 'Shortlist is empty: nothing to apply to. Build a new shortlist (TASK 1).',
+          hint: 'Tell the user the shortlist is empty and offer to build a new one (TASK 1, job-search.md).' });
+        return;
+      }
       out({
         ok: true, applicant: ctx.id,
         next: brief(pick),
-        hint: RESUME_HINT[S.statusOf(pick)],
+        hint: resumeHint(pick),
         remaining: { inProgress: p.counts.inProgress, shortlisted: p.counts.shortlisted },
       });
       return;
@@ -449,4 +466,4 @@ function main() {
 }
 
 if (require.main === module) main();
-module.exports = { commuteBadge, commuteStats, pickNext, nextHint, statusText, SHORTLIST_NEXT };
+module.exports = { commuteBadge, commuteStats, pickNext, nextHint, resumeHint, statusText, SHORTLIST_NEXT };

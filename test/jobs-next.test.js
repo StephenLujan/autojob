@@ -50,3 +50,21 @@ test('then pending follow-ups, then applying, then shortlisted', t => {
   assert.equal(next(t, [shortlisted]).next.jobId, 'x:s');
   assert.equal(next(t, [job('n', 'new')]).next, null);
 });
+
+// job-application.md STEP 1 is "run jobs.js next and follow its hint", so every branch it
+// used to describe must be in a hint.
+test('every next branch carries a hint that says what to do', t => {
+  const f = next(t, [followUp]);
+  assert.match(f.hint, /Do NOT apply again/);
+  assert.match(f.hint, /"After applying" section of \.kiro\/steering\/board-x\.md/);
+  assert.match(f.hint, /jobs\.js followup x:f mwe-record done --note .*then node scripts\/jobs\.js next/);
+  const a = next(t, [applying]);
+  assert.match(a.hint, /Read \.kiro\/steering\/board-x\.md \(only that file\).*STEP 3.*Do not restart from search/);
+  const ff = next(t, [job('ff', 'applying:form-filled')]);
+  assert.match(ff.hint, /check every page is still filled.*STEP 4.*jobs\.js review x:ff.*pw\.js submit x:ff/);
+  const s = next(t, [{ ...shortlisted, url: 'https://x.example/job/s' }]);
+  assert.match(s.hint, /STEP 2.*board-x\.md.*pw\.js goto "https:\/\/x\.example\/job\/s"/);
+  const empty = next(t, []);
+  assert.equal(empty.next, null);
+  assert.match(empty.hint, /shortlist is empty.*TASK 1/);
+});
