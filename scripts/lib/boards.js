@@ -19,8 +19,12 @@ const DEFAULTS = {
   nextPageSelector: null,      // CSS for the results "next page" control
   blockedText: /verify you are human|unusual traffic|access denied|just a moment/i,
   expiredText: /no longer (?:available|accepting applications)|this job has expired|job (?:is )?closed/i,
-  pageDelayMs: [4000, 8000],   // pause between job-page loads in batch scripts
+  pageDelayMs: [4000, 8000],   // pause between page loads, across separate script calls (lib/guards.js)
   settleMs: 2000,              // wait after navigation before reading the page
+  wallCooldownMs: 900000,      // pause after the first wall of the day (15 min); doubles with each further wall
+  wallCooldownMaxMs: 14400000, // cap on that pause (4 h)
+  dailyPageBudget: 150,        // page loads per applicant per day; policies.dailyPageBudget overrides
+  loginFailedText: null,       // RegExp: page text after a failed sign-in (blocks fillSecret there for 24 h)
   applyControlSelector: null,  // CSS to wait for before applyType() runs
   applyType: null,             // in-page fn -> { type, texts }
   nativeIdFromUrl: null,       // node fn (url) -> board-native id | null; optional, enables `pw.js read` posting-text auto-save

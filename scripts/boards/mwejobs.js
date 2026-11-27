@@ -40,6 +40,13 @@ module.exports = {
   expiredText: /no longer available|job order (?:is |has been )?closed|has been filled|this job has expired/i,
   pageDelayMs: [3000, 6000],
   settleMs: 2500,
+  // blockedText above is a session time-out, and signing in again fixes it, so
+  // the pause after one is a flat 2 minutes (no doubling).
+  wallCooldownMs: 120000,
+  wallCooldownMaxMs: 120000,
+  dailyPageBudget: 300,
+  // Text of the failed sign-in page (board-mwejobs.md, 2026-11-25).
+  loginFailedText: /your login information is incorrect/i,
 
   extractCards: () => Array.from(document.querySelectorAll('.JCard[id^="JCard_"]')).map(card => {
     const txt = sel => ((card.querySelector(sel) || {}).innerText || '').replace(/\s+/g, ' ').trim();

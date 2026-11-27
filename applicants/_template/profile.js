@@ -157,6 +157,10 @@ module.exports = {
     // Stop after this many applications per session (keeps long sessions from
     // running out of context); null = no limit.
     jobsPerSession: null,
+    // Page loads per job board per day (search pages, job pages, address lookups).
+    // Scripts refuse more once it's used up; it resets at midnight. Boards not
+    // listed use their own default (150).
+    dailyPageBudget: { indeed: 150, mwejobs: 300 },
     // decline: choose "decline to self-identify" on EEO questions.
     // answer:  use eeoAnswers below.
     eeo: 'decline',

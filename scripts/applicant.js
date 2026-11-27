@@ -65,6 +65,7 @@ function show(id) {
   problems.push(...A.validateSkills(profile));
   problems.push(...A.validateWorkAuth(profile));
   problems.push(...A.validateLanguages(profile));
+  problems.push(...A.validateDailyPageBudget(profile));
   if (clash.length) problems.push(`browser.cdpPort ${port} is also used by: ${clash.join(', ')}. Give each applicant its own port.`);
   if ((profile.commute || {}).mode !== 'OFF' && !process.env.GOOGLE_MAPS_API_KEY) problems.push('GOOGLE_MAPS_API_KEY not set (repo-root .env or applicant .env)');
   const enabled = Boards.enabledIds(profile);

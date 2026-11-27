@@ -45,10 +45,23 @@ module.exports = {
   blockedText: /verify you are human|unusual traffic/i,
   expiredText: /no longer accepting applications|this job has expired/i,
 
-  // [min, max] ms between job-page loads in batch scripts (resolve_addresses,
-  // verify_shortlist). Raise it if the board starts showing anti-bot walls.
+  // [min, max] ms between page loads on this board, enforced across separate
+  // calls (pw.js goto/search/nextPage/session, resolve_addresses, verify_shortlist;
+  // see scripts/lib/guards.js). Raise it if the board starts showing anti-bot walls.
   pageDelayMs: [4000, 8000],
   settleMs: 2000,                      // wait after navigation before reading
+
+  // Optional guards (defaults in scripts/lib/boards.js):
+  // After blockedText matches, no page loads here for wallCooldownMs (15 min),
+  // doubling with each further wall that day up to wallCooldownMaxMs (4 h).
+  // wallCooldownMs: 900000,
+  // wallCooldownMaxMs: 14400000,
+  // Page loads per applicant per day (resets at local midnight); the applicant's
+  // policies.dailyPageBudget.<id> overrides it.
+  // dailyPageBudget: 150,
+  // Page text after a failed sign-in. A match blocks fillSecret on this board
+  // for 24 h, or until the applicant's .env changes.
+  // loginFailedText: /incorrect (?:user ?name|password)/i,
 
   // IN-PAGE: read result cards on the current results page.
   // Return [{ nativeId, title, company, location, salary, url }]; nativeId is required.

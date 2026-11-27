@@ -339,6 +339,24 @@ function validateWorkAuth(profile) {
   return problems;
 }
 
+/**
+ * Returns problem strings for policies.dailyPageBudget. Absent or null is fine; otherwise an
+ * object whose keys are browser board ids and whose values are positive integers. Never throws.
+ */
+function validateDailyPageBudget(profile) {
+  const v = profile && profile.policies && profile.policies.dailyPageBudget;
+  if (v === undefined || v === null) return [];
+  if (!isPlainObject(v)) return ['policies.dailyPageBudget must be an object like { indeed: 150, mwejobs: 300 }'];
+  let ids = [];
+  try { ids = require('./boards').browserBoards().map(b => b.id); } catch {}
+  const problems = [];
+  for (const [id, n] of Object.entries(v)) {
+    if (!ids.includes(id)) problems.push(`policies.dailyPageBudget has unknown board "${id}" (browser boards: ${ids.join(', ') || '(none)'})`);
+    if (!Number.isInteger(n) || n <= 0) problems.push(`policies.dailyPageBudget.${id} must be a positive whole number (got ${JSON.stringify(n)})`);
+  }
+  return problems;
+}
+
 const LANGUAGE_LEVELS = ['basic', 'conversational', 'fluent'];
 
 /** Returns problem strings for profile.languages. Pure: no fs, no network. */
@@ -369,6 +387,7 @@ function validateLanguages(profile) {
 }
 
 module.exports = {
+  validateDailyPageBudget,
   validateLanguages, LANGUAGE_LEVELS,
   validateWorkAuth, WORK_AUTH_STATUSES, WORK_AUTH_EXPECTED,
   validateSkills, LAST_USED_RE,

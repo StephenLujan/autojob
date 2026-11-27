@@ -31,6 +31,7 @@ module.exports = {
   // After a challenge, batch scripts stop loading Indeed pages for that run.
   pageDelayMs: [11000, 18000],
   settleMs: 2500,
+  dailyPageBudget: 150,        // page loads per day (policies.dailyPageBudget.indeed overrides)
 
   extractCards: () => Array.from(document.querySelectorAll('.job_seen_beacon, [data-testid="slider_item"]')).map(card => {
     const pick = sel => { const el = card.querySelector(sel); return (el && el.innerText || '').trim(); };
