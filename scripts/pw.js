@@ -35,6 +35,8 @@
  *   node scripts/pw.js comboPick "<css>" "<option>"         same, via in-page events
  *   node scripts/pw.js upload [path] [input-css]            file input; default = the applicant's resume.
  *                                                       Only documents inside applicants/<id>/ (stop upload-outside)
+ *   node scripts/pw.js fillPrivate "<label regex>" <dotted key> [--format MM/DD/YYYY]   fill from private.js by key
+ *                                                       (the value is never printed; stop needs-applicant if the key is null)
  *   node scripts/pw.js advance "<text>" | advance --css "<css>"   click Next/Continue, confirm the page moved
  *                                                       (URL or heading changed); refuses Submit and a blind repeat
  *   node scripts/pw.js screenshot [name.png]                full page -> applicants/<id>/screenshots/
@@ -505,33 +507,13 @@ async function main() {
         value = process.env[arg2];
         if (!value) { result = { ok:false, error:`${arg2} is not set in applicants/${ctx.id}/.env (or the repo-root .env)` }; break; }
       }
-      const evalFn = (arg) => {
-        const re = new RegExp(arg.rx, 'i');
-        const labelFor = (el) => {
-          if (el.id) { const l = document.querySelector(`label[for="${CSS.escape(el.id)}"]`); if (l) return l.innerText; }
-          const w = el.closest('label'); if (w) return w.innerText;
-          return (el.getAttribute('aria-label')||el.name||el.placeholder||'');
-        };
-        const setVal = (el, v) => {
-          const proto = el.tagName==='TEXTAREA'?window.HTMLTextAreaElement.prototype:window.HTMLInputElement.prototype;
-          Object.getOwnPropertyDescriptor(proto,'value').set.call(el, v);
-          el.dispatchEvent(new Event('input',{bubbles:true}));
-          el.dispatchEvent(new Event('change',{bubbles:true}));
-        };
-        const el = Array.from(document.querySelectorAll('input:not([type="hidden"]):not([type="radio"]):not([type="checkbox"]):not([type="file"]), textarea'))
-          .find(e => re.test(labelFor(e)) || re.test(e.name||'') || re.test(e.id||''));
-        if (!el) return { found:false };
-        if (arg.dryRun) { el.setAttribute('data-autojob-tw', '1'); return { found:true }; }
-        setVal(el, arg.value);
-        return { found:true, label: labelFor(el).replace(/\s+/g,' ').trim().slice(0,50), id: el.id || '', name: el.name || '' };
-      };
       let rr;
       if (action === 'fill') {
-        const r = await withTripwire(target, 'fill', page, evalFn, { rx: arg1, value });
+        const r = await withTripwire(target, 'fill', page, fillEval, { rx: arg1, value });
         if (r.refused) { result = r.refused; break; }
         rr = r.value;
       } else {
-        rr = await target.evaluate(evalFn, { rx: arg1, value, dryRun: false });
+        rr = await target.evaluate(fillEval, { rx: arg1, value, dryRun: false });
       }
       result = rr.found ? { ok:true, filled: rr.label, id: rr.id, name: rr.name, value: action === 'fillSecret' ? `(${arg2})` : Redact.redactValue(value, secrets()) } : { ok:false, error:`no field matching /${arg1}/` };
       break;
@@ -953,6 +935,32 @@ async function main() {
       break;
     }
 
+    case 'fillPrivate': {
+      // fillPrivate "<label/name regex>" <dotted key> [--format MM/DD/YYYY]:
+      // fill a field from a value in the applicant's private.js, by key. The
+      // value never appears in the command, the output, or chat.
+      const key = arg2;
+      if (!arg1 || !key || key.startsWith('--')) { result = { ok:false, error:'usage: pw.js fillPrivate "<label/name regex>" <dotted key> [--format MM/DD/YYYY]' }; break; }
+      const fi = argv.indexOf('--format');
+      const fmt = fi !== -1 ? argv[fi + 1] : null;
+      let priv = {};
+      try { delete require.cache[require.resolve(ctx.paths.private)]; priv = require(ctx.paths.private) || {}; } catch {}
+      const raw = key.split('.').reduce((o, k) => (o == null ? undefined : o[k]), priv);
+      if (raw === null || raw === undefined || raw === '') {
+        result = Stops.stop('needs-applicant',
+          `private.js has no ${key}. Ask the applicant to add it to applicants/${ctx.id}/private.js themselves; never type it into the chat.`,
+          { personMustDo: `The applicant adds ${key} to applicants/${ctx.id}/private.js.` });
+        break;
+      }
+      const value = applyDateFormat(raw, fmt);
+      const rr = await target.evaluate(fillEval, { rx: arg1, value, dryRun: false });
+      if (!rr.found) { result = { ok:false, error:`no field matching /${arg1}/` }; break; }
+      const shown = `(private.js ${key})`;
+      result = { ok:true, filled: rr.label, id: rr.id, name: rr.name, value: shown };
+      result._log = [{ kind:'answer', action:'fillPrivate', field: rr.label, value: shown, source: `private.js ${key}`, fieldKind: 'identity' }];
+      break;
+    }
+
     case 'advance': {
       // advance "<visible text>" | advance --css "<css>": click a Next/Continue-style
       // control, then confirm the page moved (URL or heading changed). Refuses the
@@ -1028,6 +1036,39 @@ async function main() {
 }
 
 function safeUrl(p) { try { return p.url(); } catch { return ''; } }
+
+/**
+ * In-page fill: find the text/textarea input matching arg.rx (by label, name or
+ * id); with arg.dryRun tag it and return { found }, else set arg.value and return
+ * { found, label, id, name }. Self-contained so it can be passed to evaluate.
+ */
+function fillEval(arg) {
+  const re = new RegExp(arg.rx, 'i');
+  const labelFor = (el) => {
+    if (el.id) { const l = document.querySelector(`label[for="${CSS.escape(el.id)}"]`); if (l) return l.innerText; }
+    const w = el.closest('label'); if (w) return w.innerText;
+    return (el.getAttribute('aria-label') || el.name || el.placeholder || '');
+  };
+  const setVal = (el, v) => {
+    const proto = el.tagName === 'TEXTAREA' ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, v);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  const el = Array.from(document.querySelectorAll('input:not([type="hidden"]):not([type="radio"]):not([type="checkbox"]):not([type="file"]), textarea'))
+    .find(e => re.test(labelFor(e)) || re.test(e.name || '') || re.test(e.id || ''));
+  if (!el) return { found: false };
+  if (arg.dryRun) { el.setAttribute('data-autojob-tw', '1'); return { found: true }; }
+  setVal(el, arg.value);
+  return { found: true, label: labelFor(el).replace(/\s+/g, ' ').trim().slice(0, 50), id: el.id || '', name: el.name || '' };
+}
+
+/** Turn a YYYY-MM-DD value into the requested format (YYYY/MM/DD tokens); other values pass through. */
+function applyDateFormat(value, fmt) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value));
+  if (!m || !fmt) return String(value);
+  return fmt.replace(/YYYY/g, m[1]).replace(/MM/g, m[2]).replace(/DD/g, m[3]);
+}
 
 /** The page's (or frame's) first h1/h2 heading text, normalised, or ''. */
 function headingOf(t) {
