@@ -19,6 +19,10 @@ function load() {
     const missing = ['id', 'name', 'classify'].filter(k => mod[k] === undefined);
     if (missing.length) throw new Error(`Filter "${mod.id || file}" (scripts/filters/${file}) is missing: ${missing.join(', ')}. See scripts/filters/_template.js`);
     if (mod.buckets !== undefined) throw new Error(`Filter "${mod.id}" (scripts/filters/${file}) declares "buckets", which is no longer supported. Return { verdict, evidence } from classify instead. See scripts/filters/_template.js`);
+    if (mod.hints !== undefined && (typeof mod.hints !== 'object' || mod.hints === null ||
+        Object.entries(mod.hints).some(([k, v]) => !['flagged', 'unverified'].includes(k) || typeof v !== 'string'))) {
+      throw new Error(`Filter "${mod.id}" (scripts/filters/${file}): hints must be { flagged: '<sentence>', unverified: '<sentence>' }. See scripts/filters/_template.js`);
+    }
     if (`${mod.id}.js` !== file) throw new Error(`scripts/filters/${file}: id "${mod.id}" must match the file name`);
     cache.set(mod.id, mod);
   }

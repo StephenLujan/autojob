@@ -57,3 +57,24 @@ test('a valid filter without buckets is accepted', () => {
     );
   });
 });
+test('hints are optional, and must be { flagged, unverified } sentences when given', () => {
+  const bad = `module.exports = { id: 'demo', name: 'Demo', hints: { maybe: 'x' }, classify: () => ({ verdict: 'clear', evidence: [] }) };`;
+  withRegistry({ 'demo.js': bad }, ({ list }) => {
+    assert.throws(() => list(), /"demo".*hints/s);
+  });
+  const good = `module.exports = { id: 'demo', name: 'Demo', hints: { flagged: 'a', unverified: 'b' }, classify: () => ({ verdict: 'clear', evidence: [] }) };`;
+  withRegistry({ 'demo.js': good }, ({ get }) => assert.strictEqual(get('demo').hints.flagged, 'a'));
+});
+test('every shipped filter has a flagged and an unverified hint', () => {
+  const Filters = require('../scripts/lib/filters');
+  for (const f of Filters.list()) {
+    assert.ok(f.hints && typeof f.hints.flagged === 'string' && typeof f.hints.unverified === 'string', `${f.id} needs hints`);
+  }
+});
+test('verdictSummary prints counts and the hints for verdicts that occurred', () => {
+  const { verdictSummary } = require('../scripts/lib/screening');
+  const f = { id: 'demo', hints: { flagged: 'Check the quote.', unverified: 'Read the posting.' } };
+  const jobs = [{ screen: { demo: { verdict: 'flagged' } } }, { screen: { demo: { verdict: 'clear' } } }, { screen: {} }];
+  assert.deepStrictEqual(verdictSummary(f, jobs), ['  1 flagged, 0 unverified, 1 clear.', '  Flagged: Check the quote.']);
+  assert.deepStrictEqual(verdictSummary({ id: 'demo' }, jobs), ['  1 flagged, 0 unverified, 1 clear.']);
+});

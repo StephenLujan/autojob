@@ -2,8 +2,10 @@
  * TEMPLATE for a screening filter. Copy to scripts/filters/<id>.js. Files
  * starting with "_" are ignored. Applicants opt in with
  * profile.search.filters = ['<id>'], and scripts/screen_jobs.js runs it over
- * the jobs in jobs.json. Document how to read its verdicts in
- * .kiro/steering/filter-<id>.md (load-on-demand steering).
+ * the jobs in jobs.json. Sessions read only screen_jobs.js output, which
+ * prints each filter's `hints` with its verdict counts, so put what to do with
+ * a verdict in `hints`. Document the rules, evidence and maintenance in
+ * .kiro/steering/filter-<id>.md (inclusion: manual, for maintainers).
  *
  * A filter returns a VERDICT, not a bucket. A filter module that declares
  * `buckets`, or whose classify() returns the old { bucket, signals } shape,
@@ -47,6 +49,12 @@ module.exports = {
   id: 'example',
   name: 'Example filter',
   description: 'One line: what it screens for.',
+  // One sentence each: what a session does with a flagged or an unverified job.
+  // screen_jobs.js prints them once per filter, next to the counts.
+  hints: {
+    flagged: 'What the flag means and what to check before dropping the job.',
+    unverified: 'What to read in the posting, and how to decide keep or skip.',
+  },
 
   // NO `buckets` table: declaring one makes the registry reject this filter.
 

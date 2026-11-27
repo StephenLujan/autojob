@@ -22,6 +22,11 @@ module.exports = {
   id: ID,
   name: 'Recruiter-spam screen',
   description: 'Flags talent-pool and résumé-collection postings that have no specific role.',
+  // What a session does with each verdict (printed by screen_jobs.js; maintainers: filter-recruiter-spam.md).
+  hints: {
+    flagged: 'A denylisted employer or strong mill wording with no clear pay (see the quote). --skip drops it; check the quote first.',
+    unverified: 'Talent-pool or resume-collection wording, mill wording next to a stated rate, or card-only text: read the posting. Keep it if it names a real role (title, duties, location); skip it if it only collects resumes.',
+  },
   optionKeys: ['allowCompanies', 'denyCompanies'],
   classify: input => GigData.decide(ID, input, GIG_WORDING, 'recruiter-spam-wording'),
 };

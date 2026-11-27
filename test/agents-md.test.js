@@ -10,7 +10,10 @@ test('AGENTS.md is current (run: node scripts/gen_agents_md.js)', () => {
 test('every inclusion: auto steering file has a table row with an existing path', () => {
   const md = fs.readFileSync(G.OUT, 'utf8');
   const files = G.steeringFiles();
-  assert.ok(files.length >= 8);
+  assert.deepEqual(files.map(f => f.file), [
+    'adding-a-job-board.md', 'applicant-setup.md', 'board-employer-feeds.md', 'board-indeed.md',
+    'board-mwejobs.md', 'job-application.md', 'job-search.md',
+  ]);
   for (const f of files) {
     assert.ok(md.includes(`| \`.kiro/steering/${f.file}\` |`), `missing row for ${f.file}`);
     assert.ok(fs.existsSync(path.join(root, '.kiro/steering', f.file)));

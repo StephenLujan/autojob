@@ -135,4 +135,22 @@ function selectTargets(paths, jobs, filters, { all = false, ids = [] } = {}) {
   });
 }
 
-module.exports = { screenJob, filterOptionsFor, selectTargets, cardTextFor, scannedInputFor, hasVerdict, needsRescreen, hasVerifiableQuote, verifyVerdict, selectSkips, applySkips };
+/**
+ * Per-filter summary for screen_jobs.js: the verdict counts over `jobs`, then the
+ * filter's hint for each verdict that occurred. -> array of lines.
+ */
+function verdictSummary(filter, jobs) {
+  const counts = { flagged: 0, unverified: 0, clear: 0 };
+  for (const job of jobs) {
+    const v = job.screen && job.screen[filter.id];
+    if (v && counts[v.verdict] !== undefined) counts[v.verdict]++;
+  }
+  const lines = [`  ${counts.flagged} flagged, ${counts.unverified} unverified, ${counts.clear} clear.`];
+  const hints = filter.hints || {};
+  for (const k of ['flagged', 'unverified']) {
+    if (counts[k] && hints[k]) lines.push(`  ${k === 'flagged' ? 'Flagged' : 'Unverified'}: ${hints[k]}`);
+  }
+  return lines;
+}
+
+module.exports = { verdictSummary, screenJob, filterOptionsFor, selectTargets, cardTextFor, scannedInputFor, hasVerdict, needsRescreen, hasVerifiableQuote, verifyVerdict, selectSkips, applySkips };

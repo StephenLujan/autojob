@@ -22,6 +22,11 @@ module.exports = {
   id: ID,
   name: 'AI-training gig screen',
   description: 'Flags AI-training/data-annotation contractor mills; leaves real ML engineering roles alone.',
+  // What a session does with each verdict (printed by screen_jobs.js; maintainers: filter-ai-training-gig.md).
+  hints: {
+    flagged: 'A denylisted employer or strong mill wording with no clear pay (see the quote). --skip drops it; check the quote first.',
+    unverified: 'Per-task AI work, mill wording next to a stated rate, or card-only text: read the posting. Keep a real company with a named role and a stated rate, if it is work the applicant wants; otherwise jobs.js set <jobId> skipped.',
+  },
   optionKeys: ['allowCompanies', 'denyCompanies'],
   classify: input => GigData.decide(ID, input, GIG_WORDING, 'ai-training-gig-wording'),
 };

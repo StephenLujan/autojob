@@ -2,7 +2,7 @@
  * Security-clearance screening filter (port of the MWEJobs triage.py).
  * For applicants WITHOUT an active clearance who are searching around the
  * DC–Baltimore defense corridor, where most software listings need one.
- * Steering: .kiro/steering/filter-clearance.md
+ * Maintainer doc: .kiro/steering/filter-clearance.md (the clearance ladder is in job-search.md step 6)
  *
  * Returns a Verdict { verdict: 'clear'|'flagged'|'unverified', evidence }.
  * No longer a pre-filter: on full posting text, 'clear' means no clearance
@@ -75,6 +75,11 @@ module.exports = {
   id: 'clearance',
   name: 'Security clearance',
   description: 'Flags postings that need an active security clearance, for applicants without one.',
+  // What a session does with each verdict (printed by screen_jobs.js; maintainers: filter-clearance.md).
+  hints: {
+    flagged: 'Active or day-one clearance required (see the quote). --skip drops it; check the quote first, since regexes can misread a posting.',
+    unverified: 'Clearance wording that is not clearly day-one, a ClearanceJobs source, a defense-corridor location or card-only text: read the posting\'s clearance line (the ladder in job-search.md step 6) and record it with jobs.js annotate <jobId> --clearance none|must-obtain|active-required.',
+  },
 
   classify: ({ job, scannedText, cardOnly, truncated }) => {
     const text = String(scannedText || '');

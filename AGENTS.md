@@ -54,12 +54,8 @@ only if you need details beyond them (file map, status lifecycle, Windows notes)
 | Job board - Employer ATS feeds (Greenhouse, Lever, Ashby) | `.kiro/steering/board-employer-feeds.md` | When profile.search.employers is set or a job's board is greenhouse, lever or ashby |
 | Job board - Indeed | `.kiro/steering/board-indeed.md` | Whenever a task searches Indeed, opens Indeed job pages, or applies on Indeed |
 | Job board - MWEJobs (Maryland Workforce Exchange) | `.kiro/steering/board-mwejobs.md` | Whenever a task searches, opens, applies to or records a MWEJobs job |
-| Filter - AI-training gig | `.kiro/steering/filter-ai-training-gig.md` | When an applicant's profile.search.filters includes "ai-training-gig", or when judging an AI-training or data-annotation gig posting |
-| Filter - security clearance | `.kiro/steering/filter-clearance.md` | When an applicant's profile.search.filters includes "clearance", or when judging a posting's clearance requirement |
-| Filter - gig marketplace | `.kiro/steering/filter-gig-marketplace.md` | When an applicant's profile.search.filters includes "gig-marketplace", or when judging a freelance or task-marketplace posting |
-| Filter - recruiter spam | `.kiro/steering/filter-recruiter-spam.md` | When an applicant's profile.search.filters includes "recruiter-spam", or when judging a talent-pool or resume-collection posting |
 | Job application (apply from the shortlist, resumable) | `.kiro/steering/job-application.md` | Whenever filling out or submitting an application |
 | Job search and shortlisting (all boards, address lookup, commute filter) | `.kiro/steering/job-search.md` | When searching for jobs, checking commutes, or writing a shortlist |
 | An employer's application site | `.kiro/steering/ats-<id>.md` | Read the one file `jobs.js set … --ats-url` names (one doc per ATS, chosen from the URL by `scripts/lib/ats.js`) |
 | A job board not listed above | `.kiro/steering/board-<id>.md` | Read when a task searches, opens or applies on board `<id>` (one doc per board, id = `scripts/boards/<id>.js`) |
-| A screening filter not listed above | `.kiro/steering/filter-<id>.md` | Read when `profile.search.filters` includes `<id>` (one doc per filter, id = `scripts/filters/<id>.js`) |
+| Changing a screening filter | `.kiro/steering/filter-<id>.md` | Read when changing or debugging filter `<id>`; sessions read the `screen_jobs.js` output (one doc per filter, id = `scripts/filters/<id>.js`) |

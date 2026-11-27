@@ -1,9 +1,13 @@
 ---
-inclusion: auto
+inclusion: manual
 name: Filter - security clearance
-description: How to use and read the opt-in security-clearance screening filter (scripts/filters/clearance.js, run by screen_jobs.js) and the clearance decision ladder for applicants without an active clearance, especially around the DC-Baltimore defense corridor. Load when an applicant's profile.search.filters includes "clearance", or when judging a posting's clearance requirement.
+description: Maintaining the clearance screening filter (scripts/filters/clearance.js). Load when changing or debugging that filter; sessions read the screen_jobs.js output.
 ---
 # Filter: security clearance
+
+For maintainers. Sessions read the `screen_jobs.js` output, which prints this
+filter's verdict counts and its `hints`, and judge the posting with the
+clearance ladder in `job-search.md` step 6.
 
 For applicants with NO active security clearance (US citizens who could obtain
 one) searching where many jobs require one, such as the DC–Baltimore corridor
@@ -40,24 +44,13 @@ scanned text, or the job's `source` / `location` value. Rules:
 
 **`clear` is only as good as the text scanned.** Fetch the posting text
 before relying on it; a card-only result stays `unverified`. Regexes miss new
-phrasings, so still read the clearance line in the posting before shortlisting,
-then record it with
+phrasings, so sessions still read the clearance line in the posting before
+shortlisting (the ladder in `job-search.md` step 6), then record it with
 `jobs.js annotate <jobId> --clearance none|must-obtain|active-required`.
 
 The bare word "clearance" is not a trigger on purpose, because finance and
 retail use it too ("trade clearance", "clearance sale"). The filter requires a
 security context.
-
-## Clearance ladder (read the posting's clearance line)
-
-| The posting says | Decision | annotate |
-|---|---|---|
-| Nothing about clearance | ✅ fine | `none` |
-| "Must obtain / able to obtain", nothing required on day one | 🟡 eligible but low odds (the employer must sponsor it). Shortlist and rank lower. | `must-obtain` |
-| Public Trust "must be able to obtain" | 🟡 same as above; usually easier than Secret | `must-obtain` |
-| Active Secret / Top Secret / TS/SCI / polygraph required on day one, or "at time of hire" | ❌ skip | `active-required` |
-| Active clearance "preferred" | ✅/🟡 not required; note it in the fit note | `none` or `must-obtain` |
-| Source is ClearanceJobs.com | strongly, not absolutely, suggests active. Read the line before deciding. | per the line |
 
 ## Known failure modes
 - A search for "Software Engineer" within 25 miles of Baltimore returns mostly

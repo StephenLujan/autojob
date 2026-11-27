@@ -126,7 +126,7 @@ tracker and secrets.
 | `scripts/verify_shortlist.js` | expired / board-apply / company-site check of the shortlist |
 | `scripts/extract_resume.js` | resume PDF to `resume_raw.txt` and `resume.md`; `--check` confirms resume.md has the resume's words and no others |
 | `scripts/screen_jobs.js` | run the applicant's opt-in screening filters over the full saved posting text of tracked jobs (card text only when none is saved); each filter gives a verdict (`clear`, `flagged`, `unverified`) with quoted evidence; `--skip` marks flagged `new` jobs `skipped` |
-| `scripts/filters/<id>.js` | one module per screening filter (`_template.js` = interface); doc `filter-<id>.md`. Filters: `clearance` (`filter-clearance.md`), `ai-training-gig` (`filter-ai-training-gig.md`), `gig-marketplace` (`filter-gig-marketplace.md`), `recruiter-spam` (`filter-recruiter-spam.md`) |
+| `scripts/filters/<id>.js` | one module per screening filter (`_template.js` = interface), with the `hints` `screen_jobs.js` prints. Filters: `clearance`, `ai-training-gig`, `gig-marketplace`, `recruiter-spam` |
 | `scripts/lib/` | shared code (applicant resolution, job store, board and filter registries, address parsing, saved posting text in `postingtext.js`, resume cleanup and check) |
 | `scripts/lib/ats.js` | which employer application system (ATS) a URL is, and the one `ats-<id>.md` to read |
 | `scripts/lib/guards.js`, `scripts/lib/locks.js` | per-board pacing, anti-bot pauses, daily page budgets and the login guard; one browser script and one `jobs.json` writer at a time |
@@ -135,7 +135,7 @@ tracker and secrets.
 | `test/` | unit tests for `scripts/lib/` (`npm test`, or `npm.cmd test` in PowerShell); run them after changing shared code. `test/browser/`: headless-Chromium tests (`npm run test:browser`) |
 | `.kiro/steering/board-<id>.md` | how to use one job board: sign-in, walls, searching, its own apply form |
 | `.kiro/steering/ats-<id>.md` | one employer application system (Workday, iCIMS, …; `ats-unknown.md` for the rest); read only the one `jobs.js set --ats-url` names |
-| `.kiro/steering/filter-<id>.md` | how to use and read one screening filter (`clearance`, `ai-training-gig`, `gig-marketplace`, `recruiter-spam`); read when `profile.search.filters` includes that id |
+| `.kiro/steering/filter-<id>.md` | for maintainers: one screening filter's rules, evidence and data (`filters-gig-common.md` holds what the three gig filters share); read when changing or debugging that filter. Sessions read the `screen_jobs.js` output |
 | `applicants/_template/` | template for new applicants (the only tracked applicant folder) |
 | `applicants/<id>/` | one applicant, gitignored: `profile.js`, `notes.md`, `private.js`, `.env`, resume, `resume_raw.txt`, `resume.md`, `chrome-profile/`, `screenshots/`, `jobs/` |
 | `applicants/<id>/jobs/` | `jobs.json`, `apply_log.json`, `shortlist-YYYY-MM-DD.md` |

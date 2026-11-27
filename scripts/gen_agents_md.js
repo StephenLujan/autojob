@@ -19,7 +19,7 @@ const OUT = path.join(ROOT, 'AGENTS.md');
 const ENTRY = 'job-hunting.md';
 // CORE_RULES and LOADING summarize ENTRY. When ENTRY changes, re-read it, update the summary below
 // if needed, then set this to the new hash (printed by --check) so the drift is acknowledged.
-const REVIEWED_ENTRY_SHA256 = '8a114d3c8fb228e47be3397598be75c236cd4b7ad856254155985f29c074a36c';
+const REVIEWED_ENTRY_SHA256 = '7d2010ca3039ab2697544afdf2c029de81fc8ce96b787b2435dc7900f47a96a5';
 
 const HEADER = `<!-- GENERATED FILE. Do not edit by hand.
      Source: .kiro/steering/*.md front-matter + scripts/gen_agents_md.js
@@ -103,7 +103,7 @@ function table(files) {
     `| ${cell(f.name || f.file)} | \`.kiro/steering/${f.file}\` | ${cell(trigger(f.description))} |`);
   rows.push('| An employer\'s application site | `.kiro/steering/ats-<id>.md` | Read the one file `jobs.js set … --ats-url` names (one doc per ATS, chosen from the URL by `scripts/lib/ats.js`) |');
   rows.push('| A job board not listed above | `.kiro/steering/board-<id>.md` | Read when a task searches, opens or applies on board `<id>` (one doc per board, id = `scripts/boards/<id>.js`) |');
-  rows.push('| A screening filter not listed above | `.kiro/steering/filter-<id>.md` | Read when `profile.search.filters` includes `<id>` (one doc per filter, id = `scripts/filters/<id>.js`) |');
+  rows.push('| Changing a screening filter | `.kiro/steering/filter-<id>.md` | Read when changing or debugging filter `<id>`; sessions read the `screen_jobs.js` output (one doc per filter, id = `scripts/filters/<id>.js`) |');
   return `## Which file to read
 
 \`.kiro/steering/${ENTRY}\` is the full START HERE doc; the rules above summarize it. Read it

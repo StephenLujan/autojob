@@ -7,8 +7,9 @@
  *   node scripts/screen_jobs.js --skip     also set jobs a filter flagged to "skipped"
  *   node scripts/screen_jobs.js <jobId>... screen only these
  *
- * Writes job.screen = { <filterId>: { verdict, evidence, hash } } and prints flagged jobs
- * with their quotes. Scans saved posting text when present, else card text only.
+ * Writes job.screen = { <filterId>: { verdict, evidence, hash } } and prints, per filter,
+ * the verdict counts, the filter's hint for each verdict that occurred, and the flagged
+ * jobs with their quotes. Scans saved posting text when present, else card text only.
  */
 const { getContext } = require('./lib/context');
 const S = require('./lib/jobstore');
@@ -42,9 +43,11 @@ function main() {
   const picks = Screening.applySkips(ctx.paths, jobs, S.uniqueJobs(jobs).filter(j => targets.some(t => t.jobId === j.jobId)), filters, { skip: doSkip });
 
   console.log(`Applicant ${ctx.id}: screened ${targets.length} job(s) with ${fids.join(', ')}.`);
+  const screened = S.uniqueJobs(jobs).filter(j => targets.some(t => t.jobId === j.jobId));
   for (const f of filters) {
     console.log(`\n=== ${f.name} (${f.id}) ===`);
-    for (const job of S.uniqueJobs(jobs).filter(j => targets.some(t => t.jobId === j.jobId))) {
+    for (const line of Screening.verdictSummary(f, screened)) console.log(line);
+    for (const job of screened) {
       const v = job.screen && job.screen[f.id];
       if (!v || v.verdict !== 'flagged') continue;
       console.log(`  [flagged] ${job.title} @ ${job.company} | ${job.location} | ${job.jobId} | ${(v.evidence || []).map(e => `"${e.quote}"`).join('; ')}`);

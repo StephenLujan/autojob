@@ -65,11 +65,12 @@ user, and later run the remaining steps with `--steps`, e.g.
      searches by employer name (former employers and similar ones).
 2. **Screen and triage.**
    - If `profile.search.filters` lists any filters, run
-     `node scripts/screen_jobs.js --skip` and read `filter-<id>.md` for each.
-     Filters return a verdict (`clear`, `flagged` or `unverified`) with quoted
-     evidence. Before postings are read they see only the card text, so
-     `unverified` is the best a filter can say. `--skip` marks `flagged` jobs
-     as skips. Run it again after step 6 reads the postings.
+     `node scripts/screen_jobs.js --skip` and read its output; you don't need
+     the filter docs. For each filter it prints how many jobs were `flagged`,
+     `unverified` and `clear`, one hint per verdict saying what to do, and each
+     flagged job with its quoted evidence. Before postings are read, filters
+     see only the card text, so `unverified` is the best they can say. `--skip`
+     marks `flagged` jobs as skips. Run it again after step 6 reads the postings.
    - Then run `node scripts/jobs.js list --status new` and mark obvious misfits
      skipped with a reason, e.g.
      `node scripts/jobs.js set <jobId> skipped --note "needs CDL"`. Misfits include:
@@ -108,7 +109,8 @@ user, and later run the remaining steps with `--steps`, e.g.
    hybrid or contract role. Confirm:
    - **workplace:** remote, hybrid or onsite;
    - **employment:** permanent, contract, etc.;
-   - **clearance**, if a clearance filter is on (see `filter-clearance.md`);
+   - **clearance**, if the `clearance` filter is on: read the posting's
+     clearance line and decide with the ladder below;
    - **degree:** drop a job ONLY if it hard-requires a degree above
      `highestEducation` ("Bachelor's required"). Keep "degree OR equivalent
      experience", "preferred", or no mention. When unsure, keep it and say so in
@@ -116,6 +118,21 @@ user, and later run the remaining steps with `--steps`, e.g.
    - **hard requirements:** licenses, certifications, years required, age 21,
      needing a car. Compare years required against the applicant's
      `skills.paid` years (and `workHistory` dates) for that skill.
+
+   **Clearance ladder** (for applicants without an active clearance):
+
+   | The posting says | Decision | annotate |
+   |---|---|---|
+   | Nothing about clearance | ✅ fine | `none` |
+   | "Must obtain / able to obtain", nothing required on day one | 🟡 eligible but low odds (the employer must sponsor it). Shortlist and rank lower. | `must-obtain` |
+   | Public Trust "must be able to obtain" | 🟡 same as above; usually easier than Secret | `must-obtain` |
+   | Active Secret / Top Secret / TS/SCI / polygraph required on day one, or "at time of hire" | ❌ skip | `active-required` |
+   | Active clearance "preferred" | ✅/🟡 not required; note it in the fit note | `none` or `must-obtain` |
+   | Source is ClearanceJobs.com | strongly, not absolutely, suggests active. Read the line before deciding. | per the line |
+
+   Record it with `jobs.js annotate <jobId> --clearance none|must-obtain|active-required`.
+   Around Fort Meade, NSA and BWI most software results need a clearance, so
+   expect most of them to be screened out.
 
    **Reading a posting saves its text.** On a board whose module provides
    `nativeIdFromUrl` (Indeed does; MWEJobs does not), `pw.js read` on a tracked
@@ -232,12 +249,13 @@ with the Google Routes API.
 
 ## Screening filters
 
-Filters are opt-in: `scripts/filters/<id>.js`, documented in
-`.kiro/steering/filter-<id>.md`, enabled per applicant in
+Filters are opt-in: `scripts/filters/<id>.js`, enabled per applicant in
 `profile.search.filters`. `scripts/screen_jobs.js` runs them over the saved
-posting text, or over card text when none is saved. To add one, copy
-`scripts/filters/_template.js` and write its `filter-<id>.md` (what each rule
-means, what evidence it quotes, known failure modes).
+posting text, or over card text when none is saved, and its output (counts and
+hints) is all a session needs. `.kiro/steering/filter-<id>.md` is for whoever
+changes or debugs a filter. To add one, copy `scripts/filters/_template.js`
+(including its `hints`) and write its `filter-<id>.md` (what each rule means,
+what evidence it quotes, known failure modes).
 
 ## Shortlist file
 
