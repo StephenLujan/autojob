@@ -125,9 +125,11 @@ blindly re-clicking "Continue" into a validation error it couldn't see.
 3. Decide the fields it `left` from the sources (never fabricate), then fill them:
    - Several at once: write a JSON plan (`{ host, fingerprint, fields: [{ field,
      value, source }] }`, the `fingerprint` from the latest `scan`) with your file
-     tool under `applicants/<id>/jobs/plans/`, then `fillPlan <file>`. The plan
-     file avoids shell-quoting page text, and `fillPlan` refuses a wrong host or a
-     changed page.
+     tool under `applicants/<id>/jobs/plans/`, named after the job's id on its
+     board (the part after `<board>:`) and the page, e.g.
+     `plans/adc47613790761af-page2.json`, so `applicant.js cleanup` can find it.
+     Then run `fillPlan <file>`. The plan file avoids shell-quoting page text, and
+     `fillPlan` refuses a wrong host or a changed page.
    - One at a time: the smallest primitive with `--source "<where the value came
      from>"`: `fill`, `selectRadio "<question>" "<option>"`, `selectOption`,
      `check`/`uncheck`, `comboPickReal`, `clickSelector`; `fillPrivate` for a

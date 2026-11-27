@@ -113,13 +113,14 @@ tracker and secrets.
 | Path | Purpose |
 |---|---|
 | `scripts/start.js` | start of every session: setup, applicant, health, guards, Chrome, window check, board sign-ins, what's next |
-| `scripts/applicant.js` | list / use / new / show applicants (`show` is health only; `--full` adds the profile summary) |
+| `scripts/applicant.js` | list / use / new / show / cleanup applicants (`show` is health only; `--full` adds the profile summary; `cleanup` lists the files the retention rules in `README.md` allow deleting, and deletes them only with `--apply`) |
+| `scripts/setup_profile.js` | writes `profile.js` one answer at a time during setup (`next`, `set`, `skip`, `add-job`, `skill-years`, `add-other-skill`, `set-private`); refuses a change that adds a profile problem |
 | `scripts/launch_chrome.js` | start the applicant's debug Chrome |
-| `scripts/pw.js` | single-action browser driver (search and apply); `boardAction` runs a board's scripted steps; `notify` alerts the applicant |
+| `scripts/pw.js` | single-action browser driver (search and apply); `boardAction` runs a board's scripted steps; `notify` alerts the applicant; `saveFixture` stages a scrubbed page for parser tests |
 | `scripts/boards/<id>.js` | one module per job board: URLs, result-card parser, sign-in and wall detection (`_template.js` = interface) |
 | `scripts/boards/<id>.js` (`kind: 'feed'`) | feed board modules (greenhouse, lever, ashby; `_template-feed.js` = interface): fetch an employer's public job feed over HTTP. No Chrome. Not valid arguments to `pw.js`; see `board-employer-feeds.md` |
 | `scripts/fetch_feeds.js` | discovery from `profile.search.employers`: fetches each employer's feed, keeps cards matching the applicant's titles, location and workplace, and merges them into `jobs.json` as `new` |
-| `scripts/jobs.js` | job tracker: `next`, `status`, `list`, `stats`, `show`, `shortlist`, `set`, `annotate`, `followup`, `review`, `approve` |
+| `scripts/jobs.js` | job tracker: `next`, `status`, `list`, `stats`, `show`, `shortlist`, `shortlist-file`, `set`, `annotate`, `text`, `followup`, `review`, `approve` |
 | `scripts/run_search.js` | the batch part of a search: feeds, screening, addresses and commute, one after another; stops at a wall or budget |
 | `scripts/resolve_addresses.js` | read real street addresses from job pages (any board) |
 | `scripts/check_commute.js` | Google Routes commute check against the applicant's rules |
@@ -132,13 +133,15 @@ tracker and secrets.
 | `scripts/lib/guards.js`, `scripts/lib/locks.js` | per-board pacing, anti-bot pauses, daily page budgets and the login guard; one browser script and one `jobs.json` writer at a time |
 | `scripts/lib/boardsteps.js` | board actions declared as step lists (e.g. MWEJobs `signIn`, `search`, `recordApplication`) |
 | `scripts/lib/health.js`, `scripts/lib/notify.js`, `scripts/lib/out.js`, `scripts/lib/stops.js` | applicant health checks; desktop notifications at hard stops; compact JSON output; stop results (exit 3) |
-| `test/` | unit tests for `scripts/lib/` (`npm test`, or `npm.cmd test` in PowerShell); run them after changing shared code. `test/browser/`: headless-Chromium tests (`npm run test:browser`) |
+| `test/` | unit tests for `scripts/lib/` (`npm test`, or `npm.cmd test` in PowerShell); run them after changing shared code. `test/browser/`: headless-Chromium tests (`npm run test:browser`). `test/fixtures/boards/`: board pages a person reviewed, for the parser tests |
+| `practice/` | a local practice job site with traps, a fictional applicant and a grader, to qualify a model (`practice/README.md`; its board doc is `board-practice.md`) |
+| `archive/` | historical design records (the old `.kiro/specs`); superseded, don't follow them |
 | `.kiro/steering/board-<id>.md` | how to use one job board: sign-in, walls, searching, its own apply form |
 | `.kiro/steering/ats-<id>.md` | one employer application system (Workday, iCIMS, …; `ats-unknown.md` for the rest); read only the one `jobs.js set --ats-url` names |
 | `.kiro/steering/filter-<id>.md` | for maintainers: one screening filter's rules, evidence and data (`filters-gig-common.md` holds what the three gig filters share); read when changing or debugging that filter. Sessions read the `screen_jobs.js` output |
 | `applicants/_template/` | template for new applicants (the only tracked applicant folder) |
-| `applicants/<id>/` | one applicant, gitignored: `profile.js`, `notes.md`, `private.js`, `.env`, resume, `resume_raw.txt`, `resume.md`, `chrome-profile/`, `screenshots/`, `jobs/` |
-| `applicants/<id>/jobs/` | `jobs.json`, `apply_log.json`, `shortlist-YYYY-MM-DD.md` |
+| `applicants/<id>/` | one applicant, gitignored: `profile.js`, `notes.md`, `private.js`, `.env`, resume, `resume_raw.txt`, `resume.md`, `chrome-profile/`, `screenshots/`, `jobs/`, `setup-state.json` (setup questions skipped), `fixtures-staging/` (pages `saveFixture` staged for a person to review) |
+| `applicants/<id>/jobs/` | `jobs.json`, `apply_log.json`, `shortlist-YYYY-MM-DD.md`, `plans/` (fill plans for `pw.js fillPlan`), `route-cache.json` (Routes results reused for 30 days) |
 | `applicants/<id>/jobs/text/` | saved full posting text, one file per job (written by `pw.js read` and `jobs.js text`; read by `screen_jobs.js`) |
 | `applicants/<id>/jobs/answers/` | per-job answers log: what pw.js filled, shown by `jobs.js review` |
 | `applicants/<id>/guard/`, `applicants/<id>/cdp.lock` | guard state and the browser lock; never edited or deleted by an agent, only by a person |
@@ -179,7 +182,7 @@ the job becomes `applied`. `jobs.js next` serves pending follow-ups before
 anything else, and the job is never applied to twice.
 
 `new` → `shortlisted` → `applying:reached-ats` → `applying:form-filled` →
-`submitted-unconfirmed` (set just before clicking Submit) → `applied`, with side
+`submitted-unconfirmed` (`pw.js submit` sets it just before it clicks) → `applied`, with side
 exits `skipped` (chose not to apply), `failed-abandoned` (tried and couldn't) and
 `expired`. The `applying:*` statuses are breadcrumbs: if a session dies
 mid-application, `node scripts/jobs.js next` hands the next session the same job

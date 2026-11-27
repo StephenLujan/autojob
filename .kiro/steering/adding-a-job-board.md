@@ -96,6 +96,14 @@ so never rename a board once jobs from it are tracked.
      - `noResultsText` (write one): the page text of a search with no matching
        jobs. When `pw.js extractJobs` finds no cards, no wall and no
        `noResultsText` match, it stops with `layout-changed` (exit 4).
+     - Guard fields: `dailyPageBudget` (default 150 page loads a day) and
+       `wallCooldownMs`/`wallCooldownMaxMs` (default a 15-minute pause after a
+       wall, doubling up to 4 hours). For a board with its own login, write
+       `loginFailedText`, the page text after a failed sign-in; it turns on the
+       24-hour login guard.
+     - Submit fields, for a board with its own apply form: `submitSelectors`
+       (its final-Submit controls, which every click action refuses), and `successText` or
+       `successUrl` (how `pw.js submit` recognizes the confirmation page).
      - `afterApply` lists follow-ups every job from this board needs once
        applied (e.g. recording the application on the board). The board doc's
        "After applying" section explains each one.

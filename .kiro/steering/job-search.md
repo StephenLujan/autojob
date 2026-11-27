@@ -58,9 +58,12 @@ user, and later run the remaining steps with `--steps`, e.g.
      company + city is already tracked, from another board or a repost.
    - `node scripts/pw.js nextPage`, then `extractJobs` again. Read 2–3 pages per
      search unless the board doc says otherwise.
-   - `scraped: 0` on a page that clearly shows jobs means the board's layout
-     changed. Fix `extractCards` in `scripts/boards/<board>.js`
-     (`adding-a-job-board.md`) instead of copying jobs by hand.
+   - **No cards on the page.** `extractJobs` returns `noResults: true` when the
+     board says the search found nothing: go on to the next search. Stop
+     `layout-changed` (exit 4) means the page no longer matches the board's
+     module: stop searching that board and tell the user that a developer must
+     update `scripts/boards/<board>.js` ("Fixing a broken board" in
+     `adding-a-job-board.md`). Never copy jobs by hand or improvise selectors.
    - Widen the pool with adjacent titles from the applicant's history, and
      searches by employer name (former employers and similar ones).
 2. **Screen and triage.**
