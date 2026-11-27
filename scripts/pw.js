@@ -58,6 +58,9 @@
  *   node scripts/pw.js extractJobs [board]                  result cards on this page -> jobs.json (board from URL if omitted);
  *                                                       no cards, no wall and no noResultsText match: stop layout-changed (exit 4)
  *   node scripts/pw.js nextPage [board]                     click the board's "next page" control
+ *   node scripts/pw.js saveFixture <name> [--board <id>]    this page, cleaned and scrubbed, -> applicants/<id>/fixtures-staging/
+ *                                                       (<name>.html, .meta.json, with --board .cards.json); prints counts only.
+ *                                                       A person reviews it before it goes to test/fixtures/boards/
  *   node scripts/pw.js pages | keepOne | keepOnly "<url part>" | gotoHere <url>
  *   node scripts/pw.js probeSelects | probe "<text>" | listOptions   diagnostics for odd controls
  *   node scripts/pw.js notify "<message>"                   sound + desktop notification for the applicant (an email
@@ -117,6 +120,7 @@ const Fillplan = require('./lib/fillplan');
 const Health = require('./lib/health');
 const BoardSteps = require('./lib/boardsteps');
 const Notify = require('./lib/notify');
+const Fixture = require('./lib/fixture');
 
 const ctx = getContext();
 
@@ -1065,6 +1069,40 @@ async function main() {
       }
       result = { ok: !(value && value.error), board: board.id, action: arg2, result: value, urlBefore: before, url: safeUrl(page),
         ...(act.waitForNavigation ? { navigated } : {}), tabs: context.pages().length };
+      break;
+    }
+
+    case 'saveFixture': {
+      // A parser-test fixture of this page, staged for a person to review (adding-a-job-board.md).
+      const args = argv.slice(1);
+      const bi = args.indexOf('--board');
+      const boardId = bi >= 0 ? args[bi + 1] : null;
+      if (bi >= 0) args.splice(bi, 2);
+      const name = args[0];
+      if (!name || !Fixture.NAME_RE.test(name) || (bi >= 0 && !boardId)) {
+        result = { ok:false, error:'usage: pw.js saveFixture <name: lowercase letters, digits, hyphens> [--board <id>]' }; break;
+      }
+      const board = boardId ? Boards.getBrowser(boardId) : null;
+      const cards = board ? await target.evaluate(board.extractCards) : null;
+      const raw = await target.evaluate(Fixture.cleanPage);
+      const { html, residual } = Fixture.scrub(raw, ctx.profile, process.env);
+      const dir = ctx.paths.fixturesStaging;
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+      const write = (file, data) => { const f = path.join(dir, file); fs.writeFileSync(f, data, { mode: 0o600 }); fs.chmodSync(f, 0o600); return file; };
+      const files = [write(`${name}.html`, html)];
+      files.push(write(`${name}.meta.json`, JSON.stringify(Fixture.metaFor({ name, board: boardId, url: safeUrl(page), cards }), null, 2) + '\n'));
+      let cardsResidual = null;
+      if (cards) {
+        const s = Fixture.scrub(JSON.stringify(cards, null, 2), ctx.profile, process.env);
+        cardsResidual = s.residual;
+        files.push(write(`${name}.cards.json`, s.html + '\n'));
+      }
+      const left = Fixture.residualTotal(residual) + (cardsResidual ? Fixture.residualTotal(cardsResidual) : 0);
+      result = { ok:true, staged: path.relative(A.ROOT, dir), files, kb: Math.round(html.length / 1024),
+        cardsParsed: cards ? cards.length : null, residual, ...(cardsResidual ? { cardsResidual } : {}),
+        hint: left
+          ? 'Some personal data is still in the staged files (see residual). Do not copy them anywhere; tell the person.'
+          : 'A person must review the staged files for personal data before copying them to test/fixtures/boards/ and committing them (adding-a-job-board.md).' };
       break;
     }
 

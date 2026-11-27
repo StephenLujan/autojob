@@ -119,11 +119,30 @@ so never rename a board once jobs from it are tracked.
    - `verify_shortlist.js <jobId>` gives a sensible apply type.
    - Afterwards, set test jobs the applicant shouldn't see to
      `skipped --note "board test"`.
+   - **Capture fixtures** for the parser tests, one page at a time, while that
+     page is open: `pw.js saveFixture <board>-results --board <id>` on a results
+     page (also saves the parsed cards), and `pw.js saveFixture <name>` on the
+     signed-in account page and a job page. It removes scripts, styles and form
+     values, replaces the applicant's name, email, phone, street and
+     `*_USERNAME`/`*_USER`/`*_EMAIL` values with placeholders, and writes
+     `<name>.html`, `.meta.json` (and `.cards.json`) to
+     `applicants/<applicant>/fixtures-staging/` only. It prints counts, never values;
+     every `residual` count must be 0. **A person reviews a staged fixture for
+     personal data before copying it to `test/fixtures/boards/` and committing it**
+     (e.g. an application history or a saved-jobs list can still name employers
+     the applicant applied to). Never copy one yourself.
+   - Add parser tests for the fixtures to `test/browser/board-parsers.test.js`:
+     card fields equal to the `.cards.json`, `healthCheck` passing on the account
+     page, `blockedText`/`expiredText`/`noResultsText` matching only their pages.
+     For pages nobody captured (walls, an expired job, no results) write a small
+     synthetic page that starts with
+     `<!-- synthetic, not captured: <what it imitates and from which source> -->`.
 6. **Write `.kiro/steering/board-<id>.md`** from the template below. Write down
    what you observed, dated, not guesses.
 7. **Register it.** Add the README row. Add `<id>` to `search.boards` in each
    profile that should use it.
-8. **Commit** the module, the board doc and the README only. Never applicant data.
+8. **Commit** the module, the board doc, the README and the tests, plus the
+   fixtures a person reviewed. Never other applicant data.
 
 **Fixing a broken board** (stop `layout-changed`, exit 4, from `start.js`,
 `pw.js extractJobs` or a board action; a sign-in check that's wrong; new wall
