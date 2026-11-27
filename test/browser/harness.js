@@ -1,0 +1,178 @@
+// Shared helpers for browser tests: a throwaway repo copy with a fixture
+// applicant, a headless Chromium on a free test port (9333-9399) with its own
+// profile, a local HTTP server, and a way to run a script against them.
+// Never touches the real applicants/ or the real applicants' Chrome (9222, 9223).
+const fs = require('fs');
+const os = require('os');
+const net = require('net');
+const http = require('http');
+const path = require('path');
+const { spawn } = require('child_process');
+
+const REPO = path.resolve(__dirname, '..', '..');
+const PORT_MIN = 9333;
+const PORT_MAX = 9399;
+
+function executablePath() {
+  try { return require('playwright').chromium.executablePath(); } catch { return ''; }
+}
+
+function chromiumAvailable() {
+  const exe = executablePath();
+  return !!exe && fs.existsSync(exe);
+}
+
+async function answers(port) {
+  try {
+    await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(500) });
+    return true; // any HTTP answer means something is listening there
+  } catch { return false; }
+}
+
+function canBind(port) {
+  return new Promise(resolve => {
+    const srv = net.createServer();
+    srv.once('error', () => resolve(false));
+    srv.listen(port, '127.0.0.1', () => srv.close(() => resolve(true)));
+  });
+}
+
+const taken = new Set(); // ports handed out in this process
+
+/** First port in 9333-9399 where nothing answers /json/version and a bind succeeds. */
+async function freePort() {
+  for (let p = PORT_MIN; p <= PORT_MAX; p++) {
+    if (taken.has(p)) continue;
+    if (await answers(p)) continue;
+    if (!(await canBind(p))) continue;
+    taken.add(p);
+    return p;
+  }
+  throw new Error(`no free CDP test port in ${PORT_MIN}-${PORT_MAX}`);
+}
+
+/**
+ * Temp repo copy with applicant "fixture" made active.
+ * profile: merged over a minimal profile (browser.cdpPort is always set explicitly).
+ * privateData: object written as private.js. env: object written as the applicant .env.
+ * jobs: array written as jobs/jobs.json. boards: { '<id>.js': source } extra board modules.
+ */
+async function makeRepo({ profile = {}, privateData = {}, env = {}, jobs, boards = {} } = {}) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'autojob-browser-'));
+  fs.cpSync(path.join(REPO, 'scripts'), path.join(root, 'scripts'), { recursive: true });
+  fs.cpSync(path.join(REPO, 'applicants', '_template'), path.join(root, 'applicants', '_template'), { recursive: true });
+  fs.symlinkSync(path.join(REPO, 'node_modules'), path.join(root, 'node_modules'),
+    process.platform === 'win32' ? 'junction' : 'dir');
+  const dir = path.join(root, 'applicants', 'fixture');
+  fs.mkdirSync(path.join(dir, 'jobs'), { recursive: true });
+  const port = (profile.browser && profile.browser.cdpPort) || await freePort();
+  const full = {
+    firstName: 'Test', lastName: 'Applicant', email: 'test@example.com', resumeFile: 'resume.pdf',
+    commute: { mode: 'OFF' }, search: { boards: [] }, policies: { submit: 'approve-each' },
+    ...profile,
+    browser: { ...(profile.browser || {}), cdpPort: port },
+  };
+  fs.writeFileSync(path.join(dir, 'profile.js'), `module.exports = ${JSON.stringify(full, null, 2)};\n`);
+  fs.writeFileSync(path.join(dir, 'private.js'), `module.exports = ${JSON.stringify(privateData, null, 2)};\n`);
+  fs.writeFileSync(path.join(dir, '.env'),
+    Object.entries(env).map(([k, v]) => `${k}='${v}'`).join('\n') + '\n');
+  fs.writeFileSync(path.join(dir, 'resume.pdf'), '%PDF-1.4\n% dummy resume for tests\n%%EOF\n');
+  if (jobs) fs.writeFileSync(path.join(dir, 'jobs', 'jobs.json'), JSON.stringify(jobs, null, 2));
+  for (const [name, src] of Object.entries(boards)) {
+    fs.writeFileSync(path.join(root, 'scripts', 'boards', name), src);
+  }
+  fs.writeFileSync(path.join(root, 'applicants', '.active'), 'fixture\n');
+  return { root, dir, port };
+}
+
+/** Spawn headless Chromium on `port` with a profile inside `root`. Returns { port, stop }. */
+async function startChrome(root, port) {
+  const userDataDir = path.join(root, 'chrome');
+  const child = spawn(executablePath(), [
+    '--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${userDataDir}`,
+    '--no-first-run', '--no-default-browser-check', 'about:blank',
+  ], { stdio: 'ignore' });
+  const exited = new Promise(resolve => child.once('exit', resolve));
+  const deadline = Date.now() + 10000;
+  let up = false;
+  while (Date.now() < deadline) {
+    try {
+      const r = await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(500) });
+      if (r.ok) { up = true; break; }
+    } catch {}
+    await new Promise(r => setTimeout(r, 200));
+  }
+  const stop = async () => {
+    if (child.exitCode === null && child.signalCode === null) child.kill();
+    await exited;
+  };
+  if (!up) { await stop(); throw new Error(`headless Chromium did not answer on port ${port} within 10 s`); }
+  return { port, stop };
+}
+
+/**
+ * Local HTTP server on 127.0.0.1 (random port). routes: { '/path': html | (req, res) => {} }.
+ * Every POST body is recorded in `posts` as { path, body }.
+ */
+async function startServer(routes = {}) {
+  const posts = [];
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url, 'http://127.0.0.1');
+    const handle = () => {
+      const route = routes[url.pathname];
+      if (route === undefined) { res.writeHead(404, { 'content-type': 'text/plain' }); res.end('not found'); return; }
+      if (typeof route === 'function') { route(req, res); return; }
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      res.end(route);
+    };
+    if (req.method === 'POST') {
+      let body = '';
+      req.on('data', c => { body += c; });
+      req.on('end', () => { posts.push({ path: url.pathname, body }); handle(); });
+    } else handle();
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const close = () => new Promise(resolve => { server.closeAllConnections(); server.close(() => resolve()); });
+  return { origin, posts, close };
+}
+
+/** Env for child scripts: no CDP_URL / AUTOJOB_APPLICANT leaking in, no desktop notifications. */
+function safeEnv(extra = {}) {
+  const env = { ...process.env, ...extra };
+  delete env.CDP_URL;
+  delete env.AUTOJOB_APPLICANT;
+  env.AUTOJOB_NO_NOTIFY = '1';
+  return env;
+}
+
+/**
+ * Run <root>/scripts/<script> with args. Resolves { status, json, stdout, stderr }.
+ * Asynchronous on purpose: a spawnSync would block this process's event loop,
+ * and with it the startServer() pages the script's Chrome is loading.
+ */
+function runScript(root, script, args = [], env = {}) {
+  return new Promise(resolve => {
+    const child = spawn(process.execPath, [path.join(root, 'scripts', script), ...args],
+      { cwd: root, env: safeEnv(env), stdio: ['ignore', 'pipe', 'pipe'] });
+    let stdout = '', stderr = '';
+    child.stdout.setEncoding('utf8').on('data', d => { stdout += d; });
+    child.stderr.setEncoding('utf8').on('data', d => { stderr += d; });
+    const timer = setTimeout(() => child.kill(), 90000);
+    child.on('close', status => {
+      clearTimeout(timer);
+      let json = null;
+      try { json = JSON.parse(stdout); } catch {}
+      resolve({ status, json, stdout, stderr });
+    });
+  });
+}
+
+function removeRepo(root) {
+  fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+}
+
+module.exports = {
+  REPO, PORT_MIN, PORT_MAX,
+  chromiumAvailable, freePort, makeRepo, startChrome, startServer, safeEnv, runScript, removeRepo,
+};

@@ -15,7 +15,8 @@
     "commute": "node scripts/check_commute.js",
     "verify": "node scripts/verify_shortlist.js",
     "resume": "node scripts/extract_resume.js",
-    "test": "node --test \"test/*.test.js\""
+    "test": "node --test \"test/*.test.js\"",
+    "test:browser": "node --test --test-concurrency=1 \"test/browser/*.test.js\""
   },
   "dependencies": {
     "dotenv": "^18.0.9",
