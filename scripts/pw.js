@@ -35,6 +35,9 @@
  *   node scripts/pw.js comboPick "<css>" "<option>"         same, via in-page events
  *   node scripts/pw.js upload [path] [input-css]            file input; default = the applicant's resume.
  *                                                       Only documents inside applicants/<id>/ (stop upload-outside)
+ *   node scripts/pw.js fillKnown                            fill only the fields answerable without judgement
+ *                                                       (contact, work auth, EEO by policy, marketing, exact-skill years);
+ *                                                       no navigation, no Submit; needs an applying:* job
  *   node scripts/pw.js fillPrivate "<label regex>" <dotted key> [--format MM/DD/YYYY]   fill from private.js by key
  *                                                       (the value is never printed; stop needs-applicant if the key is null)
  *   node scripts/pw.js advance "<text>" | advance --css "<css>"   click Next/Continue, confirm the page moved
@@ -94,6 +97,7 @@ const Tripwires = require('./lib/tripwires');
 const Locks = require('./lib/locks');
 const Guards = require('./lib/guards');
 const Answerlog = require('./lib/answerlog');
+const Answers = require('./lib/answers');
 
 const ctx = getContext();
 
@@ -935,6 +939,44 @@ async function main() {
       break;
     }
 
+    case 'fillKnown': {
+      // One pass over the current page: fill only the fields the answers library
+      // can source without judgement. No navigation, no Next/Submit, no retry.
+      const job = Answerlog.currentJob(S.loadJobs(ctx.paths), safeUrl(page), jobFlag);
+      if (!job || !/^applying:/.test(job.status || '')) {
+        result = Stops.stop('no-application', 'fillKnown needs a job that is mid-application. Run jobs.js set <jobId> applying:reached-ats first (or pass --job <jobId>).');
+        break;
+      }
+      let priv = {};
+      try { delete require.cache[require.resolve(ctx.paths.private)]; priv = require(ctx.paths.private) || {}; } catch {}
+      const fields = await target.evaluate(fillKnownCollect);
+      const nameOf = f => f.label || f.name || f.id || `field ${f.idx}`;
+      const filled = [], left = [], honeypots = [], applyList = [], pending = [];
+      for (const f of fields) {
+        const d = Answers.decide(ctx.profile, priv, f);
+        if (d.honeypot) { honeypots.push(nameOf(f)); continue; }
+        if (d.left) { left.push({ field: nameOf(f), reason: d.left }); continue; }
+        applyList.push({ idx: f.idx, kind: d.kind, value: d.value, optionText: d.optionText });
+        pending.push({ f, d });
+      }
+      const applied = applyList.length ? await target.evaluate(fillKnownApply, applyList) : [];
+      const logEntries = [];
+      for (const { f, d } of pending) {
+        const res = applied.find(a => a.idx === f.idx);
+        if (res && res.done) {
+          const shown = d.eeoAnswer ? `(${String(d.kindHint).replace('eeo:', 'eeoAnswers.')})`
+            : d.optionText || d.value || (d.kind === 'uncheck' ? 'unchecked' : d.kind === 'check' ? 'checked' : '');
+          filled.push({ field: nameOf(f), value: shown, source: d.source });
+          logEntries.push({ kind: 'answer', action: 'fillKnown', field: nameOf(f), value: shown, source: d.source, fieldKind: d.kindHint });
+        } else {
+          left.push({ field: nameOf(f), reason: (res && res.reason) || 'could not apply' });
+        }
+      }
+      result = { ok: true, job: job.jobId, filled, left, honeypots };
+      result._log = logEntries;
+      break;
+    }
+
     case 'fillPrivate': {
       // fillPrivate "<label/name regex>" <dotted key> [--format MM/DD/YYYY]:
       // fill a field from a value in the applicant's private.js, by key. The
@@ -1061,6 +1103,91 @@ function fillEval(arg) {
   if (arg.dryRun) { el.setAttribute('data-autojob-tw', '1'); return { found: true }; }
   setVal(el, arg.value);
   return { found: true, label: labelFor(el).replace(/\s+/g, ' ').trim().slice(0, 50), id: el.id || '', name: el.name || '' };
+}
+
+/**
+ * In-page collect pass for fillKnown: every visible (or honeypot) text/select/
+ * checkbox field and radio group, tagged with data-autojob-fk=<idx>. Returns a
+ * list the node side classifies and decides. Self-contained for page.evaluate.
+ */
+function fillKnownCollect() {
+  const C = s => (s || '').replace(/\s+/g, ' ').trim();
+  const vis = el => el.offsetParent !== null || el.getClientRects().length;
+  const labelFor = el => { if (el.id) { const l = document.querySelector('label[for="' + CSS.escape(el.id) + '"]'); if (l) return C(l.innerText); } const w = el.closest('label'); if (w) return C(w.innerText); return C(el.getAttribute('aria-label') || el.name || el.placeholder || ''); };
+  const questionFor = el => {
+    const f = el.closest('fieldset'); const lg = f && f.querySelector('legend'); if (lg && C(lg.innerText)) return C(lg.innerText);
+    const g = el.closest('[role=radiogroup],[role=group]'); if (g) { const al = g.getAttribute('aria-label'); if (al) return C(al); const lb = (g.getAttribute('aria-labelledby') || '').split(/\s+/).filter(Boolean); if (lb.length) return C(lb.map(id => (document.getElementById(id) || {}).innerText || '').join(' ')); }
+    return '';
+  };
+  const ctxOf = el => { let a = el.parentElement, d = 0; while (a && d < 5) { const t = C(a.innerText); if (t && t.length <= 300) return t; a = a.parentElement; d++; } return ''; };
+  const honeypotSign = el => {
+    try { const st = getComputedStyle(el); if (st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity) === 0) return true; } catch {}
+    const r = el.getBoundingClientRect(); if (r.width <= 1 || r.height <= 1) return true;
+    if (el.getAttribute('aria-hidden') === 'true' || el.closest('[aria-hidden="true"]')) return true;
+    if (r.left < -999 || r.top < -9999) return true;
+    return /honeypot|bee ?catcher|leave[^.]*blank/i.test((el.name || '') + ' ' + (el.id || ''));
+  };
+  document.querySelectorAll('[data-autojob-fk]').forEach(e => e.removeAttribute('data-autojob-fk'));
+  const fields = []; let i = 0;
+  document.querySelectorAll('input, textarea, select').forEach(el => {
+    const type = (el.type || el.tagName).toLowerCase();
+    if (['hidden', 'submit', 'button', 'reset', 'image', 'file', 'password', 'radio', 'checkbox'].includes(type)) return;
+    const hp = honeypotSign(el); if (!vis(el) && !hp) return;
+    const options = el.tagName === 'SELECT' ? Array.from(el.options).map(o => ({ label: C(o.text), value: o.value })) : null;
+    el.setAttribute('data-autojob-fk', String(i));
+    fields.push({ idx: i, control: el.tagName === 'SELECT' ? 'select' : 'text', label: labelFor(el), name: el.name || '', id: el.id || '', context: ctxOf(el), type, options, value: el.value || '', honeypot: hp }); i++;
+  });
+  document.querySelectorAll('input[type=checkbox], [role=checkbox]').forEach(el => {
+    const hp = honeypotSign(el); if (!vis(el) && !hp) return;
+    el.setAttribute('data-autojob-fk', String(i));
+    fields.push({ idx: i, control: 'checkbox', label: labelFor(el), name: el.name || '', id: el.id || '', context: ctxOf(el), type: 'checkbox', options: null, checked: !!el.checked, honeypot: hp }); i++;
+  });
+  const groups = {};
+  document.querySelectorAll('input[type=radio]').forEach(el => { const n = el.name || ('__id_' + (el.id || Math.random())); (groups[n] = groups[n] || []).push(el); });
+  for (const [name, radios] of Object.entries(groups)) {
+    if (!radios.some(vis)) continue;
+    const first = radios[0];
+    radios.forEach(r => r.setAttribute('data-autojob-fk', String(i)));
+    fields.push({ idx: i, control: 'radio', label: questionFor(first) || labelFor(first), name, id: first.id || '', context: ctxOf(first), type: 'radio', options: radios.map(r => ({ label: labelFor(r), value: r.value })), honeypot: false }); i++;
+  }
+  return fields;
+}
+
+/**
+ * In-page apply pass for fillKnown. `list` is [{ idx, kind, value?, optionText? }].
+ * Sets text, picks a select option or a radio, or toggles a checkbox — once, no
+ * retries, no navigation, never overwriting a non-empty text value that differs.
+ */
+function fillKnownApply(list) {
+  const norm = s => (s || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  const out = [];
+  for (const d of list) {
+    const els = Array.from(document.querySelectorAll('[data-autojob-fk="' + d.idx + '"]'));
+    if (!els.length) { out.push({ idx: d.idx, done: false, reason: 'element gone' }); continue; }
+    const el = els[0];
+    const setVal = (e, v) => { const proto = e.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype; Object.getOwnPropertyDescriptor(proto, 'value').set.call(e, v); e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); };
+    if (d.kind === 'uncheck') { if (el.checked) el.click(); out.push({ idx: d.idx, done: true }); continue; }
+    if (d.kind === 'check') { if (!el.checked) el.click(); out.push({ idx: d.idx, done: true }); continue; }
+    if (d.kind === 'select' && el.tagName === 'SELECT') {
+      const opt = Array.from(el.options).find(o => norm(o.text) === norm(d.optionText)) || Array.from(el.options).find(o => norm(o.text).includes(norm(d.optionText)));
+      if (!opt) { out.push({ idx: d.idx, done: false, reason: 'no option' }); continue; }
+      el.value = opt.value; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true }));
+      out.push({ idx: d.idx, done: true }); continue;
+    }
+    if (d.kind === 'radio') {
+      const labelOf = r => { if (r.id) { const l = document.querySelector('label[for="' + CSS.escape(r.id) + '"]'); if (l) return l.innerText; } const w = r.closest('label'); if (w) return w.innerText; return r.getAttribute('aria-label') || r.value || ''; };
+      const pick = els.find(r => norm(labelOf(r)) === norm(d.optionText)) || els.find(r => norm(labelOf(r)).includes(norm(d.optionText))) || els.find(r => norm(r.value) === norm(d.optionText));
+      if (!pick) { out.push({ idx: d.idx, done: false, reason: 'no radio option' }); continue; }
+      pick.scrollIntoView({ block: 'center' }); pick.click(); out.push({ idx: d.idx, done: true }); continue;
+    }
+    if (d.kind === 'text') {
+      if (el.value && norm(el.value) !== norm(d.value)) { out.push({ idx: d.idx, done: false, reason: 'prefilled value differs from the profile' }); continue; }
+      if (norm(el.value) !== norm(d.value)) setVal(el, d.value);
+      out.push({ idx: d.idx, done: true }); continue;
+    }
+    out.push({ idx: d.idx, done: false, reason: 'unhandled' });
+  }
+  return out;
 }
 
 /** Turn a YYYY-MM-DD value into the requested format (YYYY/MM/DD tokens); other values pass through. */

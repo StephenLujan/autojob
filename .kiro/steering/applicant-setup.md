@@ -134,9 +134,7 @@ their OK before installing any program on their computer.
      now, no sponsorship now or later), `needs-sponsorship` (authorized now, will
      need sponsorship later) or `eligible-not-authorized` (not authorized now; an
      employer must sponsor or petition)? Set `answers.workAuthStatus` to the
-     answer and set both booleans to the matching pair
-     (`workAuthorized`, `requiresSponsorship`): `authorized` is true, false;
-     `needs-sponsorship` is true, true; `eligible-not-authorized` is false, true.
+     answer. (That one field is enough; `pw.js fillKnown` reads it.)
      Also: 18 or older? 21 or older (only for alcohol-serving roles)?
    - **Languages:** which languages do they use? For each, is it certified (ask
      the certificate name and level, e.g. `B2`; record `type: 'certified'`,

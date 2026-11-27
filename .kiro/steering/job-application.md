@@ -165,22 +165,25 @@ don't know, please advise" always beats a confident wrong answer.
 **F3. Common fields.**
 - Name, email, phone: when prefilled, confirm them; don't retype.
 - Address, age, availability, start date: use `profile.answers`.
-- Work authorization and sponsorship: answer from `answers.workAuthStatus`,
-  which means:
+- Work authorization and sponsorship: answer from `answers.workAuthStatus`, the
+  one field for this. `pw.js fillKnown` fills these from it; answer any it leaves
+  the same way:
   - `authorized`: authorized to work now, no sponsorship now or later.
   - `needs-sponsorship`: authorized to work now, sponsorship needed in the future.
   - `eligible-not-authorized`: not authorized to work now; an employer must
     sponsor or petition.
-  - A form that splits "now" and "in the future" sponsorship questions: let the
-    status decide. `authorized` = No and No, `needs-sponsorship` = No (now) and
-    Yes (future), `eligible-not-authorized` = Yes and Yes.
-  - A single "now or in the future" sponsorship question: answer from
-    `answers.requiresSponsorship`.
-  - A "legally authorized to work" question: answer from `answers.workAuthorized`.
-  - If `workAuthStatus` and the two booleans disagree, STOP and ask the
-    applicant; don't answer.
-  - If `workAuthStatus` is `null`, ask the applicant, save the status and both
-    booleans to `profile.js`, and continue.
+  - A form that splits "now" and "in the future" sponsorship questions:
+    `authorized` = No and No, `needs-sponsorship` = No (now) and Yes (future),
+    `eligible-not-authorized` = Yes and Yes.
+  - A single "now or in the future" sponsorship question: Yes for
+    `needs-sponsorship` and `eligible-not-authorized`, No for `authorized`.
+  - A "legally authorized to work" question: Yes for `authorized` and
+    `needs-sponsorship`, No for `eligible-not-authorized`.
+  - If `workAuthStatus` is `null`, ask the applicant, save `answers.workAuthStatus`
+    to `profile.js`, and continue.
+  - An older profile may still carry `answers.workAuthorized` and
+    `answers.requiresSponsorship`. If those and `workAuthStatus` disagree, stop and
+    ask the applicant; don't answer.
   - If no option fits the three statuses exactly (e.g. "authorized, but will
     need sponsorship"), pick the option whose meaning matches the recorded
     status. Ask the applicant if none does.

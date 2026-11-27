@@ -124,13 +124,13 @@ module.exports = {
 
   // ── Standing screener answers ────────────────────────────────────────
   answers: {
-    workAuthorized: null,       // legally authorized to work in the US?
-    requiresSponsorship: null,  // now or in the future?
-    // Work authorization status, with the (workAuthorized, requiresSponsorship) pair it implies:
-    //   'authorized'              (true, false)
-    //   'needs-sponsorship'       (true, true)
-    //   'eligible-not-authorized' (false, true)
+    // Work authorization status (the one field for this; pw.js fillKnown reads it):
+    //   'authorized'              authorized now, no sponsorship now or later
+    //   'needs-sponsorship'       authorized now, sponsorship needed in the future
+    //   'eligible-not-authorized' not authorized now; an employer must sponsor or petition
     //   null                      ask the applicant
+    // (An older profile may still carry answers.workAuthorized / answers.requiresSponsorship;
+    //  applicant.js show flags them if they disagree with this status.)
     workAuthStatus: null,
     over18: null,
     over21: null,               // bartending/alcohol roles
