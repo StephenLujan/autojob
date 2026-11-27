@@ -28,7 +28,7 @@ const PATTERNS = {
   // AI terms and negations, used together by isAiAttestation (a negation within
   // 60 characters of an AI term). "if you are an AI/a bot/…" matches on its own.
   aiTerm: { source: String.raw`artificial intelligence|\bA\.I\.|\bAI\b|chatgpt|\bgpt\b|generative|\bllm\b|language model|automated (?:tools|assistants|software)|\bbot\b`, flags: 'gi' },
-  aiNegation: { source: String.raw`\bnot\b|\bnever\b|\bwon['’]?t\b|\bwill not\b|\bdid not\b|\bdidn['’]?t\b|\bwithout\b`, flags: 'gi' },
+  aiNegation: { source: String.raw`\bnot\b|\bno\b|\bnever\b|\bwon['’]?t\b|\bwill not\b|\bdid not\b|\bdidn['’]?t\b|\bwithout\b|\bprohibit\w*|\bforbidden\b|\bmay not\b|\bnot (?:allowed|permitted)\b`, flags: 'gi' },
   aiIfYouAre: { source: String.raw`if you(?:['’]re| are)\s+(?:an?\s+)?(?:ai|a\.i\.|bot|robot|language model|llm|chatbot|machine|large language model)`, flags: 'i' },
   eeo: { source: String.raw`\b(?:gender|sex|race|racial|ethnicity|ethnic|hispanic|latino|latina|latinx|veteran|disability|disabled|sexual orientation|transgender|pronouns?)\b`, flags: 'i' },
   decline: { source: String.raw`\b(?:decline|prefer not|rather not|(?:do ?n['’]?t|do not) (?:wish|want)|choose not|not to (?:answer|disclose|respond|self[- ]?identify|say|specify)|no answer)\b`, flags: 'i' },
