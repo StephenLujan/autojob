@@ -18,3 +18,8 @@ test('template profile: validateWorkAuth returns []', () => {
 test('template profile: validateLanguages returns []', () => {
   assert.deepEqual(validateLanguages(profile), []);
 });
+test('template defaults: commute filter OFF until a Maps key exists, one application per chat', () => {
+  assert.equal(profile.commute.mode, 'OFF');
+  assert.equal(profile.policies.jobsPerSession, 1);
+  assert.equal(profile.policies.confirmBeforeNextJob, true);
+});

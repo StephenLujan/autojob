@@ -108,7 +108,9 @@ module.exports = {
   // ── Commute filter (check_commute.js) ────────────────────────────────
   commute: {
     origin: 'TODO',             // full street address the commute starts from
-    mode: 'TRANSIT',            // TRANSIT | DRIVE | BICYCLE | WALK | OFF (no filter)
+    // OFF = no commute filter. Set TRANSIT, DRIVE, BICYCLE or WALK once a Google Maps
+    // key is set up (applicant-setup.md section D).
+    mode: 'OFF',                // TRANSIT | DRIVE | BICYCLE | WALK | OFF (no filter)
     arriveBy: null,             // e.g. '09:00' = judge the trip arriving by 9 AM on a typical weekday
                                 // (rush-hour traffic for DRIVE); null = leave now
     timeZone: null,             // e.g. 'America/New_York' (null = this computer's time zone)
@@ -155,8 +157,9 @@ module.exports = {
     submit: 'approve-each',
     confirmBeforeNextJob: true,
     // Stop after this many applications per session (keeps long sessions from
-    // running out of context); null = no limit.
-    jobsPerSession: null,
+    // running out of context); null = no limit. 1 = one application per chat;
+    // resuming is free (the applying:* statuses say where to pick up).
+    jobsPerSession: 1,
     // Page loads per job board per day (search pages, job pages, address lookups).
     // Scripts refuse more once it's used up; it resets at midnight. Boards not
     // listed use their own default (150).

@@ -144,7 +144,9 @@ their OK before installing any program on their computer.
      jobs? For transit, are transfers OK? Do they have a car and a driver's
      license? These fill the `commute` block: `origin`, `arriveBy`, `timeZone`,
      `maxMinutes` (a number or `{ onsite, hybrid }`), `maxTransfers`, `hasCar`,
-     `driversLicense`. Mode `OFF` disables the filter.
+     `driversLicense`. Record the answers now, but leave `commute.mode` `OFF`
+     (the template's default) until a Google Maps key is set up (section D);
+     then `set commute.mode TRANSIT` (or `DRIVE`, `BICYCLE`, `WALK`).
    - **Eligibility:** which applies: `authorized` (authorized to work in the US
      now, no sponsorship now or later), `needs-sponsorship` (authorized now, will
      need sponsorship later) or `eligible-not-authorized` (not authorized now; an
@@ -176,9 +178,10 @@ their OK before installing any program on their computer.
    - **Screening filters:** list the files in `scripts/filters/` and ask about
      any that fit. For example `clearance` suits someone without an active
      security clearance searching near DC/Baltimore. This fills `search.filters`.
-   - **Batch size:** how many keepers per shortlist run (`search.shortlistTarget`)
-     and applications per session (`policies.jobsPerSession`). Leave both `null`
-     for no limit.
+   - **Batch size:** how many keepers per shortlist run (`search.shortlistTarget`,
+     `null` for no limit) and applications per chat (`policies.jobsPerSession`,
+     1 by default: one application per chat keeps the chat short, and resuming
+     is free; `null` for no limit).
    - **Policies:** approve each Submit, or let Kiro submit once every field is
      sourced? EEO questions: decline, or answer? If they answer, record each
      answer with `node scripts/setup_profile.js set-private eeoAnswers.<gender|race|hispanicLatino|veteran|disability> "<answer>"`;
@@ -287,6 +290,9 @@ helping someone, delete their whole `applicants/<id>/` folder (ask first).
    restrictions) and set a quota or budget alert.
 3. Put it in the repo-root `.env` as `GOOGLE_MAPS_API_KEY=...` (copy `.env.example`).
    For one applicant's own key, use `applicants/<id>/.env`, which wins over the root.
+4. Switch the applicant's commute filter on with the mode from the interview
+   (A.5): `node scripts/setup_profile.js set commute.mode TRANSIT` (or `DRIVE`,
+   `BICYCLE`, `WALK`).
 
 Each job checked is one Routes request. A shortlist run is typically tens to a
 few hundred.

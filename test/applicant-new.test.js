@@ -23,6 +23,7 @@ function run(root, ...args) {
   const env = { ...process.env };
   delete env.AUTOJOB_APPLICANT;
   delete env.CDP_URL;
+  delete env.GOOGLE_MAPS_API_KEY;
   const r = spawnSync(process.execPath, [path.join(root, 'scripts', 'applicant.js'), ...args],
     { cwd: root, env, encoding: 'utf8' });
   assert.ok(r.stdout, `no output (status ${r.status}): ${r.stderr}`);
@@ -51,4 +52,13 @@ test('new applicant folder is 700 and .env / private.js are 600', { skip: proces
   assert.strictEqual(mode(dir), 0o700);
   assert.strictEqual(mode(path.join(dir, '.env')), 0o600);
   assert.strictEqual(mode(path.join(dir, 'private.js')), 0o600);
+});
+
+test('a fresh applicant has the commute filter off, so show reports no Maps-key problem', () => {
+  const root = makeRepo();
+  assert.strictEqual(run(root, 'new', 'jane-doe').ok, true);
+  const show = run(root, 'show');
+  assert.ok(Array.isArray(show.problems), JSON.stringify(show));
+  assert.ok(!show.problems.some(p => /GOOGLE_MAPS_API_KEY/.test(p)), JSON.stringify(show.problems));
+  assert.strictEqual(show.secrets.GOOGLE_MAPS_API_KEY, 'missing');
 });
