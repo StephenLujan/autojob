@@ -63,6 +63,13 @@ application need a signed-in session.
 - **Postbacks can time out and still work.** An ASP.NET postback (Search, Save,
   Apply) can report a navigation timeout although it succeeded. Check `url` or
   `read` before trying again.
+- **A Time Out page pauses MWEJobs for 2 minutes.** The module's `blockedText`
+  matches MWE's session time-out page. `pw.js` then returns stop `wall`, and no
+  script loads MWEJobs pages for 2 minutes (no doubling). Then sign in again
+  (above) and carry on.
+- **Daily budget: 300 MWEJobs page loads** per applicant
+  (`policies.dailyPageBudget.mwejobs`), resetting at midnight. At the limit
+  scripts return stop `budget`.
 
 ## Searching (the form)
 

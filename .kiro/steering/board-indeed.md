@@ -36,17 +36,29 @@ the job URL is `https://www.indeed.com/viewjob?jk=<jk>`.
   Required" wall and can't clear it.
 - Search-result pages load cleanly.
 - Cold navigation straight to a `viewjob?jk=` page is sometimes challenged.
-  Retry, come in through the search results, or have the user open the link in
-  the window and clear the gate.
+  That is a wall (below): don't retry. After the pause, come in through the
+  search results, or have the user open the link in the window and clear the
+  gate.
 - Re-finding a specific listing by searching is unreliable: it may be expired or
   off page one.
-- `resolve_addresses.js` and `verify_shortlist.js` wait a jittered 11–18 s
-  between Indeed job pages (the module's `pageDelayMs`); a flat ~3 s cadence
-  caused a "Just a moment…" loop. `PAGE_DELAY_MIN_MS` / `PAGE_DELAY_MAX_MS` can
-  only slow this, never go below it.
-- At the first wall in a run, both scripts stop loading Indeed pages and report
-  the jobs left for a later run. After back-to-back runs, a 60–75 s cooldown
-  isn't enough. Wait about 3 minutes, then re-run.
+- Every Indeed page load waits a jittered 11–18 s after the previous one by
+  any script (the module's `pageDelayMs`): `pw.js goto`, `search`, `nextPage`,
+  `session`, `resolve_addresses.js` and `verify_shortlist.js`. Outputs show
+  `pacedMs` when they waited. A flat ~3 s cadence caused a "Just a moment…"
+  loop. `PAGE_DELAY_MIN_MS` / `PAGE_DELAY_MAX_MS` can only slow this, never go
+  below it.
+- **A wall pauses Indeed for 15 minutes.** On a "Just a moment…" or
+  "Additional Verification Required" page, `pw.js` returns stop `wall` and no
+  script loads Indeed pages until the time it names. Each further wall that day
+  doubles the pause (30, 60 minutes…, at most 4 hours). A person clears the
+  check in the Chrome window; the pause ends at that time either way. Never
+  edit or delete `applicants/<id>/guard/indeed.json`.
+- At the first wall in a run, `resolve_addresses.js` and `verify_shortlist.js`
+  stop loading Indeed pages, report the jobs left for a later run, and exit
+  with code 3.
+- **Daily budget: 150 Indeed page loads** per applicant
+  (`policies.dailyPageBudget.indeed`), resetting at midnight. At the limit
+  scripts return stop `budget`.
 - Expired listings say "This job has expired on Indeed" at the top. Some
   still appear in search results.
 

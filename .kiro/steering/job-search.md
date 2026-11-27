@@ -32,9 +32,15 @@ blocker such as a persistent anti-bot wall. This task applies to nothing.
    `profile.search`:
    - `node scripts/pw.js search <board> "<title>" "<location>"` opens a results
      page. The board module builds the URL, and the radius comes from the
-     profile. If it reports `blocked: true`, follow the board doc. If it
-     reports `form: true`, the board can't open results by URL: fill and
-     submit the form as its board doc says.
+     profile. If it reports `form: true`, the board can't open results by URL:
+     fill and submit the form as its board doc says.
+   - **Stops end the board's search for now.** Stop `wall` (`blocked: true`)
+     means an anti-bot or time-out page: the board is paused until the time it
+     names, and a person clears the check in the Chrome window. Stop `budget`
+     means the board's daily page budget (`policies.dailyPageBudget`) is used
+     up until midnight. Tell the user, carry on with other boards, and never
+     retry before the time given. `pagesLeftToday` in an output means 20% or
+     less of the budget is left: spend it on the best searches.
    - `node scripts/pw.js extractJobs` merges new jobs into `jobs.json` with
      status `new`. Ids look like `<board>:<id>`, and jobs already tracked are
      left alone. `possibleDuplicateOf` on a new job means the same title +
@@ -69,8 +75,10 @@ blocker such as a persistent anti-bot wall. This task applies to nothing.
    confirmed-remote jobs are skipped automatically):
    `node scripts/resolve_addresses.js` handles every board; `--board <id>` limits
    it to one. Each board sets its own pace, so this can be slow on purpose.
-   - Jobs behind an anti-bot wall: wait about 3 minutes, then re-run. Only those
-     jobs are retried.
+   Every page counts against the board's daily budget.
+   - At a wall, or when a board is paused or out of budget, the script stops
+     that board, reports the jobs left for a later run, and exits with code 3.
+     Re-run after the time the message gives; only those jobs are retried.
    - Jobs reported as "no street address on page" never benefit from a re-run.
      Use step 5 for those.
 4. **Commute check:** `node scripts/check_commute.js --all`.

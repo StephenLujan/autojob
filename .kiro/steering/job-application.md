@@ -117,7 +117,9 @@ blindly re-clicking "Continue" into a validation error it couldn't see.
    Use `clickReal "<css>"` when a click must open a new tab or popup, or a
    button ignores `clickSelector` (browsers only let real clicks open windows).
    With several tabs open, add `--tab "<part of the URL>"` to every call so it
-   acts on the right one.
+   acts on the right one. Actions that change a page refuse to run without it
+   (stop `choose-tab`, listing the tabs); `keepOnly "<url part>"` closes the
+   others.
 4. Click the advance button (Continue / Next / Save and Continue / Review), then
    run `scan` or `url` to confirm it advanced. An unchanged URL or heading means it
    did NOT advance: a required field is blocking. Find it with `read` and the
