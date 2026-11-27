@@ -33,7 +33,8 @@
  *   node scripts/pw.js selectOption "<label>" "<option>"    choose from a real <select>
  *   node scripts/pw.js comboPickReal "<css>" "<option>"     open an ARIA combobox and choose (real mouse events)
  *   node scripts/pw.js comboPick "<css>" "<option>"         same, via in-page events
- *   node scripts/pw.js upload [path] [input-css]            file input; default = the applicant's resume
+ *   node scripts/pw.js upload [path] [input-css]            file input; default = the applicant's resume.
+ *                                                       Only documents inside applicants/<id>/ (stop upload-outside)
  *   node scripts/pw.js screenshot [name.png]                full page -> applicants/<id>/screenshots/
  *   node scripts/pw.js session <board>                      open the board's account page; report signed in or not
  *   node scripts/pw.js search <board> "<title>" ["<location>"]   open a results page (radius from profile);
@@ -67,6 +68,8 @@ const Boards = require('./lib/boards');
 const PostingText = require('./lib/postingtext');
 const A = require('./lib/applicant');
 const Redact = require('./lib/redact');
+const Stops = require('./lib/stops');
+const Tripwires = require('./lib/tripwires');
 
 const ctx = getContext();
 
@@ -401,6 +404,8 @@ async function main() {
       let file = arg1 || ctx.resumePath;
       if (file && !path.isAbsolute(file) && !fs.existsSync(file) && fs.existsSync(path.join(ctx.paths.dir, file))) file = path.join(ctx.paths.dir, file);
       if (!file || !fs.existsSync(file)) { result = { ok:false, error:`file not found: ${file || '(profile.resumeFile not set)'}` }; break; }
+      const refused = Tripwires.uploadCheck(file, ctx.paths);
+      if (refused) { result = refused; break; }
       const inp = target.locator(arg2 || 'input[type="file"]').first();
       if (await inp.count() === 0) { result = { ok:false, error:'no file input', hint:'some sites hide the input until you click "Upload"; click it first, then retry, or pass the input css as the 2nd argument' }; break; }
       await inp.setInputFiles(file);
@@ -677,6 +682,8 @@ async function main() {
   }
 
   if (dialogs.length) result.dialogs = dialogs;
+  const exitCode = Stops.exitCodeFor(result);
+  if (exitCode) process.exitCode = exitCode;
   out(result);
   await browser.close(); // CDP detach; leaves Chrome running
 }
