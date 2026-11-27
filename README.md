@@ -72,8 +72,9 @@ node scripts/gen_agents_md.js          # regenerate
 node scripts/gen_agents_md.js --check  # fail if out of date (also run by npm test)
 ```
 
-Its core rules are a reviewed copy of `job-hunting.md`. If that file changes, the
-check fails until you review the copy and update the hash in the generator.
+Its core rules are a short, reviewed summary of `job-hunting.md`. If that file
+changes, the check fails until you review the summary and update the hash in the
+generator.
 
 ## Job boards
 
@@ -99,7 +100,7 @@ DC/Baltimore.
 
 | Path | |
 |---|---|
-| `.kiro/steering/` | Instructions Kiro follows. `job-hunting.md` is the entry point. |
+| `.kiro/steering/` | Instructions Kiro follows, loaded when a task needs them. The core rules are in `AGENTS.md` (always loaded); `job-hunting.md` is the full start doc. |
 | `scripts/` | Small Node scripts Kiro runs: browser driver (`pw.js`), job tracker (`jobs.js`), commute check, address lookup, applicant management |
 | `scripts/boards/` | One module per job board (`_template.js` documents the interface) |
 | `scripts/filters/` | One module per screening filter, run by `screen_jobs.js` |
