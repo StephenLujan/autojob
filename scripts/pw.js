@@ -35,6 +35,8 @@
  *   node scripts/pw.js comboPick "<css>" "<option>"         same, via in-page events
  *   node scripts/pw.js upload [path] [input-css]            file input; default = the applicant's resume.
  *                                                       Only documents inside applicants/<id>/ (stop upload-outside)
+ *   node scripts/pw.js advance "<text>" | advance --css "<css>"   click Next/Continue, confirm the page moved
+ *                                                       (URL or heading changed); refuses Submit and a blind repeat
  *   node scripts/pw.js screenshot [name.png]                full page -> applicants/<id>/screenshots/
  *   node scripts/pw.js session <board>                      open the board's account page; report signed in or not
  *   node scripts/pw.js search <board> "<title>" ["<location>"]   open a results page (radius from profile);
@@ -951,6 +953,67 @@ async function main() {
       break;
     }
 
+    case 'advance': {
+      // advance "<visible text>" | advance --css "<css>": click a Next/Continue-style
+      // control, then confirm the page moved (URL or heading changed). Refuses the
+      // final Submit, and refuses a blind repeat when nothing was answered since.
+      const css = arg1 === '--css' ? arg2 : null;
+      const text = css ? null : arg1;
+      const button = css || text;
+      if (!button) { result = { ok:false, error:'usage: pw.js advance "<visible text>" | pw.js advance --css "<css>"' }; break; }
+      const found = await target.evaluate((arg) => {
+        const norm = s => (s||'').replace(/\s+/g,' ').trim().toLowerCase();
+        let el;
+        if (arg.css) el = document.querySelector(arg.css);
+        else {
+          const want = norm(arg.text);
+          const els = Array.from(document.querySelectorAll('button, a, [role="button"], input[type="submit"], input[type="button"]')).filter(e => e.offsetParent !== null || e.getClientRects().length);
+          el = els.find(e => norm(e.innerText||e.textContent||e.value) === want) || els.find(e => norm(e.innerText||e.textContent||e.value).includes(want));
+        }
+        if (!el) return { found:false };
+        el.setAttribute('data-autojob-tw', '1');
+        return { found:true, text:(el.innerText||el.textContent||el.value||'').replace(/\s+/g,' ').trim().slice(0,60) };
+      }, { css, text });
+      if (!found.found) { result = { ok:false, error:`no advance control matching ${css ? `selector ${css}` : `"${text}"`}` }; break; }
+      if (Tripwires.isSubmitLike(found.text)) {
+        result = Stops.stop('submit-like', 'This looks like the final Submit, not a page advance. Use pw.js submit <jobId> after the review step.');
+        break;
+      }
+      const beforeUrl = safeUrl(page);
+      const beforeHeading = await headingOf(target);
+      const job = currentLogJob(page);
+      const answersLen = job ? Answerlog.answerEntries(Answerlog.load(ctx.paths, job.jobId)).length : 0;
+      const advFile = path.join(ctx.paths.guardDir, '_advance.json');
+      let prev = null; try { prev = JSON.parse(fs.readFileSync(advFile, 'utf8')); } catch {}
+      if (prev && prev.url === beforeUrl && prev.heading === beforeHeading && prev.button === button && prev.answersLen === answersLen) {
+        result = Stops.stop('repeat-advance',
+          'The same advance was already tried and nothing has been answered since. A required field is blocking: read the errors and fix the field before clicking again.',
+          { hint: 'Fix the blocking field (fill/select), then advance again.' });
+        break;
+      }
+      await target.evaluate(() => { const el = document.querySelector('[data-autojob-tw="1"]'); if (el) { el.removeAttribute('data-autojob-tw'); el.scrollIntoView({ block:'center' }); el.click(); } });
+      let advanced = false, afterUrl = beforeUrl, afterHeading = beforeHeading;
+      for (let i = 0; i < 20 && !advanced; i++) {
+        await delay(500);
+        page = pickPage(context);
+        afterUrl = safeUrl(page);
+        afterHeading = await headingOf(frameTarget ? target : page);
+        advanced = afterUrl !== beforeUrl || afterHeading !== beforeHeading;
+      }
+      if (advanced) {
+        try { if (fs.existsSync(advFile)) fs.unlinkSync(advFile); } catch {}
+        result = { ok:true, advanced:true, url: afterUrl, heading: afterHeading };
+      } else {
+        const sc = await scan(target).catch(() => ({ fields: [], errors: [] }));
+        const requiredEmpty = (sc.fields || []).filter(f => f.required && !f.value && !['checkbox', 'radio'].includes(f.type))
+          .map(f => f.label || f.name || f.id).filter(Boolean).slice(0, 12);
+        try { fs.mkdirSync(ctx.paths.guardDir, { recursive: true }); fs.writeFileSync(advFile, JSON.stringify({ url: beforeUrl, heading: beforeHeading, button, answersLen, at: new Date().toISOString() })); } catch {}
+        result = Stops.stop('not-advanced', 'The page did not change after clicking. A required field is blocking.',
+          { errors: sc.errors || [], requiredEmpty, hint: 'A required field is blocking. Read the errors and fix the field; do not click again.' });
+      }
+      break;
+    }
+
     default:
       result = { ok:false, error:`unknown action "${action}"` };
   }
@@ -965,6 +1028,11 @@ async function main() {
 }
 
 function safeUrl(p) { try { return p.url(); } catch { return ''; } }
+
+/** The page's (or frame's) first h1/h2 heading text, normalised, or ''. */
+function headingOf(t) {
+  return t.evaluate(() => ((document.querySelector('h1, h2') || {}).innerText || '').replace(/\s+/g, ' ').trim()).catch(() => '');
+}
 
 async function scan(target) {
   const r = await target.evaluate(() => {
