@@ -48,13 +48,15 @@
  *                                                       gated by status, page, CAPTCHA, a review screenshot and approval
  *   node scripts/pw.js screenshot [name.png]                full page -> applicants/<id>/screenshots/
  *   node scripts/pw.js screenshot --review <jobId> [--followup <id>]   review-<job>.png for the applicant to see
- *   node scripts/pw.js session <board>                      open the board's account page; report signed in or not
+ *   node scripts/pw.js session <board>                      open the board's account page; report signed in or not,
+ *                                                       and (signed in) layout { ok, missing } from the board's healthCheck
  *   node scripts/pw.js search <board> "<title>" ["<location>"]   open a results page (radius from profile);
  *                                                       form-based boards run their search action (MWEJobs) or open the form
  *   node scripts/pw.js boardAction <board> <name> [args...] run a named action from the board module: in-page
  *                                                       code, or a fixed list of steps (lib/boardsteps.js), e.g.
  *                                                       boardAction mwejobs signIn | recordApplication "<note>" --job <id>
- *   node scripts/pw.js extractJobs [board]                  result cards on this page -> jobs.json (board from URL if omitted)
+ *   node scripts/pw.js extractJobs [board]                  result cards on this page -> jobs.json (board from URL if omitted);
+ *                                                       no cards, no wall and no noResultsText match: stop layout-changed (exit 4)
  *   node scripts/pw.js nextPage [board]                     click the board's "next page" control
  *   node scripts/pw.js pages | keepOne | keepOnly "<url part>" | gotoHere <url>
  *   node scripts/pw.js probeSelects | probe "<text>" | listOptions   diagnostics for odd controls
@@ -90,6 +92,8 @@
  *   upload-outside    a file outside the applicant folder, or a private one
  *   unfamiliar-site   fillPrivate on a job whose application site is unfamiliar (jobs.js set --ats-url),
  *                     until jobs.js annotate <jobId> --site-confirmed yes
+ *   layout-changed    (exit 4) the board's page no longer matches scripts/boards/<id>.js: a developer
+ *                     must update the module; don't improvise selectors
  * Board page loads (goto, gotoHere, search, nextPage, session) wait out the board's
  * pageDelayMs since the last load by any script. State: applicants/<id>/guard/<board>.json.
  */
@@ -954,8 +958,14 @@ async function main() {
       }
       // Boards whose account page shows the applicant: is it this applicant's account?
       const identity = board.showsIdentity && signedIn ? Health.identityIn(text, ctx.profile) : null;
+      // Does the page still have what the board module relies on? (start.js stops on ok: false.)
+      const layout = signedIn && board.healthCheck
+        ? await page.evaluate(board.healthCheck).catch(e => ({ ok: false, missing: [], error: e.message.split('\n')[0] }))
+        : null;
       result = { ok:true, board: board.id, signedIn, blocked: false, url: finalUrl, ...Guards.turnFields(turn),
         ...(identity ? { identity } : {}),
+        ...(layout ? { layout } : {}),
+        ...(layout && !layout.ok ? { hint: Stops.layoutChanged(board).error } : {}),
         ...(!signedIn ? { hint: (board.actions || {}).signIn
           ? `Not signed in. Run: node scripts/pw.js boardAction ${board.id} signIn`
           : board.loginUrl
@@ -1063,7 +1073,22 @@ async function main() {
       // and merge new jobs into the active applicant's jobs.json.
       const board = arg1 ? Boards.getBrowser(arg1) : Boards.forUrl(safeUrl(page));
       if (!board) { result = { ok:false, error:`this page (${safeUrl(page)}) is not a known board; pass the board id`, boards: Boards.ids() }; break; }
-      const cards = await page.evaluate(board.extractCards);
+      let cards = await page.evaluate(board.extractCards);
+      if (cards.length === 0) {
+        // Still rendering? Look once more, then tell a wall, an empty search and a changed layout apart.
+        await delay(board.settleMs);
+        cards = await page.evaluate(board.extractCards);
+      }
+      if (cards.length === 0) {
+        const text = await bodyText(page);
+        const wall = await wallStop(board, page, text);
+        if (wall) { result = { ...wall, board: board.id, url: safeUrl(page) }; break; }
+        if (!(board.noResultsText && board.noResultsText.test(text))) {
+          result = Stops.layoutChanged(board, { url: safeUrl(page),
+            detail: 'No result cards were found, and the page is neither an anti-bot page nor an empty search.' });
+          break;
+        }
+      }
       let merged;
       try { merged = S.withJobsLock(ctx.paths, () => S.addJobs(ctx.paths, board, cards, { foundVia: safeUrl(page) })); }
       catch (e) { if (e instanceof Locks.LockBusyError) { result = Stops.stop('busy', e.message); break; } throw e; }
@@ -1072,7 +1097,7 @@ async function main() {
       result = { ok:true, board: board.id, scraped: cards.length, added: added.length, total,
         addedJobs: added.map(j => ({ jobId:j.jobId, title:j.title, company:j.company, location:j.location,
           ...(j.possibleDuplicateOf ? { possibleDuplicateOf: j.possibleDuplicateOf } : {}) })),
-        ...(cards.length === 0 ? { hint:'No cards found. Results may still be loading (wait and retry), an anti-bot page may be showing (read), or the board layout changed (update extractCards in the board module).' } : {}),
+        ...(cards.length === 0 ? { noResults: true, hint:`${board.name} says no jobs match this search. Try another title or location.` } : {}),
         ...(cards.length ? { next: morePages
           ? `node scripts/pw.js nextPage ${board.id}, then node scripts/pw.js extractJobs ${board.id} (2–3 pages per search)`
           : 'When every search is done: node scripts/screen_jobs.js --skip (or node scripts/run_search.js --steps screen,addresses,commute)' } : {}) };

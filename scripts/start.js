@@ -13,11 +13,12 @@
  *   6. that Chrome runs from the applicant's own profile folder (chrome://version's
  *      profile path, read in a background tab that is closed again; else stop wrong-person)
  *   7. each enabled browser board that isn't paused: pw.js session, one at a time;
+ *      the board's healthCheck must pass on its account page (else stop layout-changed, exit 4);
  *      a board that shows the account holder must show this applicant (else wrong-person)
  *   8. what to do next
  *
  * Prints { ok, applicant, checks: [{ check, ok, detail }], fix, notes?, personMustDo, next }
- * (plus stop and error when it stopped). Exit 0, or 3 when it stopped or a
+ * (plus stop and error when it stopped). Exit 0, 4 for layout-changed, or 3 when it stopped or a
  * person must do something first (it then also plays a sound and shows a
  * desktop notification, lib/notify.js). Do the `fix` items yourself; tell the
  * user the `personMustDo` sentence and wait.
@@ -71,6 +72,7 @@ async function main() {
   const Locks = require('./lib/locks');
   const { out } = require('./lib/out');
   const { notify } = require('./lib/notify');
+  const Stops = require('./lib/stops');
 
   const checks = [{ check: 'setup', ok: true, detail: `Node.js ${process.versions.node}, packages installed` }];
   const fix = [];
@@ -97,7 +99,7 @@ async function main() {
     out({ ok, applicant: id, checks, fix, ...(notes.length ? { notes } : {}), personMustDo: pm, next,
       ...(stopCode ? { stop: stopCode, error: stopError } : error ? { error } : {}) });
     if (pm) notify(pm, { profile });
-    process.exitCode = ok ? 0 : 3;
+    process.exitCode = ok ? 0 : stopCode === 'layout-changed' ? Stops.LAYOUT_EXIT : 3;
   };
   const stopWith = (code, sentence) => { stopCode = code; stopError = sentence; personMustDo.push(sentence); };
 
@@ -178,6 +180,12 @@ async function main() {
       continue;
     }
     if (j.signedIn) {
+      if (j.layout && !j.layout.ok) {
+        const missing = (j.layout.missing || []).join(', ');
+        checks.push({ check, ok: false, detail: `signed in, but the page layout changed${missing ? ` (missing: ${missing})` : ''}` });
+        stopWith('layout-changed', Stops.layoutChanged(board).error);
+        return finish();
+      }
       if (board.showsIdentity && !(j.identity && (j.identity.nameFound || j.identity.emailFound))) {
         checks.push({ check, ok: false, detail: `signed in, but the page doesn't show ${name}` });
         stopWith('wrong-person', `${board.name} is signed in as someone else, or the page didn't show ${name}. Check the account in the Chrome window.`);

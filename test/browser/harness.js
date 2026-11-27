@@ -184,6 +184,16 @@ function runScript(root, script, args = [], env = {}) {
   });
 }
 
+/**
+ * A captured page made safe to serve locally: a Content-Security-Policy meta tag right
+ * after <head> stops Chrome loading its images, styles and fonts from the live sites.
+ */
+function offline(html) {
+  const meta = '<meta http-equiv="Content-Security-Policy" content="default-src \'self\' \'unsafe-inline\' data:">';
+  const m = /<head[^>]*>/i.exec(html);
+  return m ? html.slice(0, m.index + m[0].length) + meta + html.slice(m.index + m[0].length) : meta + html;
+}
+
 function removeRepo(root) {
   // Chrome's helper processes can still write into the profile for a moment after the
   // main process exits (seen as ENOTEMPTY); keep retrying with a growing delay.
@@ -192,5 +202,5 @@ function removeRepo(root) {
 
 module.exports = {
   REPO, PORT_MIN, PORT_MAX,
-  chromiumAvailable, freePort, makeRepo, startChrome, startServer, safeEnv, runScript, removeRepo,
+  chromiumAvailable, freePort, makeRepo, startChrome, startServer, safeEnv, runScript, removeRepo, offline,
 };

@@ -11,9 +11,14 @@ const HOST = 'board.localhost'; // Chromium resolves *.localhost to the loopback
 
 const page = who => `<!doctype html><html><head><title>Account</title></head><body><nav>Sign Out</nav><h1>My account</h1><p>Welcome, ${who}</p></body></html>`;
 
-function boardSource(origin) {
+function boardSource(origin, { need = ['h1'] } = {}) {
   const base = origin.replace('127.0.0.1', HOST);
   return `module.exports = {
+  healthCheck: () => {
+    const need = ${JSON.stringify(need)};
+    const missing = need.filter(sel => !document.querySelector(sel));
+    return { ok: missing.length === 0, missing };
+  },
   id: 'testboard', name: 'TestBoard', hosts: [${JSON.stringify(HOST)}],
   accountUrl: ${JSON.stringify(base + '/account')},
   searchUrl: ({ query }) => ${JSON.stringify(base + '/search?q=')} + encodeURIComponent(query),
@@ -25,11 +30,11 @@ function boardSource(origin) {
 };\n`;
 }
 
-async function setup(t, who, { ownProfile = true } = {}) {
+async function setup(t, who, { ownProfile = true, need } = {}) {
   const server = await H.startServer({ '/account': page(who) });
   const repo = await H.makeRepo({
     profile: { search: { boards: ['testboard'] } },
-    boards: { 'testboard.js': boardSource(server.origin) },
+    boards: { 'testboard.js': boardSource(server.origin, { need }) },
   });
   const chrome = await H.startChrome(repo.root, repo.port,
     ownProfile ? { userDataDir: path.join(repo.dir, 'chrome-profile') } : {});
@@ -61,6 +66,17 @@ test('start: stop wrong-person when the account page does not show the applicant
   assert.equal(r.json.ok, false);
   assert.equal(r.json.stop, 'wrong-person');
   assert.match(r.json.personMustDo, /TestBoard is signed in as someone else, or the page didn't show Test Applicant/);
+});
+
+test('start: stop layout-changed (exit 4) when the board health check fails', { skip }, async t => {
+  const repo = await setup(t, 'Test Applicant', { need: ['h1', '#account-nav'] });
+  const r = await H.runScript(repo.root, 'start.js');
+  assert.equal(r.status, 4, r.stdout + r.stderr);
+  assert.equal(r.json.ok, false);
+  assert.equal(r.json.stop, 'layout-changed');
+  assert.equal(r.json.error, "The TestBoard page layout changed. A developer must update scripts/boards/testboard.js (adding-a-job-board.md). Don't improvise selectors.");
+  assert.equal(check(r, 'session testboard').ok, false);
+  assert.match(check(r, 'session testboard').detail, /missing: #account-nav/);
 });
 
 test('start: stop wrong-person when Chrome runs from another profile folder', { skip }, async t => {

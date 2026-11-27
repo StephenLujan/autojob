@@ -105,6 +105,70 @@ test('applyType: company-site on both captured job pages', { skip }, async t => 
   assert.equal(i.type, 'company-site', JSON.stringify(i));
 });
 
+test('healthCheck passes on the captured account pages and fails with a selector removed', { skip }, async t => {
+  const read = name => fs.readFileSync(path.join(FIX, `${name}.html`), 'utf8');
+  const cases = [
+    [indeed, 'indeed-account-signedin', 'id="AccountMenu"', '#AccountMenu'],
+    [mwejobs, 'mwejobs-search-form-signedin', 'id="ctl00_Main_content_btnSearch"', '#ctl00_Main_content_btnSearch'],
+    [mwejobs, 'mwejobs-search-form-guest', 'id="ctl00_Main_content_ddlWithin"', '#ctl00_Main_content_ddlWithin'],
+  ];
+  for (const [board, name, attr, sel] of cases) {
+    assert.deepEqual(await (await open(t, name)).evaluate(board.healthCheck), { ok: true, missing: [] }, name);
+    const html = read(name);
+    assert.ok(html.includes(attr), `${name} has ${attr}`);
+    const broken = html.split(attr).join('id="renamed-by-test"');
+    assert.deepEqual(await (await open(t, name, broken)).evaluate(board.healthCheck), { ok: false, missing: [sel] }, `${name} without ${sel}`);
+  }
+});
+
+test('noResultsText matches only the no-results pages', { skip }, async t => {
+  for (const [board, own] of [[indeed, 'indeed-no-results.synthetic'], [mwejobs, 'mwejobs-no-results.synthetic']]) {
+    const hits = [];
+    for (const name of NAMES) {
+      if (board.noResultsText.test(await (await open(t, name)).evaluate(() => document.body.innerText || ''))) hits.push(name);
+    }
+    assert.ok(hits.includes(own), `${board.id} noResultsText matches ${own}`);
+    assert.deepEqual(hits.filter(n => !/no-results\.synthetic$/.test(n)), [], `${board.id} noResultsText on other pages`);
+  }
+});
+
+test('pw.js extractJobs: 10 cards, an empty search, and exit 4 when the card class is renamed', { skip }, async t => {
+  const results = fs.readFileSync(path.join(FIX, 'mwejobs-results-10.html'), 'utf8');
+  const renamed = results.replace(/class="JCard( [^"]*)?"/g, 'class="JobCardV2$1"');
+  assert.notEqual(renamed, results);
+  const server = await H.startServer({
+    '/results': H.offline(results),
+    '/renamed': H.offline(renamed),
+    '/empty': H.offline(fs.readFileSync(path.join(FIX, 'mwejobs-no-results.synthetic.html'), 'utf8')),
+  });
+  const repo = await H.makeRepo({ profile: { search: { boards: ['mwejobs'] } } });
+  const chrome = await H.startChrome(repo.root, repo.port);
+  t.after(async () => { await server.close(); await chrome.stop(); H.removeRepo(repo.root); });
+  const pw = (...args) => H.runScript(repo.root, 'pw.js', args);
+
+  let r = await pw('goto', `${server.origin}/renamed`);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  r = await pw('extractJobs', 'mwejobs');
+  assert.equal(r.status, 4, r.stdout + r.stderr);
+  assert.equal(r.json.stop, 'layout-changed');
+  assert.match(r.json.error, /The MWEJobs page layout changed\. A developer must update scripts\/boards\/mwejobs\.js \(adding-a-job-board\.md\)\. Don't improvise selectors\./);
+  assert.ok(!fs.existsSync(path.join(repo.dir, 'jobs', 'jobs.json')) ||
+    JSON.parse(fs.readFileSync(path.join(repo.dir, 'jobs', 'jobs.json'), 'utf8')).length === 0, 'nothing was added');
+
+  r = await pw('goto', `${server.origin}/empty`);
+  r = await pw('extractJobs', 'mwejobs');
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.equal(r.json.ok, true);
+  assert.equal(r.json.scraped, 0);
+  assert.equal(r.json.noResults, true);
+
+  r = await pw('goto', `${server.origin}/results`);
+  r = await pw('extractJobs', 'mwejobs');
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.equal(r.json.scraped, 10);
+  assert.equal(r.json.added, 10);
+});
+
 test('blockedText and expiredText match only their synthetic pages', { skip }, async t => {
   const texts = {};
   for (const name of NAMES) texts[name] = await (await open(t, name)).evaluate(() => document.body.innerText || '');

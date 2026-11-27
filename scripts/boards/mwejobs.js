@@ -41,6 +41,15 @@ module.exports = {
   jobUrl: () => null,
 
   nextPageSelector: 'a[id^="nextPage"][id$="_cardList"]',
+  // The account page is the search form; the search action needs these (both 2026-11-26 captures).
+  healthCheck: () => {
+    const need = ['#ctl00_Main_content_btnSearch', '#ctl00_Main_content_ddlWithin'];
+    const missing = need.filter(sel => !document.querySelector(sel));
+    return { ok: missing.length === 0, missing };
+  },
+  // Wording of an empty results page (synthetic fixture; not confirmed on the live site).
+  // Not "No records found": job pages show that in an empty table.
+  noResultsText: /no jobs were found|no (?:jobs|results) found|did not (?:return|match) any jobs|there are no jobs matching/i,
   blockedText: /session (?:has )?(?:timed out|expired)|your session timed out/i,
   expiredText: /no longer available|job order (?:is |has been )?closed|has been filled|this job has expired/i,
   pageDelayMs: [3000, 6000],

@@ -21,4 +21,10 @@ function exitCodeFor(result) {
   return result.stop === 'layout-changed' ? LAYOUT_EXIT : STOP_EXIT;
 }
 
-module.exports = { STOP_EXIT, LAYOUT_EXIT, stop, exitCodeFor };
+/** Stop 'layout-changed' for a board whose pages no longer match its module (exit 4). */
+function layoutChanged(board, extra = {}) {
+  return stop('layout-changed',
+    `The ${board.name} page layout changed. A developer must update scripts/boards/${board.id}.js (adding-a-job-board.md). Don't improvise selectors.`,
+    { board: board.id, ...extra });
+}
+module.exports = { STOP_EXIT, LAYOUT_EXIT, stop, exitCodeFor, layoutChanged };

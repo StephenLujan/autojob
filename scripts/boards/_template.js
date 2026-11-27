@@ -116,6 +116,20 @@ module.exports = {
   // email. `pw.js session` then reports identity { nameFound, emailFound }, and
   // start.js stops (wrong-person) when neither is found.
   // showsIdentity: false,
+  // Optional IN-PAGE, but write one: on the signed-in account page, check the
+  // elements this module relies on and return { ok, missing: [selectors] }. Keep it
+  // self-contained (no outside variables). `pw.js session` reports it as `layout`;
+  // start.js stops with 'layout-changed' (exit 4) when ok is false, so an agent
+  // never improvises selectors. Pick stable ids/data-testids from a captured fixture.
+  // healthCheck: () => {
+  //   const need = ['#search-button', 'nav[aria-label="Account"]'];
+  //   const missing = need.filter(sel => !document.querySelector(sel));
+  //   return { ok: missing.length === 0, missing };
+  // },
+  // Optional but recommended: page text of a search with no matching jobs. When
+  // extractJobs finds no cards, no wall and no noResultsText match, it stops with
+  // 'layout-changed' (exit 4): the card selectors no longer match the page.
+  // noResultsText: /no jobs match your search/i,
 
   // Optional: named actions, run with `pw.js boardAction <id> <name> [args...]`.
   // In-page code (run) for board-specific page tricks that would otherwise need

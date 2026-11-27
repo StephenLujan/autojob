@@ -83,6 +83,14 @@ so never rename a board once jobs from it are tracked.
      - `showsIdentity: true` when the signed-in account page shows the
        applicant's name or email; `pw.js session` then reports `identity` and
        `start.js` stops on the wrong account.
+     - `healthCheck` (write one): an in-page function that checks, on the
+       signed-in account page, the elements the module relies on and returns
+       `{ ok, missing: [selectors] }`. `pw.js session` reports it as `layout`;
+       `start.js` stops with `layout-changed` (exit 4) when `ok` is false.
+       Pick stable ids or `data-testid`s from a captured page.
+     - `noResultsText` (write one): the page text of a search with no matching
+       jobs. When `pw.js extractJobs` finds no cards, no wall and no
+       `noResultsText` match, it stops with `layout-changed` (exit 4).
      - `afterApply` lists follow-ups every job from this board needs once
        applied (e.g. recording the application on the board). The board doc's
        "After applying" section explains each one.
@@ -117,9 +125,13 @@ so never rename a board once jobs from it are tracked.
    profile that should use it.
 8. **Commit** the module, the board doc and the README only. Never applicant data.
 
-**Fixing a broken board** (`scraped: 0` on a page full of jobs, sign-in check
-wrong, new wall wording): repeat steps 2 and 5 for the broken piece, update the
-module, and add a dated line under "Known failure modes" in the board doc.
+**Fixing a broken board** (stop `layout-changed`, exit 4, from `start.js`,
+`pw.js extractJobs` or a board action; a sign-in check that's wrong; new wall
+wording): this is developer work. An agent that hits `layout-changed` during a
+search or an application reports it and stops; it never improvises selectors.
+Repeat steps 2 and 5 for the broken piece, update the module and its fixture
+tests (`test/browser/board-parsers.test.js`), and add a dated line under
+"Known failure modes" in the board doc.
 
 ## Feed boards (`kind: 'feed'`)
 

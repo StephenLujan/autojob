@@ -19,6 +19,10 @@ const DEFAULTS = {
   signedIn: null,              // in-page fn -> true | false | null (unknown); checked after visiting accountUrl
   showsIdentity: false,        // the signed-in account page shows the applicant's name or email (pw.js session identity)
   nextPageSelector: null,      // CSS for the results "next page" control
+  healthCheck: null,           // in-page fn on the signed-in account page -> { ok, missing: [selectors] };
+                               // ok false means the layout changed (start.js stop 'layout-changed', exit 4)
+  noResultsText: null,         // RegExp: page text of a search with no matching jobs. Zero cards without
+                               // it (and without a wall) is stop 'layout-changed' in pw.js extractJobs
   blockedText: /verify you are human|unusual traffic|access denied|just a moment/i,
   expiredText: /no longer (?:available|accepting applications)|this job has expired|job (?:is )?closed/i,
   pageDelayMs: [4000, 8000],   // pause between page loads, across separate script calls (lib/guards.js)

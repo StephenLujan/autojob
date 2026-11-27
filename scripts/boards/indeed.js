@@ -27,6 +27,15 @@ module.exports = {
     } catch { return null; }
   },
   nextPageSelector: '[data-testid="pagination-page-next"]',
+  // Signed-in account page (myjobs.indeed.com, 2026-11-26 fixture): the global nav, the
+  // account menu button, and the "Applied" tab of My jobs.
+  healthCheck: () => {
+    const need = ['#gnav-main-container', '#AccountMenu', '[role="tablist"] [data-testid="APPLIED"]'];
+    const missing = need.filter(sel => !document.querySelector(sel));
+    return { ok: missing.length === 0, missing };
+  },
+  // Wording of Indeed's empty search (synthetic fixture; not confirmed on the live site).
+  noResultsText: /did not match any jobs|no jobs found|no results found/i,
 
   blockedText: /additional verification required|just a moment|verify you are human/i,
   expiredText: /this job has expired/i,
