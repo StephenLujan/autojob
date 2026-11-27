@@ -18,8 +18,9 @@
  *
  * Prints { ok, applicant, checks: [{ check, ok, detail }], fix, personMustDo, next }
  * (plus stop and error when it stopped). Exit 0, or 3 when it stopped or a
- * person must do something first. Do the `fix` items yourself; tell the user
- * the `personMustDo` sentence and wait.
+ * person must do something first (it then also plays a sound and shows a
+ * desktop notification, lib/notify.js). Do the `fix` items yourself; tell the
+ * user the `personMustDo` sentence and wait.
  */
 const fs = require('fs');
 const path = require('path');
@@ -69,8 +70,7 @@ async function main() {
   const S = require('./lib/jobstore');
   const Locks = require('./lib/locks');
   const { out } = require('./lib/out');
-  let notify = () => {};
-  try { notify = require('./lib/notify').notify; } catch {}
+  const { notify } = require('./lib/notify');
 
   const checks = [{ check: 'setup', ok: true, detail: `Node.js ${process.versions.node}, packages installed` }];
   const fix = [];

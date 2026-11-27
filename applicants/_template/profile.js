@@ -172,6 +172,9 @@ module.exports = {
     // truthful knockout answer (e.g. Indeed's Qualification check):
     // ask | yes | no
     applyDespiteFailedScreener: 'ask',
+    // true: a sound and a desktop notification when the agent stops for the
+    // applicant (CAPTCHA, anti-bot check, sign-in, a question only they can answer).
+    notify: true,
   },
 
   // ── Browser ──────────────────────────────────────────────────────────

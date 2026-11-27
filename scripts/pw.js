@@ -58,6 +58,8 @@
  *   node scripts/pw.js nextPage [board]                     click the board's "next page" control
  *   node scripts/pw.js pages | keepOne | keepOnly "<url part>" | gotoHere <url>
  *   node scripts/pw.js probeSelects | probe "<text>" | listOptions   diagnostics for odd controls
+ *   node scripts/pw.js notify "<message>"                   sound + desktop notification for the applicant (an email
+ *                                                       link or 2FA code is waiting); also sent on person-only stops
  *
  * Global flags (anywhere on the command line):
  *   --applicant <id>      act for a non-active applicant (uses their Chrome/port)
@@ -110,6 +112,7 @@ const Answers = require('./lib/answers');
 const Fillplan = require('./lib/fillplan');
 const Health = require('./lib/health');
 const BoardSteps = require('./lib/boardsteps');
+const Notify = require('./lib/notify');
 
 const ctx = getContext();
 
@@ -470,8 +473,18 @@ async function resolveFrame(page, want) {
   return null;
 }
 
+// Stops only a person can clear: pw.js plays a sound and shows a desktop notification (lib/notify.js).
+const PERSON_STOPS = new Set(['captcha', 'wall', 'login-failed', 'login-blocked', 'ai-attestation', 'signature', 'needs-applicant', 'wrong-person']);
+
 async function main() {
   if (!action) { out({ ok:false, error:'no action (see the usage comment at the top of scripts/pw.js)' }); process.exit(1); }
+  if (action === 'notify') {
+    // Tell the applicant something needs them (an email link, a 2FA code). No browser needed.
+    if (!arg1) { out({ ok:false, error:'usage: pw.js notify "<message>"' }); process.exitCode = 1; return; }
+    const n = Notify.notify(arg1, { profile: ctx.profile });
+    out({ ok:true, notified: n.sent, ...(n.via ? { via: n.via } : {}), ...(n.reason ? { reason: n.reason } : {}) });
+    return;
+  }
   const busy = Locks.holdCdp(ctx);
   if (busy) { out(busy); process.exitCode = Stops.exitCodeFor(busy); return; }
   let browser;
@@ -637,6 +650,7 @@ async function main() {
       if (frames.length) {
         result.frames = frames;
         result.frameHint = 'This page has iframes. If the form fields you expect are missing, re-run with --frame "<url part or iframe css>".';
+        if (frames.some(f => f.captcha)) Notify.notify('A CAPTCHA is on the page. The applicant solves it in the Chrome window.', { profile: ctx.profile });
       }
       break;
     }
@@ -1358,6 +1372,7 @@ async function main() {
   if (dialogs.length) result.dialogs = dialogs;
   const exitCode = Stops.exitCodeFor(result);
   if (exitCode) process.exitCode = exitCode;
+  if (result && PERSON_STOPS.has(result.stop)) Notify.notify(result.personMustDo || result.error, { profile: ctx.profile });
   out(result);
   await browser.close(); // CDP detach; leaves Chrome running
 }

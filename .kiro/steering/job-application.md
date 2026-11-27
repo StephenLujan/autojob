@@ -348,6 +348,12 @@ AI-use attestation with stop `ai-attestation`.
 - **Hard stops:** CAPTCHA/hCaptcha, email-verification links, 2FA/OTP, SSO-only
   sign-in, a signature when the policy is `ask`, an AI-use attestation, and any
   unsourceable field. Pause and say exactly what you need.
+  - `pw.js` plays a sound and shows a desktop notification on the stops only a
+    person can clear (`captcha`, `wall`, `login-failed`, `login-blocked`,
+    `ai-attestation`, `signature`, `needs-applicant`, `wrong-person`) and when
+    `scan` sees a CAPTCHA frame. For other hard stops (an email link, a 2FA
+    code), run `node scripts/pw.js notify "<what you need from the applicant>"`.
+    `policies.notify: false` turns this off.
 - **CAPTCHA on Submit** (applies to every applicant and every submit policy):
   1. Fill everything, so the only things left are the CAPTCHA and the final
      Submit.
