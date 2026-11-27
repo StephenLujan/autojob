@@ -35,7 +35,7 @@ tracker and secrets.
 |---|---|---|
 | SETUP | new computer (install Node.js, packages); new applicant; new resume; recreate a Chrome profile; new Maps key | `applicant-setup.md` |
 | TASK 1: build a shortlist | find jobs, check commute, write a dated shortlist | `job-search.md` + `board-<id>.md` for each board searched |
-| TASK 2: apply | work through the shortlist, one job at a time | `job-application.md` + the job's `board-<id>.md`, or one section of `ats-playbooks.md` |
+| TASK 2: apply | work through the shortlist, one job at a time | `job-application.md` + the job's `board-<id>.md`, or the one `ats-<id>.md` that `jobs.js set --ats-url` names |
 | ADD A BOARD | support a new job board, or fix a broken one | `adding-a-job-board.md` |
 
 ## Bring up the browser (TASK 1 and TASK 2)

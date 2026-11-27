@@ -65,8 +65,9 @@ the job URL is `https://www.indeed.com/viewjob?jk=<jk>`.
 ## Apply: Indeed Easy Apply (smartapply)
 
 Use `--ats-type indeed` for `applying:reached-ats`, and `--method indeed-easy-apply`
-when recording `applied`. "Apply on company site" leaves Indeed: use
-`ats-playbooks.md` from there.
+when recording `applied`. "Apply on company site" leaves Indeed: from there,
+`jobs.js set <jobId> applying:reached-ats --ats-url "<url>"` names the `ats-<id>.md`
+file to read.
 
 - **Driving the form.** Each page: `scan`, then `fillKnown`, then a fill plan or
   single primitives with `--source` for what it leaves, then `advance

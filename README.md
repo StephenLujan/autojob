@@ -131,4 +131,5 @@ live logins. Delete the folder when you stop helping that person.
   You are responsible for how you use it.
 - Site layouts change. When a selector or flow breaks, Kiro is told to stop and
   report rather than guess. Fixes and new ATS notes go in
-  `.kiro/steering/ats-playbooks.md`.
+  `.kiro/steering/ats-<id>.md` (one file per ATS; a new ATS also gets its URL
+  pattern in `scripts/lib/ats.js`).

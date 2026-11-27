@@ -28,7 +28,7 @@
  *   workplaceHint 'remote'   Only when just the location text contains the word "remote".
  *                            With neither field, leave both unset.
  *   ats          { type, url, reqId? }
- *                  type  'Greenhouse' | 'Lever' | 'Ashby' (names used in ats-playbooks.md)
+ *                  type  'Greenhouse' | 'Lever' | 'Ashby' (ATS names in scripts/lib/ats.js; each has an ats-<id>.md doc)
  *                  url   where the application form opens
  *                  reqId only when the feed provides a requisition identifier
  *

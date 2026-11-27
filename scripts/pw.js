@@ -84,6 +84,8 @@
  *   login-blocked     fillSecret on that board, within 24 h of the failure (or until the .env changes)
  *   already-applied   an applied job's application (or its posting with no follow-up pending)
  *   upload-outside    a file outside the applicant folder, or a private one
+ *   unfamiliar-site   fillPrivate on a job whose application site is unfamiliar (jobs.js set --ats-url),
+ *                     until jobs.js annotate <jobId> --site-confirmed yes
  * Board page loads (goto, gotoHere, search, nextPage, session) wait out the board's
  * pageDelayMs since the last load by any script. State: applicants/<id>/guard/<board>.json.
  */
@@ -1050,6 +1052,15 @@ async function main() {
       if (!arg1 || !key || key.startsWith('--')) { result = { ok:false, error:'usage: pw.js fillPrivate "<label/name regex>" <dotted key> [--format MM/DD/YYYY]' }; break; }
       const fi = argv.indexOf('--format');
       const fmt = fi !== -1 ? argv[fi + 1] : null;
+      // An unfamiliar application site (jobs.js set --ats-url) gets no identity data until the applicant confirms it.
+      const fpJob = currentLogJob(page);
+      if (fpJob && fpJob.ats && fpJob.ats.unfamiliar && fpJob.siteConfirmed !== 'yes') {
+        const host = hostOfUrl(fpJob.ats.url || safeUrl(page));
+        result = Stops.stop('unfamiliar-site',
+          `${host} is an unfamiliar application site. Confirm with the applicant that it is ${fpJob.company || 'the employer'}'s real application site, then run jobs.js annotate ${fpJob.jobId} --site-confirmed yes.`,
+          { personMustDo: `The applicant confirms that ${host} is ${fpJob.company || 'the employer'}'s real application site.` });
+        break;
+      }
       let priv = {};
       try { delete require.cache[require.resolve(ctx.paths.private)]; priv = require(ctx.paths.private) || {}; } catch {}
       const raw = key.split('.').reduce((o, k) => (o == null ? undefined : o[k]), priv);

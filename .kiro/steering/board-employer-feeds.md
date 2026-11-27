@@ -162,10 +162,10 @@ For a Provisional_Record or a Strict_Rejection, the job needs a real address:
 The job already carries `ats = { type, url }`, so skip identifying the ATS.
 
 1. Follow `job-application.md`, starting at `ats.url`.
-2. Run `node scripts/jobs.js set <jobId> applying:reached-ats --ats-type <Type> --ats-url "<ats.url>"`.
-3. Read only the matching section of `ats-playbooks.md`:
-   - `Lever`: section C
-   - `Greenhouse`: section G
-   - `Ashby`: section L (Unknown ATS)
+2. Run `node scripts/jobs.js set <jobId> applying:reached-ats --ats-url "<ats.url>"`.
+3. Read only the file it names under `read`:
+   - `Lever`: `ats-lever.md`
+   - `Greenhouse`: `ats-greenhouse.md`
+   - `Ashby`: `ats-unknown.md` (Ashby has no playbook of its own)
 4. `profile.policies.submit` applies unchanged: `approve-each` still stops for
    the applicant's OK before Submit.

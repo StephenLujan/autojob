@@ -39,3 +39,23 @@ test('fillPrivate: date format, value never printed, null key stops', { skip }, 
   assert.equal(nul.json.stop, 'needs-applicant');
   assert.ok(nul.json.error.includes('ssnLast4'));
 });
+
+test('fillPrivate refuses on an unfamiliar site until it is confirmed', { skip }, async (t) => {
+  const job = { jobId: 'mwejobs:fp2', board: 'mwejobs', nativeId: 'fp2', title: 'Clerk', company: 'Acme',
+    status: 'applying:reached-ats', url: 'about:blank', ats: { url: 'http://127.0.0.1/apply', unfamiliar: true } };
+  const repo = await H.makeRepo({ privateData: { dateOfBirth: DOB, accounts: {} }, jobs: [job] });
+  const chrome = await H.startChrome(repo.root, repo.port);
+  const server = await H.startServer({ '/id': PAGE });
+  t.after(async () => { await server.close(); await chrome.stop(); H.removeRepo(repo.root); });
+  const pw = (...args) => H.runScript(repo.root, 'pw.js', [...args, '--job', 'mwejobs:fp2']);
+  assert.equal((await pw('goto', `${server.origin}/id`)).json.ok, true);
+  const r = await pw('fillPrivate', 'Date of birth', 'dateOfBirth');
+  assert.equal(r.status, 3, r.stdout + r.stderr);
+  assert.equal(r.json.stop, 'unfamiliar-site');
+  assert.match(r.json.error, /jobs\.js annotate mwejobs:fp2 --site-confirmed yes/);
+  assert.ok(!r.stdout.includes(DOB));
+  const jobsFile = require('path').join(repo.dir, 'jobs', 'jobs.json');
+  require('fs').writeFileSync(jobsFile, JSON.stringify([{ ...job, siteConfirmed: 'yes' }]));
+  const ok = await pw('fillPrivate', 'Date of birth', 'dateOfBirth');
+  assert.equal(ok.json.ok, true, ok.stdout + ok.stderr);
+});

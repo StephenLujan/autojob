@@ -14,11 +14,16 @@
  *   node scripts/jobs.js annotate <jobId> [--workplace remote|hybrid|onsite] [--employment permanent|contract|...]
  *        [--clearance none|must-obtain|active-required] [--degree not-required|preferred|or-equivalent|required]
  *        [--match 78] [--fit "one line"] [--board-ref <id>] [--ats-type T] [--ats-url U] [--req-id R]
+ *        [--site-confirmed yes]
  *                                                      record facts verified from the posting body
  *   node scripts/jobs.js followup <jobId> <followUpId> done|not-needed|not-possible [--note "..."]
  *   node scripts/jobs.js text <jobId> [--file <path>]   save the posting text (from the file, or stdin) for screening
  *   node scripts/jobs.js review <jobId> [--followup <id>]              show the applicant what pw.js filled (verbatim)
  *   node scripts/jobs.js approve <jobId> [--followup <id>] --note "..."  record the applicant's OK for pw.js submit
+ *
+ * --ats-url sets ats.type from the URL (scripts/lib/ats.js; a conflicting --ats-type is an
+ * error) and the output names the one doc to read (`read`). An unfamiliar site also gets a
+ * `check`: confirm it with the applicant, then annotate --site-confirmed yes.
  *
  * Job ids look like "<board>:<id on that board>", e.g. indeed:adc47613790761af.
  * Statuses: new, shortlisted, applying:reached-ats, applying:form-filled,
@@ -38,6 +43,7 @@ const PostingText = require('./lib/postingtext');
 const Answerlog = require('./lib/answerlog');
 const Stops = require('./lib/stops');
 const Locks = require('./lib/locks');
+const Ats = require('./lib/ats');
 
 let ctx; // set in main(), so requiring this file for tests has no side effects
 const { out } = require('./lib/out');
@@ -237,13 +243,13 @@ function main() {
       const method = takeOpt(argv, '--method');
       const [id, status] = argv;
       if (!id || !status) { out({ ok: false, error: 'usage: jobs.js set <jobId> <status> [--note ...]' }); process.exit(1); }
-      const ats = (atsType || atsUrl || reqId)
-        ? Object.fromEntries(Object.entries({ type: atsType, url: atsUrl, reqId }).filter(([, v]) => v))
-        : undefined;
+      const atsInfo = Ats.fromFlags({ type: atsType, url: atsUrl, reqId }, jobs.find(x => x.jobId === id) || { jobId: id });
+      if (atsInfo.error) { out({ ok: false, error: atsInfo.error }); process.exit(1); }
       try {
-        const r = S.setStatus(ctx.paths, jobs, id, status, { note, ats, method });
+        const r = S.setStatus(ctx.paths, jobs, id, status, { note, ats: atsInfo.ats, method });
         out({ ok: true, jobId: id, from: r.from, to: status, title: r.job.title, company: r.job.company,
-          shortlistUpdated: r.shortlistFile || 'no matching shortlist row (fine if this job is not on a shortlist)' });
+          shortlistUpdated: r.shortlistFile || 'no matching shortlist row (fine if this job is not on a shortlist)',
+          ...(atsInfo.read ? { read: atsInfo.read } : {}), ...(atsInfo.check ? { check: atsInfo.check } : {}) });
       } catch (e) {
         out({ ok: false, error: e.message });
         process.exit(1);
@@ -254,15 +260,18 @@ function main() {
     case 'annotate': {
       const fields = {};
       const map = { '--workplace': 'workplace', '--employment': 'employment', '--clearance': 'clearance', '--degree': 'degree',
-        '--match': 'matchScore', '--fit': 'fitNote', '--board-ref': 'boardRef' };
+        '--match': 'matchScore', '--fit': 'fitNote', '--board-ref': 'boardRef', '--site-confirmed': 'siteConfirmed' };
       for (const [flag, key] of Object.entries(map)) { const v = takeOpt(argv, flag); if (v !== undefined) fields[key] = v; }
-      const ats = Object.fromEntries(Object.entries({ type: takeOpt(argv, '--ats-type'), url: takeOpt(argv, '--ats-url'), reqId: takeOpt(argv, '--req-id') }).filter(([, v]) => v));
-      if (Object.keys(ats).length) fields.ats = ats;
+      const flags = { type: takeOpt(argv, '--ats-type'), url: takeOpt(argv, '--ats-url'), reqId: takeOpt(argv, '--req-id') };
       const id = argv[0];
+      const atsInfo = Ats.fromFlags(flags, { ...(jobs.find(x => x.jobId === id) || { jobId: id }), ...(fields.siteConfirmed ? { siteConfirmed: fields.siteConfirmed } : {}) });
+      if (atsInfo.error) { out({ ok: false, error: atsInfo.error }); process.exit(1); }
+      if (atsInfo.ats) fields.ats = atsInfo.ats;
       if (!id || !Object.keys(fields).length) { out({ ok: false, error: 'usage: jobs.js annotate <jobId> --workplace remote ... (see the header of scripts/jobs.js)' }); process.exit(1); }
       try {
         const j = S.annotate(ctx.paths, jobs, id, fields, ctx.profile.commute);
-        out({ ok: true, jobId: id, set: fields, job: brief(j) });
+        out({ ok: true, jobId: id, set: fields, job: brief(j),
+          ...(atsInfo.read ? { read: atsInfo.read } : {}), ...(atsInfo.check ? { check: atsInfo.check } : {}) });
       } catch (e) { out({ ok: false, error: e.message }); process.exit(1); }
       return;
     }

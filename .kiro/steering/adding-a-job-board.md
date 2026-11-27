@@ -28,8 +28,9 @@ so never rename a board once jobs from it are tracked.
 - **Board doc (steering).** Judgment and procedure: how sign-in works, what the
   anti-bot wall looks like and what clears it, search tips, the board's own apply
   form, known failure modes.
-- **Employer ATS knowledge** (Workday, iCIMS…) stays in `ats-playbooks.md`, even
-  when the new board links to it.
+- **Employer ATS knowledge** (Workday, iCIMS…) stays in the `ats-<id>.md` files
+  (one per ATS, picked from the URL by `scripts/lib/ats.js`), even when the new
+  board links to it.
 - **Generic procedure** stays in `job-search.md` and `job-application.md`. If a
   board needs a step they lack, add a short "see the board doc" hook to the
   generic doc. Don't copy the procedure into the board doc.
@@ -144,7 +145,7 @@ and rejects with a Feed_Error.
 removed, entities decoded), `workplace` (`remote`, `hybrid` or `onsite`, only
 when the feed gives a structured value), `workplaceHint` (`remote`, only when
 just the location text says so), and `ats = { type, url, reqId? }` where `type`
-is the name used in `ats-playbooks.md` and `reqId` is set only when the feed
+is the ATS name in `scripts/lib/ats.js` (`Greenhouse`, `Lever`, `Ashby`) and `reqId` is set only when the feed
 provides one. The fetcher stores `description` as posting text (source `feed`)
 and never in `jobs.json`.
 
@@ -157,7 +158,7 @@ The action for each is in `board-employer-feeds.md`.
 
 **Docs.** One shared steering doc may cover several feed modules, as
 `board-employer-feeds.md` does for the three ATSs. Add the new type to it (slug
-location, endpoint, field differences, `ats.type` and playbook section) instead
+location, endpoint, field differences, `ats.type` and its `ats-<id>.md` file) instead
 of writing a `board-<id>.md`. A feed board with its own quirks can have its own
 doc. Add the type to the hard-coded `EMPLOYER_TYPES` list in
 `scripts/lib/applicant.js`, or `search.employers` entries of that type are
@@ -231,7 +232,8 @@ the job URL is `<pattern>`.
 - Steps, quirks, and the success signal (URL or text).
 - Use `--ats-type <id>` for `applying:reached-ats`, and `--method <id>-apply` when
   recording `applied`.
-- "Apply on company site" leaves the board: use `ats-playbooks.md`.
+- "Apply on company site" leaves the board: `jobs.js set <jobId> applying:reached-ats
+  --ats-url "<url>"` names the `ats-<id>.md` file to read.
 
 ## After applying (only if the module declares `afterApply`)
 - One subsection per follow-up id: what to do, how to confirm it worked, and

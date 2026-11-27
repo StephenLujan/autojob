@@ -1,6 +1,6 @@
 // Greenhouse feed board (kind: 'feed'): reads the public Job Board API over HTTP.
 // No browser. Fetched by scripts/fetch_feeds.js; see _template-feed.js for the contract.
-// Apply flow: .kiro/steering/ats-playbooks.md section G (Greenhouse), starting at ats.url.
+// Apply flow: .kiro/steering/ats-greenhouse.md, starting at ats.url.
 
 const TYPE = 'greenhouse';
 const DEFAULT_TIMEOUT_MS = 20000;

@@ -139,6 +139,9 @@ blocker such as a persistent anti-bot wall. This task applies to nothing.
      with the easier apply path and set the other to
      `skipped --note "duplicate of <jobId>"`. Chains post separate openings per
      store, so different street addresses are different jobs.
+   - **Prefer the easier apply path.** Employer application systems, easiest
+     first: Greenhouse, Phenom, Pinpoint, Eightfold (warm), SmartRecruiters,
+     Talemetry, Lever, Paylocity, iCIMS, Workday.
 
    Rank by fit. Record every dropped job with its reason (minutes over,
    transfer, zip-centroid unverified, requirement missing, duplicate) so

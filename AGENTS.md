@@ -63,8 +63,8 @@ Never mix applicants. Every script acts on the active applicant (or `--applicant
 
 - Read a file below only when its row matches your current task. Never preload the directory.
 - Read a matching file fully, once per task. Do not re-read it.
-- `ats-playbooks.md` is long: run `grep -n '^## ' .kiro/steering/ats-playbooks.md`, then read
-  only the section for the ATS in the URL, using a ranged read.
+- On an employer's application site, `jobs.js set <id> applying:reached-ats --ats-url "<url>"`
+  prints the one `ats-<id>.md` to read. Read only that file.
 - **Resuming applications:** when applying, run `node scripts/jobs.js next` first. It names the
   job and where a previous session stopped.
 
@@ -77,7 +77,6 @@ only if you need details beyond them (file map, status lifecycle, Windows notes)
 |---|---|---|
 | Adding a job board | `.kiro/steering/adding-a-job-board.md` | When asked to add, support, or repair a job board integration |
 | Setup (new machine, new applicant, Chrome profile, keys) | `.kiro/steering/applicant-setup.md` | For any setup, onboarding, or "new person" task |
-| ATS playbooks (Workday, iCIMS, Lever, Phenom, Eightfold, Greenhouse, Talemetry, Paylocity, SmartRecruiters, Pinpoint, JobAps) | `.kiro/steering/ats-playbooks.md` | When an application reaches an employer's application site; read only the section that matches |
 | Job board - Employer ATS feeds (Greenhouse, Lever, Ashby) | `.kiro/steering/board-employer-feeds.md` | When profile.search.employers is set, when a task fetches employer feeds, or when a job's board is greenhouse, lever or ashby |
 | Job board - Indeed | `.kiro/steering/board-indeed.md` | Whenever a task searches Indeed, opens Indeed job pages, or applies through Indeed Easy Apply |
 | Job board - MWEJobs (Maryland Workforce Exchange) | `.kiro/steering/board-mwejobs.md` | Whenever a task searches MWEJobs, opens MWE job pages, applies to a job found on MWEJobs, or records an application in MWEJobs |
@@ -87,5 +86,6 @@ only if you need details beyond them (file map, status lifecycle, Windows notes)
 | Filter - recruiter spam | `.kiro/steering/filter-recruiter-spam.md` | When an applicant's profile.search.filters includes "recruiter-spam", or when judging a talent-pool or resume-collection posting |
 | Job application (apply from the shortlist, resumable) | `.kiro/steering/job-application.md` | Whenever filling out or submitting an application |
 | Job search and shortlisting (all boards, address lookup, commute filter) | `.kiro/steering/job-search.md` | When searching for jobs, checking commutes, or writing a shortlist |
+| An employer's application site | `.kiro/steering/ats-<id>.md` | Read the one file `jobs.js set … --ats-url` names (one doc per ATS, chosen from the URL by `scripts/lib/ats.js`) |
 | A job board not listed above | `.kiro/steering/board-<id>.md` | Read when a task searches, opens or applies on board `<id>` (one doc per board, id = `scripts/boards/<id>.js`) |
 | A screening filter not listed above | `.kiro/steering/filter-<id>.md` | Read when `profile.search.filters` includes `<id>` (one doc per filter, id = `scripts/filters/<id>.js`) |

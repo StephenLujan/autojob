@@ -19,7 +19,7 @@ const OUT = path.join(ROOT, 'AGENTS.md');
 const ENTRY = 'job-hunting.md';
 // CORE_RULES and LOADING are a reviewed copy of ENTRY. When ENTRY changes, re-read it, update the
 // rules below if needed, then set this to the new hash (printed by --check) so the drift is acknowledged.
-const REVIEWED_ENTRY_SHA256 = 'fffb83aba684f33f8c27c2f572b8530b875b59cd207e90d34afd119dfc3914ef';
+const REVIEWED_ENTRY_SHA256 = '956c7e212e36985898edb710f51ba5c2f5236f3241aad85b8f8b08483551bcba';
 
 const HEADER = `<!-- GENERATED FILE. Do not edit by hand.
      Source: .kiro/steering/*.md front-matter + scripts/gen_agents_md.js
@@ -88,8 +88,8 @@ const LOADING = `## How to load the docs
 
 - Read a file below only when its row matches your current task. Never preload the directory.
 - Read a matching file fully, once per task. Do not re-read it.
-- \`ats-playbooks.md\` is long: run \`grep -n '^## ' .kiro/steering/ats-playbooks.md\`, then read
-  only the section for the ATS in the URL, using a ranged read.
+- On an employer's application site, \`jobs.js set <id> applying:reached-ats --ats-url "<url>"\`
+  prints the one \`ats-<id>.md\` to read. Read only that file.
 - **Resuming applications:** when applying, run \`node scripts/jobs.js next\` first. It names the
   job and where a previous session stopped.
 `;
@@ -127,6 +127,7 @@ const cell = s => String(s).replace(/\|/g, '\\|').replace(/\s+/g, ' ');
 function table(files) {
   const rows = files.map(f =>
     `| ${cell(f.name || f.file)} | \`.kiro/steering/${f.file}\` | ${cell(trigger(f.description))} |`);
+  rows.push('| An employer\'s application site | `.kiro/steering/ats-<id>.md` | Read the one file `jobs.js set … --ats-url` names (one doc per ATS, chosen from the URL by `scripts/lib/ats.js`) |');
   rows.push('| A job board not listed above | `.kiro/steering/board-<id>.md` | Read when a task searches, opens or applies on board `<id>` (one doc per board, id = `scripts/boards/<id>.js`) |');
   rows.push('| A screening filter not listed above | `.kiro/steering/filter-<id>.md` | Read when `profile.search.filters` includes `<id>` (one doc per filter, id = `scripts/filters/<id>.js`) |');
   return `## Which file to read

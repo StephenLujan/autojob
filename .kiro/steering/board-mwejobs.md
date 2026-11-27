@@ -154,8 +154,8 @@ Sign in first.
    - The redirect may open two copies of the employer page. Close one.
 2. Click through each "Apply Now" redirect until you reach the employer's
    application. Then run
-   `jobs.js set <jobId> applying:reached-ats --ats-type <ATS> --ats-url "<url>"` and
-   follow `ats-playbooks.md`.
+   `jobs.js set <jobId> applying:reached-ats --ats-url "<url>"` and read the
+   `ats-<id>.md` file it names under `read`.
 3. **MWE-hosted postings** (source "MWEJobs") lead to a "How to Apply" page with
    "Apply at Company Website". Click it; the same steps follow.
 4. **Dead employer link** (404, "position filled", or a bounce to a generic

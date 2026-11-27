@@ -47,14 +47,23 @@ Otherwise, branch on the returned status:
      `node scripts/jobs.js set <jobId> applying:reached-ats --ats-type <board>`,
      then follow the Apply section of the board doc.
    - **"Apply on company site"** opens a new tab. Run `pw.js pages`, and
-     `keepOnly "<employer host>"` if the extra tabs confuse things. Identify the ATS
-     from the URL (table in `ats-playbooks.md`), then run
-     `node scripts/jobs.js set <jobId> applying:reached-ats --ats-type <Type> --ats-url "<url>"`.
-     Add `--req-id <id>` if a requisition number is visible.
-   - For a company site, read only the matching section of `ats-playbooks.md`.
+     `keepOnly "<employer host>"` if the extra tabs confuse things. Then run
+     `node scripts/jobs.js set <jobId> applying:reached-ats --ats-url "<url>"`
+     (add `--req-id <id>` if a requisition number is visible). It works out the
+     ATS from the URL and prints `read`: the one `ats-<id>.md` file to read. Read
+     only that file. Give `--ats-type` only for a site the URL doesn't identify
+     (e.g. `Phenom`, which runs on the employer's own domain).
+   - If the output also has a `check` (an unfamiliar site), confirm with the
+     applicant that it is the employer's real application site before typing
+     identity data, then run `jobs.js annotate <jobId> --site-confirmed yes`.
+   - **Applied there before?** Some applicants have an archive of past
+     applications in `applicants/<id>/archive/`. Search it for the employer or ATS
+     name; the notes often hold the exact quirks of that employer's form.
+   - **Cookie banners** (OneTrust and similar) can cover the Apply button or form.
+     Accept or close them first.
 
 **STEP 3: Fill the form.** Use the driving loop and filling rules below, plus the
-board doc's Apply section or the ATS section. When every page is complete and valid, run
+board doc's Apply section or the `ats-<id>.md` file. When every page is complete and valid, run
 `node scripts/jobs.js set <jobId> applying:form-filled`.
 
 **STEP 4: Review, then Submit.** `pw.js submit` is the only thing that clicks a
@@ -83,7 +92,7 @@ or `clickReal`.
    - `captcha`: the applicant solves it and clicks Submit themselves in the
      Chrome window (see "CAPTCHA on Submit" below), then you confirm and record.
    A submit whose navigation times out may still have worked, especially on older
-   ASP.NET sites. Check with `url`/`read`; the board doc or ATS section names the
+   ASP.NET sites. Check with `url`/`read`; the board doc or the `ats-<id>.md` file names the
    success signal. Don't run `submit` again after it set `submitted-unconfirmed`
    (it refuses with `wrong-status`).
 
@@ -317,7 +326,10 @@ live in `private.js`. Fill each with
 `pw.js fillPrivate "<field label/name regex>" <dotted key> [--format MM/DD/YYYY]`,
 never by typing the value (it would land in the command and the output). A null
 or missing key stops with `needs-applicant`: ask the applicant to add it to their
-`private.js` themselves; never type it into the chat.
+`private.js` themselves; never type it into the chat. On an unfamiliar application
+site (a `check` from `jobs.js set --ats-url`), `fillPrivate` stops with
+`unfamiliar-site` until the applicant confirms the site and you run
+`jobs.js annotate <jobId> --site-confirmed yes`.
 
 **F9. Save new standing answers.** When the applicant answers a question that
 will recur, add it to `profile.answers.other` (or the matching field) before

@@ -48,6 +48,6 @@ test('job-search.md fit step mentions skills.paid', () => {
   assert.match(read('job-search.md'), /`skills\.paid`/);
 });
 
-test('ats-playbooks.md points to F3 in job-application.md', () => {
-  assert.match(read('ats-playbooks.md'), /f3 in `job-application\.md`/);
+test('ats-workday.md points to F3 in job-application.md', () => {
+  assert.match(read('ats-workday.md'), /f3 in `job-application\.md`/);
 });

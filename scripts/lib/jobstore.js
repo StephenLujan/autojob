@@ -76,6 +76,7 @@ const ANNOTATIONS = {
   matchScore: null,
   fitNote: null,
   boardRef: null,       // the board's own reference number (e.g. an MWE job order id)
+  siteConfirmed: ['yes'], // the applicant confirmed an unfamiliar application site is the employer's real one
 };
 // Card fields a board may not overwrite.
 const RESERVED = new Set(['jobId', 'board', 'nativeId', 'status', 'statusDate', 'statusNote', 'followUps', 'dupKey', 'foundDate', 'approvals']);
