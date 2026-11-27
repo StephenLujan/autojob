@@ -65,6 +65,8 @@ const { connectCdp } = require('./lib/cdp');
 const S = require('./lib/jobstore');
 const Boards = require('./lib/boards');
 const PostingText = require('./lib/postingtext');
+const A = require('./lib/applicant');
+const Redact = require('./lib/redact');
 
 const ctx = getContext();
 
@@ -81,6 +83,9 @@ for (let i = 0; i < argv.length; i++) {
 const [action, arg1, arg2] = argv;
 
 const out = (obj) => { process.stdout.write(JSON.stringify(obj, null, 2) + '\n'); };
+// .env and private.js values to keep out of scan/probe/fill output (loaded on first use).
+let secretCache = null;
+const secrets = () => secretCache || (secretCache = Redact.secretsFor(ctx.paths || {}, A.ROOT_ENV_FILE));
 const delay = ms => new Promise(r => setTimeout(r, ms));
 
 function pickPage(context) {
@@ -301,7 +306,7 @@ async function main() {
         setVal(el, value);
         return { found:true, label: labelFor(el).replace(/\s+/g,' ').trim().slice(0,50), id: el.id || '', name: el.name || '' };
       }, { rx: arg1, value });
-      result = r.found ? { ok:true, filled: r.label, id: r.id, name: r.name, value: action === 'fillSecret' ? `(${arg2})` : value } : { ok:false, error:`no field matching /${arg1}/` };
+      result = r.found ? { ok:true, filled: r.label, id: r.id, name: r.name, value: action === 'fillSecret' ? `(${arg2})` : Redact.redactValue(value, secrets()) } : { ok:false, error:`no field matching /${arg1}/` };
       break;
     }
 
@@ -557,6 +562,11 @@ async function main() {
           .filter(e => e.offsetParent).slice(0, 15).map(e => norm(e.innerText).slice(0,40)).filter(Boolean);
         return { matches, options };
       }, arg1);
+      for (const m of r.matches) {
+        m.text = Redact.redactValue(m.text, secrets());
+        for (const k of Object.keys(m.dataAttrs)) m.dataAttrs[k] = Redact.redactValue(m.dataAttrs[k], secrets());
+      }
+      r.options = r.options.map(o => Redact.redactValue(o, secrets()));
       result = { ok:true, ...r };
       break;
     }
@@ -674,7 +684,7 @@ async function main() {
 function safeUrl(p) { try { return p.url(); } catch { return ''; } }
 
 async function scan(target) {
-  return target.evaluate(() => {
+  const r = await target.evaluate(() => {
     const vis = el => el.offsetParent !== null || el.getClientRects().length;
     const labelFor = (el) => {
       if (el.id) { const l = document.querySelector(`label[for="${CSS.escape(el.id)}"]`); if (l) return l.innerText.trim(); }
@@ -687,7 +697,9 @@ async function scan(target) {
       const type = (el.type||el.tagName).toLowerCase();
       if (type==='hidden' || el.name==='g-recaptcha-response' || el.name==='h-captcha-response') return;
       if (!vis(el) && type !== 'file') return;
-      fields.push({ type, name:el.name||'', id:el.id||'', label:labelFor(el).slice(0,80), value:(el.value||'').slice(0,60), checked:el.checked??null, required:el.required??false });
+      // A password's value never leaves the page; other values are redacted and cut node-side.
+      const masked = type === 'password' && !!el.value;
+      fields.push({ type, name:el.name||'', id:el.id||'', label:labelFor(el).slice(0,80), value: type === 'password' ? '' : (el.value||'').slice(0,200), ...(masked ? { masked:true } : {}), checked:el.checked??null, required:el.required??false });
     });
     const buttons = Array.from(document.querySelectorAll('button, [role="button"], input[type="submit"]'))
       .filter(vis).map(b => (b.innerText||b.value||'').replace(/\s+/g,' ').trim()).filter(Boolean);
@@ -697,6 +709,8 @@ async function scan(target) {
     const heading = (document.querySelector('h1, h2')||{}).innerText || '';
     return { heading: heading.replace(/\s+/g,' ').trim(), fields, buttons, errors: [...new Set(errors)].slice(0,6) };
   });
+  r.fields = Redact.redactFields(r.fields, secrets()).map(f => ({ ...f, value: String(f.value || '').slice(0, 60) }));
+  return r;
 }
 
 main().catch(e => { out({ ok:false, error:e.message.split('\n')[0] }); process.exit(1); });
