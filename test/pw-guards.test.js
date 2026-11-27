@@ -168,6 +168,47 @@ test('budget: policies.dailyPageBudget overrides, and pagesLeftToday shows once 
   assert.equal(runPw(a, ['goto', INDEED_JOB], { profile }).json.stop, 'budget');
 });
 
+test('wall: a goto that lands on blockedText pauses the board; the next goto refuses with the lift time', t => {
+  const a = applicant(t);
+  const sites = { 'https://www.indeed.com/': 'Just a moment... Verify you are human' };
+  const r = runPw(a, ['goto', INDEED_JOB], { sites });
+  assert.equal(r.status, 3, r.stdout + r.stderr);
+  assert.equal(r.json.stop, 'wall');
+  assert.equal(r.json.blocked, true);
+  assert.ok(r.json.personMustDo);
+  const until = new Date(r.json.until).getTime();
+  assert.ok(Math.abs(until - (Date.now() + 15 * 60000)) < 60000, 'paused about 15 min');
+  assert.equal(guardState(a, 'indeed').blockedUntil, until);
+  const lift = new Date(until).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  const again = runPw(a, ['goto', INDEED_JOB]);
+  assert.equal(again.status, 3);
+  assert.equal(again.json.stop, 'wall');
+  assert.ok(again.json.error.includes(`until ${lift}`), again.json.error);
+  assert.match(again.json.error, /A person clears the check in the Chrome window/);
+  assert.equal(navs(a).length, 1, 'the refused goto did not navigate');
+});
+
+test('wall: session and search on a wall page return the stop instead of ok', t => {
+  const a = applicant(t);
+  const sites = { 'https://': 'Additional Verification Required' };
+  const s = runPw(a, ['session', 'indeed'], { sites });
+  assert.equal(s.status, 3, s.stdout);
+  assert.deepEqual([s.json.ok, s.json.stop, s.json.blocked, s.json.board], [false, 'wall', true, 'indeed']);
+  const b = applicant(t);
+  const q = runPw(b, ['search', 'indeed', 'barista', 'Baltimore, MD'], { sites });
+  assert.equal(q.json.stop, 'wall');
+  assert.equal(guardState(b, 'indeed').walls.count, 1);
+});
+
+test('wall: read on a board page showing blockedText records the wall', t => {
+  const a = applicant(t);
+  const r = runPw(a, ['read'], { pages: [INDEED_JOB], sites: { 'https://www.indeed.com/': 'Just a moment...' } });
+  assert.equal(r.json.stop, 'wall');
+  assert.ok(guardState(a, 'indeed').blockedUntil > Date.now());
+  const ok = runPw(applicant(t), ['read'], { pages: ['https://example.com/'], sites: { 'https://example.com/': 'Just a moment...' } });
+  assert.equal(ok.json.ok, true, 'not a board page: plain read');
+});
+
 test('budget: search and session count pages too', t => {
   const a = applicant(t);
   writeGuard(a, 'indeed', { pages: { date: localDate(), count: 150 } });

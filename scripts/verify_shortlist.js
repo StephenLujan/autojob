@@ -82,7 +82,12 @@ async function main() {
 
     let verdict;
     if (info.error) verdict = `ERROR: ${info.error}`;
-    else if (info.blocked) { verdict = 'ANTI-BOT WALL — needs manual clear'; stopped.set(board.id, `${board.name} showed an anti-bot wall earlier in this run`); }
+    else if (info.blocked) {
+      verdict = 'ANTI-BOT WALL — needs manual clear';
+      stopped.set(board.id, `${board.name} showed an anti-bot wall earlier in this run`);
+      // Pauses the board for every script (lib/guards.js); the message says until when.
+      console.log(Guards.recordWall({ paths: ctx.paths, board, profile: ctx.profile, id: ctx.id }).error);
+    }
     else if (info.expired) verdict = 'EXPIRED';
     else if (!info.type) verdict = 'apply type not checked (board has no applyType)';
     else verdict = { 'board-apply': `${board.name.toUpperCase()} APPLY`, 'company-site': 'COMPANY SITE', unclear: 'Apply button present (type unclear)', none: 'NO apply button found' }[info.type] || info.type;

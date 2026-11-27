@@ -101,6 +101,15 @@ function browserBoardFor(url) {
 const guardOpts = board => ({ paths: ctx.paths, board, profile: ctx.profile, id: ctx.id });
 /** Pacing and the daily budget before loading a page of `board` (lib/guards.js). */
 const navTurn = board => Guards.navTurn(guardOpts(board));
+const bodyText = p => p.evaluate(() => document.body.innerText || '').catch(() => '');
+/**
+ * After loading a page of `board`: an anti-bot or time-out page (board.blockedText)
+ * pauses the board (Guards.recordWall) and returns the stop 'wall'; else null.
+ */
+async function wallStop(board, p, text) {
+  const t = text === undefined ? await bodyText(p) : text;
+  return board.blockedText.test(t) ? Guards.recordWall(guardOpts(board)) : null;
+}
 
 function pickPage(context) {
   if (tabTarget) {
@@ -208,7 +217,7 @@ async function main() {
       if (turn && !turn.ok) { result = turn; break; }
       await page.goto(arg1, { waitUntil:'domcontentloaded', timeout:30000 });
       await delay(1500);
-      result = { ok:true, url: safeUrl(page), ...Guards.turnFields(turn) };
+      result = (board && await wallStop(board, page)) || { ok:true, url: safeUrl(page), ...Guards.turnFields(turn) };
       break;
     }
 
@@ -253,6 +262,9 @@ async function main() {
 
     case 'read': {
       const fullText = await target.evaluate(()=>document.body.innerText||'').catch(()=> '');
+      const onBoard = browserBoardFor(safeUrl(page));
+      const wall = onBoard && await wallStop(onBoard, page, fullText);
+      if (wall) { result = wall; break; }
       result = { ok:true, text: fullText.slice(0, 6000) };
       // Auto-save the full text when this page is a tracked job. A failure here
       // must never change the normal read output.
@@ -602,16 +614,17 @@ async function main() {
       await page.goto(board.accountUrl, { waitUntil:'domcontentloaded', timeout:30000 });
       await delay(board.settleMs);
       const finalUrl = safeUrl(page);
-      const text = await page.evaluate(() => document.body.innerText || '').catch(() => '');
-      const blocked = board.blockedText.test(text);
-      let signedIn = !blocked && !(board.signedOutUrl && board.signedOutUrl.test(finalUrl));
+      const text = await bodyText(page);
+      // An anti-bot or time-out page: stop 'wall' (blocked: true) with when the pause ends.
+      const wall = await wallStop(board, page, text);
+      if (wall) { result = { ...wall, board: board.id, signedIn: false, url: finalUrl }; break; }
+      let signedIn = !(board.signedOutUrl && board.signedOutUrl.test(finalUrl));
       if (signedIn && board.signedIn) {
         const v = await page.evaluate(board.signedIn).catch(() => null);
         if (v === false) signedIn = false;
       }
-      result = { ok:true, board: board.id, signedIn, blocked, url: finalUrl, ...Guards.turnFields(turn),
-        ...(blocked ? { hint:'Anti-bot check on screen: retry once, else ask the user to clear it in the Chrome window.' } : {}),
-        ...(!signedIn && !blocked ? { hint: board.loginUrl
+      result = { ok:true, board: board.id, signedIn, blocked: false, url: finalUrl, ...Guards.turnFields(turn),
+        ...(!signedIn ? { hint: board.loginUrl
           ? `Not signed in. Sign in at ${board.loginUrl} as described in board-${board.id}.md.`
           : `Ask the applicant to sign in to ${board.name} in the open Chrome window.` } : {}) };
       break;
@@ -626,6 +639,8 @@ async function main() {
         if (!turn.ok) { result = turn; break; }
         await page.goto(board.searchFormUrl, { waitUntil:'domcontentloaded', timeout:30000 });
         await delay(board.settleMs);
+        const wall = await wallStop(board, page);
+        if (wall) { result = wall; break; }
         result = { ok:true, board: board.id, form: true, url: safeUrl(page), ...Guards.turnFields(turn),
           hint: `${board.name} search results can't be opened by URL. Fill this form as described in board-${board.id}.md (query "${query || ''}", location "${location}"), submit it, then run extractJobs.` };
         break;
@@ -636,8 +651,7 @@ async function main() {
       if (!turn.ok) { result = turn; break; }
       await page.goto(url, { waitUntil:'domcontentloaded', timeout:30000 });
       await delay(board.settleMs);
-      const text = await page.evaluate(() => document.body.innerText || '').catch(() => '');
-      result = { ok:true, board: board.id, query, location, url: safeUrl(page), blocked: board.blockedText.test(text), ...Guards.turnFields(turn) };
+      result = (await wallStop(board, page)) || { ok:true, board: board.id, query, location, url: safeUrl(page), blocked: false, ...Guards.turnFields(turn) };
       break;
     }
 
@@ -663,6 +677,8 @@ async function main() {
         changed = safeUrl(page) !== before || (afterFirst !== null && afterFirst !== beforeFirst);
       }
       await delay(board.settleMs);
+      const wall = await wallStop(board, page);
+      if (wall) { result = wall; break; }
       result = { ok:true, board: board.id, url: safeUrl(page), changed, ...Guards.turnFields(turn),
         ...(changed ? {} : { hint:'The page did not change. It may still be rendering (read/scan to check), or this was the last page.' }) };
       break;

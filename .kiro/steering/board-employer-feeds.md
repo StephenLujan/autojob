@@ -106,7 +106,7 @@ others still run.
 | Code | Meaning | Action |
 |---|---|---|
 | `not-found` | HTTP 404 | the slug is probably wrong; re-check it as above, fix `slug` or `type` |
-| `rate-limited` | HTTP 429, with `retryAfter` when sent | wait that long; later employers of the same type are reported `skipped-after-rate-limit` for this run, so run again later |
+| `rate-limited` | HTTP 429, with `retryAfter` when sent | wait that long; later employers of the same type are reported `skipped-after-rate-limit` for this run. Later runs report them `skipped-blocked` with `until` (the `Retry-After`, else 15 minutes) and send no request; run again after `until` |
 | `http-error` | other non-2xx; carries `status` | a 5xx is the ATS's problem, try later; a 4xx other than 404 means the employer closed or changed its feed |
 | `network` | no response | check the connection, then rerun |
 | `timeout` | no answer in 20 seconds | rerun later |

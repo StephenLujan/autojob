@@ -13,6 +13,7 @@ const A = require('./lib/applicant');
 const Boards = require('./lib/boards');
 const S = require('./lib/jobstore');
 const PostingText = require('./lib/postingtext');
+const Guards = require('./lib/guards');
 const { extractStreetAddress } = require('./lib/address');
 
 const FETCH_TIMEOUT_MS = 20000;
@@ -121,8 +122,9 @@ function validateRun(ctx, opts) {
 
 /**
  * Performs one fetch run for ctx. opts.fetchImpl goes to every board's fetch(); opts.catalogue,
- * when given, replaces the catalogue file load. Never calls getContext(). Later tasks (6.3, 6.4)
- * extend the code after validation.
+ * when given, replaces the catalogue file load; opts.now (ms) replaces the clock for the
+ * Retry-After pause. Never calls getContext(). A feed type that answered 429 is paused for its
+ * Retry-After (else 15 min) across runs: its employers are reported 'skipped-blocked' with `until`.
  */
 async function runFeeds(ctx, opts = {}) {
   const v = validateRun(ctx, opts);
@@ -139,12 +141,16 @@ async function runFeeds(ctx, opts = {}) {
     if (rateLimited.has(employer.type)) { results.push({ ...id, status: 'skipped-after-rate-limit' }); continue; }
 
     const board = Boards.get(employer.type);
+    // A 429 in an earlier run paused this feed type until its Retry-After (lib/guards.js): no request.
+    const guard = { paths: ctx.paths, board, id: ctx.id, now: opts.now };
+    const paused = Guards.blocked(guard);
+    if (paused) { results.push({ ...id, status: 'skipped-blocked', until: paused.until }); continue; }
     let cards;
     try {
       cards = await board.fetch({ slug: employer.slug, company: employer.company, timeoutMs: FETCH_TIMEOUT_MS, fetchImpl: opts.fetchImpl });
     } catch (e) {
       hadError = true;
-      if (e && e.code === 'rate-limited') rateLimited.add(employer.type);
+      if (e && e.code === 'rate-limited') { rateLimited.add(employer.type); Guards.recordRateLimit(guard, e.retryAfter); }
       // Only these fields are recorded: never headers or env values. Nothing is written for this employer.
       results.push({ ...id, error: { code: e && e.code, message: e && e.message, status: e && e.status, retryAfter: e && e.retryAfter } });
       continue;

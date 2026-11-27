@@ -133,6 +133,8 @@ async function main() {
 
       if (board.blockedText.test(text)) {
         console.log(`⚠ ${board.name} anti-bot wall — stopping ${board.name} for this run`);
+        // Pauses the board for every script (lib/guards.js); the message says until when.
+        console.log(`    ${Guards.recordWall({ paths: ctx.paths, board, profile: ctx.profile, id: ctx.id }).error}`);
         blocked++;
         // More page loads after a challenge extend the block, so stop this board.
         stopped.set(board.id, { name: board.name, why: ' at an anti-bot wall', leftForLater: 0 });
