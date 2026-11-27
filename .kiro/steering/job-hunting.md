@@ -151,8 +151,12 @@ MWEJobs: record the application on MWEJobs). They are added automatically when
 the job becomes `applied`. `jobs.js next` serves pending follow-ups before
 anything else, and the job is never applied to twice.
 
-`new` → `shortlisted` → `applying:reached-ats` → `applying:form-filled` → `applied`,
-with side exits `skipped` (chose not to apply), `failed-abandoned` (tried and
-couldn't) and `expired`. The `applying:*` statuses are breadcrumbs: if a session
-dies mid-application, `node scripts/jobs.js next` hands the next session the same
-job and says where to resume.
+`new` → `shortlisted` → `applying:reached-ats` → `applying:form-filled` →
+`submitted-unconfirmed` (set just before clicking Submit) → `applied`, with side
+exits `skipped` (chose not to apply), `failed-abandoned` (tried and couldn't) and
+`expired`. The `applying:*` statuses are breadcrumbs: if a session dies
+mid-application, `node scripts/jobs.js next` hands the next session the same job
+and says where to resume. A `submitted-unconfirmed` job comes first, with a hint
+not to click Submit again. `jobs.js set` refuses moves out of `applied`, and
+allows `submitted-unconfirmed` only after `applying:form-filled` and only
+towards `applied`, `applying:form-filled` or `failed-abandoned`.

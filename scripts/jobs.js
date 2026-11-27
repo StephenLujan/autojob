@@ -3,7 +3,8 @@
  * The ONLY supported way to change a job's status (keeps jobs.json,
  * apply_log.json and the shortlist file in sync). Don't hand-edit jobs.json.
  *
- *   node scripts/jobs.js next                         what to work on now: pending follow-ups, then in-progress, then shortlisted
+ *   node scripts/jobs.js next                         what to work on now: unconfirmed submits, then pending follow-ups,
+ *                                                     then in-progress, then shortlisted
  *   node scripts/jobs.js list [--status s1,s2] [--board id] [--reachable] [--followups] [--limit N | --all]
  *                                                     first 25 matching jobs unless --limit N or --all
  *   node scripts/jobs.js stats
@@ -19,7 +20,11 @@
  *
  * Job ids look like "<board>:<id on that board>", e.g. indeed:adc47613790761af.
  * Statuses: new, shortlisted, applying:reached-ats, applying:form-filled,
- *           applied, skipped, failed-abandoned, expired
+ *           submitted-unconfirmed (set just before clicking Submit), applied,
+ *           skipped, failed-abandoned, expired
+ * `set` refuses moves out of applied, into submitted-unconfirmed from anything
+ * but applying:form-filled, and out of submitted-unconfirmed to anything but
+ * applied, applying:form-filled or failed-abandoned (lib/jobstore.js TRANSITIONS).
  * Add --applicant <id> to any command to target a non-active applicant.
  */
 const { getContext } = require('./lib/context');
@@ -85,6 +90,17 @@ const RESUME_HINT = {
   'shortlisted': 'New application. Open the job url and start the apply flow.',
 };
 
+const localTime = iso => {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? 'an unknown time'
+    : `${localDate(d)} ${d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`;
+};
+const unconfirmedHint = j =>
+  `Submit was clicked at ${localTime(j.statusDate)} but success wasn't confirmed. Do NOT click Submit again. ` +
+  'Check the open page, or ask the applicant whether a confirmation page or email arrived. ' +
+  `Confirmed: node scripts/jobs.js set ${j.jobId} applied --method "<how it was sent>". ` +
+  `Not sent (the applicant confirms): node scripts/jobs.js set ${j.jobId} applying:form-filled --note "<what the applicant said>".`;
+
 function main() {
   ctx = getContext();
   const argv = [...ctx.argv];
@@ -97,6 +113,14 @@ function main() {
     case 'next': {
       const uniq = S.uniqueJobs(jobs);
       const follow = S.pendingFollowUps(jobs);
+      // First: a Submit that was clicked but never confirmed. Settle it before anything else.
+      const unconfirmed = uniq.filter(j => S.statusOf(j) === 'submitted-unconfirmed');
+      if (unconfirmed.length) {
+        const job = unconfirmed[0];
+        out({ ok: true, applicant: ctx.id, next: brief(job), hint: unconfirmedHint(job),
+          remaining: { submittedUnconfirmed: unconfirmed.length, followUps: follow.length } });
+        return;
+      }
       if (follow.length) {
         const { job, followUp } = follow[0];
         out({

@@ -27,6 +27,10 @@ Otherwise, branch on the returned status:
   the job URL), sign in if asked, and go to STEP 3. Don't restart from search.
 - `applying:form-filled`: a previous session filled everything. Open the form,
   check every page is still filled, and go to STEP 4.
+- `submitted-unconfirmed`: Submit was clicked but success was never confirmed.
+  Do NOT click Submit again. Follow the hint: check the open page, or ask the
+  applicant whether a confirmation page or email arrived. Then set `applied`
+  (STEP 5), or `applying:form-filled` if the applicant confirms it wasn't sent.
 - `next: null`: the shortlist is empty. Tell the user and offer TASK 1.
 
 **STEP 2: Open the job and reach the application.**
@@ -62,7 +66,10 @@ board doc's Apply section or the ATS section. When every page is complete and va
    - `approve-each`: show the user what will be submitted: key answers, anything
      inferred, judgment calls, and the screenshot path. Wait for their OK.
    - `autonomous`: proceed.
-3. Click Submit, then confirm it worked. (CAPTCHA on Submit: see "CAPTCHA on
+3. Just before Submit is clicked (by you, or by the applicant after a CAPTCHA),
+   run `node scripts/jobs.js set <jobId> submitted-unconfirmed`. If the session
+   dies after the click, the next session is told not to click Submit again.
+4. Click Submit, then confirm it worked. (CAPTCHA on Submit: see "CAPTCHA on
    Submit" below. The applicant clicks Submit in that case.)
    A click whose navigation times out may still have worked, especially on
    older ASP.NET sites. Check with `url` or `read` before clicking again. The board doc or ATS section names

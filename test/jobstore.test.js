@@ -147,8 +147,84 @@ test('setStatus rewrites only the status cell in the newest shortlist that lists
   assert.ok(text.includes(`| applied ${localDate()} | Barista indeed:a1 |`), text);
   assert.ok(text.includes('| too far | indeed:a1 |'), text);
   assert.ok(fs.readFileSync(older, 'utf8').includes('| shortlisted | indeed:a1 |'));
-  S.setStatus(p, S.loadJobs(p), 'indeed:a1', 'applying:reached-ats'); // the dated label is still a status cell
-  assert.ok(fs.readFileSync(newer, 'utf8').includes('| applying:reached-ats | Barista indeed:a1 |'));
+  // The dated label is still a status cell. (An applied job can only be set applied
+  // again, so the rewrite is seen through shortlistFile.)
+  assert.equal(S.setStatus(p, S.loadJobs(p), 'indeed:a1', 'applied').shortlistFile, newer);
+  assert.ok(fs.readFileSync(newer, 'utf8').includes(`| applied ${localDate()} | Barista indeed:a1 |`));
+});
+
+test('a dated status cell from a closed status is rewritten by the next status', t => {
+  const p = tmpPaths(t);
+  S.addJobs(p, board('indeed'), [card('a1')]);
+  const file = path.join(p.jobsDir, 'shortlist-2026-02-01.md');
+  fs.writeFileSync(file, '| Status | Job |\n|---|---|\n| shortlisted | Barista indeed:a1 |\n');
+  S.setStatus(p, S.loadJobs(p), 'indeed:a1', 'skipped');
+  assert.ok(fs.readFileSync(file, 'utf8').includes(`| skipped ${localDate()} | Barista indeed:a1 |`));
+  S.setStatus(p, S.loadJobs(p), 'indeed:a1', 'applying:reached-ats');
+  assert.ok(fs.readFileSync(file, 'utf8').includes('| applying:reached-ats | Barista indeed:a1 |'));
+});
+
+test('canMove: out of applied only to applied; submitted-unconfirmed only from form-filled and towards a result', () => {
+  const refused = [
+    ['applied', 'skipped'], ['applied', 'applying:form-filled'], ['applied', 'submitted-unconfirmed'], ['applied', 'shortlisted'],
+    ['applied', 'failed-abandoned'], ['applied', 'expired'],
+    ['new', 'submitted-unconfirmed'], ['shortlisted', 'submitted-unconfirmed'], ['applying:reached-ats', 'submitted-unconfirmed'],
+    ['skipped', 'submitted-unconfirmed'],
+    ['submitted-unconfirmed', 'skipped'], ['submitted-unconfirmed', 'shortlisted'], ['submitted-unconfirmed', 'expired'],
+    ['submitted-unconfirmed', 'applying:reached-ats'], ['submitted-unconfirmed', 'new'],
+  ];
+  for (const [from, to] of refused) {
+    const r = S.canMove(from, to);
+    assert.equal(r.ok, false, `${from} -> ${to}`);
+    assert.ok(r.reason, `${from} -> ${to} has a reason`);
+  }
+  const allowed = [
+    ['applied', 'applied'], ['applying:form-filled', 'submitted-unconfirmed'], ['submitted-unconfirmed', 'submitted-unconfirmed'],
+    ['submitted-unconfirmed', 'applied'], ['submitted-unconfirmed', 'applying:form-filled'], ['submitted-unconfirmed', 'failed-abandoned'],
+    ['skipped', 'shortlisted'], ['new', 'applied'], ['failed-abandoned', 'shortlisted'], ['expired', 'shortlisted'],
+    ['applying:form-filled', 'applied'], ['shortlisted', 'expired'], ['new', 'skipped'],
+  ];
+  for (const [from, to] of allowed) assert.equal(S.canMove(from, to).ok, true, `${from} -> ${to}`);
+  assert.ok(S.STATUSES.indexOf('submitted-unconfirmed') === S.STATUSES.indexOf('applying:form-filled') + 1);
+  assert.ok(!S.CLOSED.has('submitted-unconfirmed'));
+});
+
+test('setStatus refuses a forbidden move before changing anything', t => {
+  const p = tmpPaths(t);
+  S.addJobs(p, board('indeed'), [card('a1')]);
+  const jobs = S.loadJobs(p);
+  S.setStatus(p, jobs, 'indeed:a1', 'applied');
+  const before = [fs.readFileSync(p.jobs, 'utf8'), fs.readFileSync(p.applyLog, 'utf8'), JSON.stringify(jobs)];
+  assert.throws(() => S.setStatus(p, jobs, 'indeed:a1', 'skipped', { note: 'oops' }),
+    /^Error: Can't move indeed:a1 from applied to skipped: the application was already sent/);
+  assert.deepEqual([fs.readFileSync(p.jobs, 'utf8'), fs.readFileSync(p.applyLog, 'utf8'), JSON.stringify(jobs)], before);
+  S.addJobs(p, board('indeed'), [card('a2', { title: 'Cook' })]);
+  assert.throws(() => S.setStatus(p, S.loadJobs(p), 'indeed:a2', 'submitted-unconfirmed'), /from new to submitted-unconfirmed: submitted-unconfirmed is set just before clicking Submit/);
+});
+
+test('submitted-unconfirmed: set from form-filled, shown in the shortlist, settled to applied or back', t => {
+  const p = tmpPaths(t);
+  S.addJobs(p, board('indeed'), [card('a1'), card('a2', { title: 'Cook' })]);
+  const file = path.join(p.jobsDir, 'shortlist-2026-02-01.md');
+  fs.writeFileSync(file, '| Status | Job |\n|---|---|\n| shortlisted | Barista indeed:a1 |\n| shortlisted | Cook indeed:a2 |\n');
+  let jobs = S.loadJobs(p);
+  for (const id of ['indeed:a1', 'indeed:a2']) {
+    S.setStatus(p, jobs, id, 'applying:form-filled');
+    S.setStatus(p, jobs, id, 'submitted-unconfirmed');
+  }
+  assert.ok(fs.readFileSync(file, 'utf8').includes('| submitted-unconfirmed | Barista indeed:a1 |'));
+  assert.throws(() => S.setStatus(p, jobs, 'indeed:a1', 'skipped'), /Submit may already have been sent/);
+  S.setStatus(p, jobs, 'indeed:a1', 'applied', { method: 'indeed-easy-apply' });
+  S.setStatus(p, jobs, 'indeed:a2', 'applying:form-filled', { note: 'applicant confirms it was not sent' });
+  jobs = S.loadJobs(p);
+  assert.deepEqual(jobs.map(j => j.status), ['applied', 'applying:form-filled']);
+  assert.ok(fs.readFileSync(file, 'utf8').includes(`| applied ${localDate()} | Barista indeed:a1 |`));
+});
+
+test('activeTwins counts a submitted-unconfirmed job as in play', () => {
+  const base = { title: 'Barista', company: 'Starbucks', location: 'Abingdon, MD' };
+  const jobs = [{ ...base, jobId: 'indeed:a1', status: 'submitted-unconfirmed' }, { ...base, jobId: 'mwejobs:m1', status: 'new' }];
+  assert.deepEqual(S.activeTwins(jobs, jobs[1]).map(j => j.jobId), ['indeed:a1']);
 });
 
 test('readJson tolerates a BOM and an empty file; writeJson leaves no temp file', t => {

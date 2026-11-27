@@ -142,7 +142,7 @@ async function main() {
       }
       if (board.expiredText.test(text)) {
         console.log('✗ expired');
-        S.setStatus(ctx.paths, jobs, job.jobId, 'expired', { note: `${board.name}: listing expired` });
+        if (S.canMove(S.statusOf(job), 'expired').ok) S.setStatus(ctx.paths, jobs, job.jobId, 'expired', { note: `${board.name}: listing expired` });
         expired++;
         continue;
       }

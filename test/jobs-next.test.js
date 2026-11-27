@@ -1,0 +1,52 @@
+// `jobs.js next` ordering: submitted-unconfirmed first, then pending follow-ups,
+// then applying:*, then shortlisted. Runs jobs.js with a preload that fakes the
+// applicant context and jobs.json (same trick as test/jobs-list.test.js).
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawnSync } = require('child_process');
+
+const ROOT = path.resolve(__dirname, '..');
+
+function next(t, jobs) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jobs-next-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'jobs.json');
+  fs.writeFileSync(file, JSON.stringify(jobs));
+  const preload = path.join(dir, 'preload.js');
+  fs.writeFileSync(preload, `
+    const fs = require('fs');
+    require(${JSON.stringify(path.join(ROOT, 'scripts/lib/context.js'))}).getContext =
+      () => ({ id: 't', paths: {}, argv: process.argv.slice(2) });
+    require(${JSON.stringify(path.join(ROOT, 'scripts/lib/jobstore.js'))}).loadJobs =
+      () => JSON.parse(fs.readFileSync(${JSON.stringify(file)}, 'utf8'));
+  `);
+  const r = spawnSync(process.execPath, ['--require', preload, path.join(ROOT, 'scripts/jobs.js'), 'next'], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  return JSON.parse(r.stdout);
+}
+
+const job = (id, status, extra = {}) => ({ jobId: `x:${id}`, board: 'x', nativeId: id, title: `T${id}`, company: 'C', location: 'L', status, ...extra });
+const unconfirmed = job('u', 'submitted-unconfirmed', { statusDate: '2026-11-26T15:04:00.000Z' });
+const followUp = job('f', 'applied', { appliedDate: '2026-11-20', followUps: [{ id: 'mwe-record', label: 'Record it', state: 'pending' }] });
+const applying = job('a', 'applying:reached-ats');
+const shortlisted = job('s', 'shortlisted', { shortlistRank: 1, shortlistDate: '2026-11-26' });
+
+test('next serves submitted-unconfirmed first, with a do-not-resubmit hint', t => {
+  const r = next(t, [shortlisted, applying, followUp, unconfirmed]);
+  assert.equal(r.next.jobId, 'x:u');
+  assert.equal(r.next.status, 'submitted-unconfirmed');
+  assert.match(r.hint, /^Submit was clicked at 2026-11-\d\d \d\d:\d\d but success wasn't confirmed\. Do NOT click Submit again\./);
+  assert.match(r.hint, /jobs\.js set x:u applied --method/);
+  assert.match(r.hint, /jobs\.js set x:u applying:form-filled --note/);
+  assert.deepEqual(r.remaining, { submittedUnconfirmed: 1, followUps: 1 });
+});
+
+test('then pending follow-ups, then applying, then shortlisted', t => {
+  assert.equal(next(t, [shortlisted, applying, followUp]).next.jobId, 'x:f');
+  assert.equal(next(t, [shortlisted, applying]).next.jobId, 'x:a');
+  assert.equal(next(t, [shortlisted]).next.jobId, 'x:s');
+  assert.equal(next(t, [job('n', 'new')]).next, null);
+});

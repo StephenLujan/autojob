@@ -12,6 +12,7 @@
  *
  * jobs.json is the source of truth for every job's status. Change status ONLY
  * through setStatus() (or `node scripts/jobs.js set ...`), which:
+ *   - refuses the moves TRANSITIONS forbids (out of applied; around submitted-unconfirmed),
  *   - updates EVERY record with that jobId (duplicates can exist),
  *   - appends an event to apply_log.json,
  *   - updates the Status cell of that job's row in the newest shortlist file.
@@ -21,19 +22,49 @@ const path = require('path');
 const { localDate } = require('./applicant');
 const Locks = require('./locks');
 
-// Lifecycle: new -> shortlisted -> applying:reached-ats -> applying:form-filled -> applied
+// Lifecycle: new -> shortlisted -> applying:reached-ats -> applying:form-filled
+//   -> submitted-unconfirmed (set just before clicking Submit) -> applied
 // Side exits: skipped (chose not to apply), failed-abandoned (tried, could not), expired.
 const STATUSES = [
   'new',
   'shortlisted',
   'applying:reached-ats',
   'applying:form-filled',
+  'submitted-unconfirmed',
   'applied',
   'skipped',
   'failed-abandoned',
   'expired',
 ];
 const CLOSED = new Set(['applied', 'skipped', 'failed-abandoned', 'expired']);
+
+// The restricted moves. Every move not restricted here is allowed (e.g. re-shortlisting a
+// skipped job, or recording an application the applicant made by hand).
+const TRANSITIONS = {
+  // from this status, only to these
+  from: {
+    'applied': ['applied'],
+    'submitted-unconfirmed': ['submitted-unconfirmed', 'applied', 'applying:form-filled', 'failed-abandoned'],
+  },
+  // into this status, only from these
+  into: {
+    'submitted-unconfirmed': ['applying:form-filled', 'submitted-unconfirmed'],
+  },
+};
+const TRANSITION_REASONS = {
+  'applied': 'the application was already sent, so the job stays applied',
+  'submitted-unconfirmed': 'Submit may already have been sent. Set applied once it is confirmed, applying:form-filled once the applicant confirms it was not sent, or failed-abandoned',
+  'into:submitted-unconfirmed': 'submitted-unconfirmed is set just before clicking Submit, from applying:form-filled',
+};
+
+/** { ok: true } or { ok: false, reason } for a status change from -> to. */
+function canMove(from, to) {
+  const allowedOut = TRANSITIONS.from[from];
+  if (allowedOut && !allowedOut.includes(to)) return { ok: false, reason: TRANSITION_REASONS[from] };
+  const allowedIn = TRANSITIONS.into[to];
+  if (allowedIn && !allowedIn.includes(from)) return { ok: false, reason: TRANSITION_REASONS[`into:${to}`] };
+  return { ok: true };
+}
 const FOLLOWUP_STATES = ['pending', 'done', 'not-needed', 'not-possible'];
 
 // Facts verified from a posting, settable with `jobs.js annotate`. value check = allowed values or null (free).
@@ -223,7 +254,7 @@ function activeTwins(jobs, job) {
   const addr = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
   const mine = addr(job.resolvedAddress);
   return uniqueJobs(jobs).filter(j => j.jobId !== job.jobId && (j.dupKey || dupKey(j)) === key &&
-    ['shortlisted', 'applying:reached-ats', 'applying:form-filled', 'applied'].includes(statusOf(j)) &&
+    ['shortlisted', 'applying:reached-ats', 'applying:form-filled', 'submitted-unconfirmed', 'applied'].includes(statusOf(j)) &&
     !(mine && j.resolvedAddress && addr(j.resolvedAddress) !== mine));
 }
 
@@ -254,6 +285,8 @@ function setStatus(paths, jobs, jobId, status, extra = {}) {
   const matches = jobs.filter(j => j.jobId === jobId);
   if (!matches.length) throw new Error(`No job with jobId "${jobId}" in ${paths.jobs}`);
   const from = statusOf(matches[0]);
+  const move = canMove(from, status);
+  if (!move.ok) throw new Error(`Can't move ${jobId} from ${from} to ${status}: ${move.reason}.`);
   const now = new Date().toISOString();
   for (const j of matches) {
     j.status = status;
@@ -316,7 +349,7 @@ function updateShortlistRow(paths, jobId, status) {
 }
 
 module.exports = {
-  STATUSES, CLOSED, FOLLOWUP_STATES, ANNOTATIONS, readJson, writeJson, loadJobs, saveJobs, appendLog,
+  STATUSES, CLOSED, TRANSITIONS, canMove, FOLLOWUP_STATES, ANNOTATIONS, readJson, writeJson, loadJobs, saveJobs, appendLog,
   holdJobsLock, withJobsLock,
   dupKey, addJobs, activeTwins, uniqueJobs, statusOf, setStatus, updateShortlistRow,
   boardFollowUps, mergeFollowUps, pendingFollowUps, setFollowUp, annotate,

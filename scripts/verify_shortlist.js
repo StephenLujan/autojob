@@ -92,7 +92,7 @@ async function main() {
     else if (!info.type) verdict = 'apply type not checked (board has no applyType)';
     else verdict = { 'board-apply': `${board.name.toUpperCase()} APPLY`, 'company-site': 'COMPANY SITE', unclear: 'Apply button present (type unclear)', none: 'NO apply button found' }[info.type] || info.type;
 
-    if (info.expired) S.setStatus(ctx.paths, jobs, job.jobId, 'expired', { note: `${board.name}: listing expired` });
+    if (info.expired && S.canMove(S.statusOf(job), 'expired').ok) S.setStatus(ctx.paths, jobs, job.jobId, 'expired', { note: `${board.name}: listing expired` });
     if (info.type) { for (const j of jobs) if (j.jobId === job.jobId) j.applyType = info.type; S.saveJobs(ctx.paths, jobs); }
 
     results.push({ rank: job.shortlistRank, jobId: job.jobId, company: job.company, title: job.title, verdict });
