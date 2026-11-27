@@ -13,17 +13,25 @@ Terms used in these docs:
 - **applicant**: the job seeker whose folder `applicants/<id>/` is active.
 - **user**: the person chatting with Kiro. Often the applicant, sometimes a helper.
 
-## Step 0 (every session): pick the applicant and read their files
+## Step 0 (every session): run start.js
 
-0. **Is this computer set up?** If `node_modules/` or `.env` is missing, or
-   `node --version` fails, do section 0 of `applicant-setup.md` first.
-1. `node scripts/applicant.js list` shows every applicant and which one is active.
-   If the user means someone else: `node scripts/applicant.js use <id>`.
-   No applicants yet, or the user wants a new one: follow `applicant-setup.md`.
+1. `node scripts/start.js` (add `--applicant <id>` for someone other than the
+   active applicant), and do what it says. It checks this computer's setup, the
+   applicant, their profile (`applicant.js show`), paused boards, starts their
+   Chrome if needed, checks that the Chrome window is the applicant's own, and
+   checks each board's sign-in. Run it yourself; never ask the user to run
+   commands.
+   - `fix`: do these yourself (profile problems; `pw.js boardAction <board>
+     signIn` for a board with a scripted sign-in).
+   - `personMustDo` (exit 3): tell the user that sentence and wait.
+   - `stop: wrong-person`: the window or the board account isn't the
+     applicant's. STOP; never continue in it.
+   - "Setup isn't finished on this computer": do section 0 of `applicant-setup.md`.
+   - Wrong applicant, or none: `node scripts/applicant.js list`, then
+     `node scripts/applicant.js use <id>`. A new person: follow `applicant-setup.md`.
 2. Read the active applicant's `profile.js`, `notes.md` and `resume.md`
    (all in `applicants/<id>/`). Together with these steering docs they are the
    ONLY sources of answers you may type into an application.
-3. `node scripts/applicant.js show`. Fix or report anything under `problems`.
 
 Never mix applicants. Every script acts on the active applicant (or the one
 named with `--applicant <id>`) using that applicant's Chrome window, port, job
@@ -40,19 +48,18 @@ tracker and secrets.
 
 ## Bring up the browser (TASK 1 and TASK 2)
 
-1. `node scripts/launch_chrome.js` starts the applicant's own Chrome (profile
-   `applicants/<id>/chrome-profile`, port `profile.browser.cdpPort`) and returns
-   at once. The window stays open. Run it yourself; never ask the user to run commands.
-2. Check each board the task needs (`profile.search.boards`, or the job's
-   board): `node scripts/pw.js session <board>`.
-   - `signedIn: false`: follow the board doc. Boards with a plain
-     username/password login (e.g. MWEJobs) are signed in by you, with
-     `pw.js fillSecret` and the credentials in the applicant's `.env`. Boards
-     that use Google or another account sign-in need the applicant to sign in
-     in the open window; they handle Google and 2FA, you can't.
-   - `blocked: true`: an anti-bot check. See that board's doc.
-3. Confirm it is the right person: the account page (`node scripts/pw.js read`)
-   must show the applicant's name/email. If not, STOP: wrong window or profile.
+`start.js` does this. If you need a step on its own:
+- `node scripts/launch_chrome.js` starts the applicant's own Chrome (profile
+  `applicants/<id>/chrome-profile`, port `profile.browser.cdpPort`) and returns
+  at once. The window stays open.
+- `node scripts/pw.js session <board>` checks one board's sign-in. Not signed
+  in: follow the board doc. A plain username/password login is yours to do
+  (MWEJobs: `pw.js boardAction mwejobs signIn`); Google or another account
+  sign-in needs the applicant in the open window. Stop `wall`: an anti-bot
+  check; see the board doc.
+- The right person: run `start.js` again. It stops with `wrong-person` when the
+  Chrome isn't running from the applicant's profile folder, or a board's
+  account page shows someone else.
 
 ## Non-negotiables
 
@@ -99,13 +106,15 @@ tracker and secrets.
 
 | Path | Purpose |
 |---|---|
-| `scripts/applicant.js` | list / use / new / show applicants |
+| `scripts/start.js` | start of every session: setup, applicant, health, guards, Chrome, window check, board sign-ins, what's next |
+| `scripts/applicant.js` | list / use / new / show applicants (`show` is health only; `--full` adds the profile summary) |
 | `scripts/launch_chrome.js` | start the applicant's debug Chrome |
-| `scripts/pw.js` | single-action browser driver (search and apply) |
+| `scripts/pw.js` | single-action browser driver (search and apply); `boardAction` runs a board's scripted steps; `notify` alerts the applicant |
 | `scripts/boards/<id>.js` | one module per job board: URLs, result-card parser, sign-in and wall detection (`_template.js` = interface) |
 | `scripts/boards/<id>.js` (`kind: 'feed'`) | feed board modules (greenhouse, lever, ashby; `_template-feed.js` = interface): fetch an employer's public job feed over HTTP. No Chrome. Not valid arguments to `pw.js`; see `board-employer-feeds.md` |
 | `scripts/fetch_feeds.js` | discovery from `profile.search.employers`: fetches each employer's feed, keeps cards matching the applicant's titles, location and workplace, and merges them into `jobs.json` as `new` |
-| `scripts/jobs.js` | job tracker: `next`, `list`, `stats`, `show`, `shortlist`, `set` |
+| `scripts/jobs.js` | job tracker: `next`, `status`, `list`, `stats`, `show`, `shortlist`, `set`, `annotate`, `followup`, `review`, `approve` |
+| `scripts/run_search.js` | the batch part of a search: feeds, screening, addresses and commute, one after another; stops at a wall or budget |
 | `scripts/resolve_addresses.js` | read real street addresses from job pages (any board) |
 | `scripts/check_commute.js` | Google Routes commute check against the applicant's rules |
 | `scripts/verify_shortlist.js` | expired / board-apply / company-site check of the shortlist |
@@ -113,13 +122,20 @@ tracker and secrets.
 | `scripts/screen_jobs.js` | run the applicant's opt-in screening filters over the full saved posting text of tracked jobs (card text only when none is saved); each filter gives a verdict (`clear`, `flagged`, `unverified`) with quoted evidence; `--skip` marks flagged `new` jobs `skipped` |
 | `scripts/filters/<id>.js` | one module per screening filter (`_template.js` = interface); doc `filter-<id>.md`. Filters: `clearance` (`filter-clearance.md`), `ai-training-gig` (`filter-ai-training-gig.md`), `gig-marketplace` (`filter-gig-marketplace.md`), `recruiter-spam` (`filter-recruiter-spam.md`) |
 | `scripts/lib/` | shared code (applicant resolution, job store, board and filter registries, address parsing, saved posting text in `postingtext.js`, resume cleanup and check) |
-| `test/` | unit tests for `scripts/lib/` (`npm test`, or `npm.cmd test` in PowerShell); run them after changing shared code |
+| `scripts/lib/ats.js` | which employer application system (ATS) a URL is, and the one `ats-<id>.md` to read |
+| `scripts/lib/guards.js`, `scripts/lib/locks.js` | per-board pacing, anti-bot pauses, daily page budgets and the login guard; one browser script and one `jobs.json` writer at a time |
+| `scripts/lib/boardsteps.js` | board actions declared as step lists (e.g. MWEJobs `signIn`, `search`, `recordApplication`) |
+| `scripts/lib/health.js`, `scripts/lib/notify.js`, `scripts/lib/out.js`, `scripts/lib/stops.js` | applicant health checks; desktop notifications at hard stops; compact JSON output; stop results (exit 3) |
+| `test/` | unit tests for `scripts/lib/` (`npm test`, or `npm.cmd test` in PowerShell); run them after changing shared code. `test/browser/`: headless-Chromium tests (`npm run test:browser`) |
 | `.kiro/steering/board-<id>.md` | how to use one job board: sign-in, walls, searching, its own apply form |
+| `.kiro/steering/ats-<id>.md` | one employer application system (Workday, iCIMS, …; `ats-unknown.md` for the rest); read only the one `jobs.js set --ats-url` names |
 | `.kiro/steering/filter-<id>.md` | how to use and read one screening filter (`clearance`, `ai-training-gig`, `gig-marketplace`, `recruiter-spam`); read when `profile.search.filters` includes that id |
 | `applicants/_template/` | template for new applicants (the only tracked applicant folder) |
 | `applicants/<id>/` | one applicant, gitignored: `profile.js`, `notes.md`, `private.js`, `.env`, resume, `resume_raw.txt`, `resume.md`, `chrome-profile/`, `screenshots/`, `jobs/` |
 | `applicants/<id>/jobs/` | `jobs.json`, `apply_log.json`, `shortlist-YYYY-MM-DD.md` |
 | `applicants/<id>/jobs/text/` | saved full posting text, one file per job (written by `pw.js read` and `jobs.js text`; read by `screen_jobs.js`) |
+| `applicants/<id>/jobs/answers/` | per-job answers log: what pw.js filled, shown by `jobs.js review` |
+| `applicants/<id>/guard/`, `applicants/<id>/cdp.lock` | guard state and the browser lock; never edited or deleted by an agent, only by a person |
 | `applicants/<id>/archive/` | optional: notes from an applicant's earlier job-search system, for reference |
 | `applicants/.active` | which applicant is active (gitignored) |
 | `.env` | operator secrets, e.g. `GOOGLE_MAPS_API_KEY` (gitignored; see `.env.example`) |

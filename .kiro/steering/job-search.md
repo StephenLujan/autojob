@@ -15,6 +15,17 @@ blocker such as a persistent anti-bot wall. This task applies to nothing.
 
 ## Steps
 
+**The batch steps in one command.** `node scripts/run_search.js` runs steps 0
+and 2–4 one after another: `fetch_feeds.js`, `screen_jobs.js --skip`,
+`resolve_addresses.js` and `check_commute.js` (the default scope, not `--all`).
+It skips what the profile doesn't use (no `search.employers`, no
+`search.filters`, `commute.mode` `OFF`, no Maps key). A wall, a page budget or a
+busy browser stops it (exit 3) with the step and its `personMustDo`; tell the
+user, and later run the remaining steps with `--steps`, e.g.
+`--steps addresses,commute`. After the board searches of step 1, use
+`--steps screen,addresses,commute`. It never judges misfits: the
+`jobs.js list --status new` review in step 2 stays yours.
+
 0. **Employer feeds (optional discovery step).** If `profile.search.employers`
    is set, run `node scripts/fetch_feeds.js` before or alongside the board
    searches (read `board-employer-feeds.md` first). It needs no Chrome, and feed

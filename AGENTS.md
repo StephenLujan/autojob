@@ -12,20 +12,14 @@ The docs were written for Kiro: "Kiro" means "you", and the `inclusion:`
 front-matter in steering files can be ignored.
 
 ## Start of every session
-
-1. Run `node scripts/applicant.js list` to see the applicants and which is active.
-   Switch with `node scripts/applicant.js use <id>`. No applicant yet: read `applicant-setup.md`.
+1. Run `node scripts/start.js` yourself and do what it says. It checks setup, the applicant,
+   their profile, paused boards, Chrome (it starts it), that the Chrome window is the applicant's
+   own, and each board's sign-in. Do the `fix` items yourself; tell the user the
+   `personMustDo` sentence and wait. `stop: wrong-person`: STOP, wrong window or account.
 2. Read the active applicant's `applicants/<id>/profile.js`, `notes.md` and `resume.md`.
    With the steering docs they are the ONLY sources of answers you may type into an application.
-3. Run `node scripts/applicant.js show` and fix or report anything under `problems`.
-4. Start the browser with `node scripts/launch_chrome.js` and check each board with
-   `node scripts/pw.js session <board>`. Run these commands yourself.
-   `signedIn: false`: follow that board's doc (plain username/password logins are yours to fill
-   with `pw.js fillSecret`; Google or 2FA sign-ins need the applicant). `blocked: true`: an
-   anti-bot check, see the board doc.
-5. Confirm it is the right person: `node scripts/pw.js read` on the account page must show the
-   applicant's name or email. If not, STOP: wrong window or profile.
-
+3. Another applicant: `node scripts/applicant.js list`, then `node scripts/applicant.js use <id>`.
+   No applicant yet, or setup isn't finished: read `applicant-setup.md`.
 Never mix applicants. Every script acts on the active applicant (or `--applicant <id>`).
 
 ## Non-negotiables
