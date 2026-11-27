@@ -50,8 +50,10 @@
  *   node scripts/pw.js screenshot --review <jobId> [--followup <id>]   review-<job>.png for the applicant to see
  *   node scripts/pw.js session <board>                      open the board's account page; report signed in or not
  *   node scripts/pw.js search <board> "<title>" ["<location>"]   open a results page (radius from profile);
- *                                                       for form-based boards, opens the search form instead
- *   node scripts/pw.js boardAction <board> <name> [arg]     run a named in-page action from the board module
+ *                                                       form-based boards run their search action (MWEJobs) or open the form
+ *   node scripts/pw.js boardAction <board> <name> [args...] run a named action from the board module: in-page
+ *                                                       code, or a fixed list of steps (lib/boardsteps.js), e.g.
+ *                                                       boardAction mwejobs signIn | recordApplication "<note>" --job <id>
  *   node scripts/pw.js extractJobs [board]                  result cards on this page -> jobs.json (board from URL if omitted)
  *   node scripts/pw.js nextPage [board]                     click the board's "next page" control
  *   node scripts/pw.js pages | keepOne | keepOnly "<url part>" | gotoHere <url>
@@ -107,6 +109,7 @@ const Answerlog = require('./lib/answerlog');
 const Answers = require('./lib/answers');
 const Fillplan = require('./lib/fillplan');
 const Health = require('./lib/health');
+const BoardSteps = require('./lib/boardsteps');
 
 const ctx = getContext();
 
@@ -293,6 +296,156 @@ async function withTripwire(target, kind, page, evalFn, arg, { choiceText } = {}
     }
   }
   return { value: await target.evaluate(evalFn, { ...arg, dryRun: false }) };
+}
+
+/**
+ * Run a board action that declares steps (lib/boardsteps.js) on st.page, one
+ * attempt per step, stopping at the first failure. After every step the board's
+ * blockedText is checked (stop 'wall'). st = { context, page }; st.page is updated.
+ * Returns a pw.js result; on success { ok, board, action, steps, url, heading, report?, todayThere?, hint? }.
+ */
+async function runBoardSteps(st, board, name, act, list) {
+  const resolved = BoardSteps.resolveArgs(board.id, name, act, list);
+  if (resolved.error) return { ok: false, error: resolved.error };
+  let job = null;
+  if (act.followUp) {
+    if (!jobFlag) return { ok: false, error: `usage: pw.js boardAction ${board.id} ${name} ${(act.args || []).map(a => `"<${a}>"`).join(' ')} --job <jobId> (the applied job this ${act.followUp} follow-up is for)` };
+    job = S.uniqueJobs(S.loadJobs(ctx.paths)).find(j => j.jobId === jobFlag) || null;
+    if (!job) return { ok: false, error: `no job ${jobFlag}` };
+  }
+  // A sign-in sequence is refused before any page loads while the board's login guard is on.
+  if (act.steps.some(s => s.type === 'fillSecret')) {
+    const blocked = Guards.loginBlocked(guardOpts(board));
+    if (blocked) return { ...blocked, board: board.id, action: name };
+  }
+  const where = step => step.css ? `"${step.css}"` : step.label ? `/${step.label}/` : step.near ? `the field next to "${step.near}"` : step.text ? `"${step.text}"` : '';
+  const layout = (step, what) => Stops.stop('layout-changed',
+    `${board.name} ${name}: ${what || `${where(step)} was not found`}. The page may have changed. A developer must update scripts/boards/${board.id}.js (adding-a-job-board.md); don't improvise selectors.`);
+  const settle = async () => {
+    try { await st.page.waitForLoadState('domcontentloaded', { timeout: 15000 }); } catch {}
+    st.page = pickPage(st.context);
+  };
+  const evalOn = async (fn, arg) => {
+    try { return await st.page.evaluate(fn, arg); }
+    catch { await settle(); return st.page.evaluate(fn, arg); }
+  };
+  const logEntries = [];
+  const logValue = (step, field, value) => {
+    if (act.followUp) logEntries.push({ kind: 'answer', action: `boardAction ${name}`, field: step.name || field, value, source: `board action ${board.id} ${name}`, followUp: act.followUp });
+  };
+  let lastTurn = null;
+  const handlers = {
+    async goto(step) {
+      const url = /^https?:\/\//.test(step.to) ? step.to : board[step.to];
+      if (!url) return { ok: false, error: `board ${board.id} has no ${step.to}` };
+      const b = browserBoardFor(url);
+      const turn = b ? await Guards.navTurn(guardOpts(b)) : null;
+      if (turn && !turn.ok) return turn;
+      lastTurn = turn || lastTurn;
+      await st.page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await delay(board.settleMs);
+      return { ok: true };
+    },
+    async fill(step, value) {
+      const r = await withTripwire(st.page, 'fill', st.page, fillEval, { rx: step.label, css: step.css, value: String(value) });
+      if (r.refused) return r.refused;
+      if (!r.value || !r.value.found) return layout(step);
+      logValue(step, r.value.label || step.label || step.css, String(value));
+      return { ok: true };
+    },
+    async fillSecret(step) {
+      const blocked = Guards.loginBlocked(guardOpts(board));
+      if (blocked) return blocked;
+      const value = process.env[step.env];
+      if (!value) return Stops.stop('needs-applicant', `${step.env} is not set in applicants/${ctx.id}/.env.`, { personMustDo: `The applicant adds ${step.env} to applicants/${ctx.id}/.env (or signs in by hand in the Chrome window).` });
+      const rr = await evalOn(fillEval, { rx: step.label, css: step.css, value, dryRun: false });
+      if (!rr || !rr.found) return layout(step);
+      return { ok: true };
+    },
+    async select(step) {
+      const r = await withTripwire(st.page, 'click', st.page, selectOptionEval, { label: step.label, css: step.css, option: step.option }, { choiceText: step.option });
+      if (r.refused) return r.refused;
+      if (!r.value || !r.value.found) return layout(step, r.value && r.value.reason === 'option not in list' ? `the option "${step.option}" is not in ${where(step)}` : null);
+      logValue(step, r.value.select || step.label || step.css, r.value.chose);
+      return { ok: true };
+    },
+    async selectRadio(step) {
+      const r = await withTripwire(st.page, 'click', st.page, selectRadioEval, { group: step.question, option: step.option }, { choiceText: step.option });
+      if (r.refused) return r.refused;
+      if (!r.value || !r.value.found) return layout(step, (r.value && r.value.reason) || `no "${step.option}" option for "${step.question}"`);
+      logValue(step, step.question, r.value.option || step.option);
+      return { ok: true };
+    },
+    async click(step) {
+      const r = await withTripwire(st.page, 'click', st.page, clickSelectorEval, { sel: step.css });
+      if (r.refused) return r.refused;
+      if (!r.value || !r.value.found) return layout(step);
+      if (step.name) logValue(step, step.name, `clicked "${r.value.text || step.css}"`);
+      await delay(500);
+      await settle();
+      return { ok: true };
+    },
+    async clickText(step) {
+      const r = await withTripwire(st.page, 'click', st.page, clickTextEval, { text: step.text, exact: false });
+      if (r.refused) return r.refused;
+      if (!r.value || !r.value.found) return layout(step);
+      if (step.name) logValue(step, step.name, `clicked "${step.text}"`);
+      await delay(500);
+      await settle();
+      return { ok: true };
+    },
+    async wait(ms) { await delay(ms); },
+    async expectUrl(step) {
+      const url = safeUrl(st.page);
+      return new RegExp(step.re, 'i').test(url) ? { ok: true }
+        : Stops.stop('wrong-page', step.error || `Expected a page matching /${step.re}/; this is ${url}.`);
+    },
+    async expectText(step) {
+      const text = step.where === 'title' ? await evalOn(() => document.title).catch(() => '') : await bodyText(st.page);
+      return new RegExp(step.re, 'i').test(text || '') ? { ok: true }
+        : Stops.stop('wrong-page', step.error || `Expected ${step.where === 'title' ? 'a page title' : 'page text'} matching /${step.re}/.`);
+    },
+    async failText(step) {
+      const re = step.field ? board[step.field] : new RegExp(step.re, 'i');
+      if (!(re instanceof RegExp) || !re.test(await bodyText(st.page))) return { ok: true };
+      if (step.stop === 'login-failed') return { ...Guards.recordLoginFailure(guardOpts(board)), ...(step.hint ? { hint: step.hint } : {}) };
+      return Stops.stop(step.stop, step.error || `The page shows "${step.re || step.field}".`, step.hint ? { hint: step.hint } : {});
+    },
+    async inPage(step) {
+      const fn = step.fn ? board[step.fn] : ((board.actions || {})[step.action] || {}).run;
+      if (typeof fn !== 'function') return { ok: false, error: `board ${board.id} has no in-page ${step.fn || step.action}` };
+      const v = await evalOn(fn, null).catch(e => ({ error: String(e.message).split('\n')[0] }));
+      if ('expect' in step && v !== step.expect) {
+        return Stops.stop(step.stop || 'wrong-page', step.error || `${step.fn || step.action} gave ${JSON.stringify(v)}, expected ${JSON.stringify(step.expect)}.`);
+      }
+      return { ok: true, info: v };
+    },
+    async isEmpty(step) {
+      const r = await evalOn(fieldValueEval, { css: step.css, label: step.label, near: step.near });
+      if (!r || !r.found) return layout(step);
+      return { ok: true, empty: !String(r.value || '').trim() };
+    },
+  };
+  const afterStep = async () => wallStop(board, st.page);
+  const r = await BoardSteps.run(act, resolved.args, handlers, { afterStep });
+  const heading = await headingOf(st.page);
+  const base = { board: board.id, action: name, url: safeUrl(st.page), heading };
+  if (!r.ok) {
+    const { done, ...failure } = r;
+    return { ...failure, ...base, ...(logEntries.length ? { _log: logEntries } : {}) };
+  }
+  const report = {};
+  for (const [key, ref] of Object.entries(act.report || {})) {
+    const v = await evalOn(fieldValueEval, ref).catch(() => null);
+    report[key] = v && v.found ? v.value : null;
+  }
+  return {
+    ok: true, ...base, steps: r.steps, ...Guards.turnFields(lastTurn),
+    ...(Object.keys(report).length ? { report } : {}),
+    ...(act.timeZone ? { todayThere: BoardSteps.dateIn(act.timeZone) } : {}),
+    ...(act.hint ? { hint: act.hint.replace(/<jobId>/g, (job && job.jobId) || '<jobId>') } : {}),
+    ...(logEntries.length ? { _log: logEntries } : {}),
+  };
 }
 
 const JUNK_FRAME = /doubleclick|googletagmanager|google-analytics|facebook\.com\/tr|bat\.bing|adservice|pixel/i;
@@ -490,20 +643,7 @@ async function main() {
 
     case 'click':
     case 'clickExact': {
-      const r = await withTripwire(target, 'click', page, (arg) => {
-        const norm = s => (s||'').replace(/\s+/g,' ').trim().toLowerCase();
-        const want = norm(arg.text);
-        const els = Array.from(document.querySelectorAll(
-          'button, a, [role="button"], [role="radio"], [role="tab"], [role="option"], label, input[type="submit"], input[type="button"]'
-        )).filter(e => e.offsetParent !== null || e.getClientRects().length);
-        let el = els.find(e => norm(e.innerText||e.textContent||e.value) === want);
-        if (!el && !arg.exact) el = els.find(e => norm(e.innerText||e.textContent||e.value).includes(want));
-        if (!el) return { found:false };
-        if (arg.dryRun) { el.setAttribute('data-autojob-tw', '1'); return { found:true }; }
-        el.scrollIntoView({ block:'center' });
-        el.click();
-        return { found:true, on: (el.innerText||el.textContent||el.value||'').replace(/\s+/g,' ').trim().slice(0,60) };
-      }, { text: arg1, exact: action === 'clickExact' });
+      const r = await withTripwire(target, 'click', page, clickTextEval, { text: arg1, exact: action === 'clickExact' });
       if (r.refused) { result = r.refused; break; }
       await delay(1000);
       result = r.value.found ? { ok:true, clicked: r.value.on } : { ok:false, error:`no element matching "${arg1}"` };
@@ -539,47 +679,7 @@ async function main() {
       // arg2 = option label. Among radios whose label matches, pick the one whose
       // CLOSEST ancestor contains the question text, so two Yes/No questions on
       // one page can't be confused.
-      const r = await withTripwire(target, 'click', page, (arg) => {
-        const { group, option, dryRun } = arg;
-        const norm = s => (s||'').replace(/\s+/g,' ').trim().toLowerCase();
-        const wantOpt = norm(option);
-        const wantGroup = group === '*' ? '' : norm(group);
-        const radios = Array.from(document.querySelectorAll('input[type="radio"], [role="radio"]'));
-        const labelOf = (el) => {
-          if (el.id) { const l = document.querySelector(`label[for="${CSS.escape(el.id)}"]`); if (l) return l.innerText; }
-          const w = el.closest('label'); if (w) return w.innerText;
-          return el.getAttribute('aria-label') || el.innerText || el.value || '';
-        };
-        let cands = radios.filter(x => norm(labelOf(x)) === wantOpt);
-        if (!cands.length) cands = radios.filter(x => norm(labelOf(x)).includes(wantOpt));
-        if (!cands.length) return { found:false, reason:`no radio option matching "${option}"` };
-        let el = cands[0], ambiguous = false;
-        if (wantGroup) {
-          const groupText = (x) => {
-            const g = x.closest('[role="radiogroup"], fieldset');
-            if (!g) return '';
-            const ids = (g.getAttribute('aria-labelledby') || '').split(/\s+/).filter(Boolean);
-            return norm([g.getAttribute('aria-label') || '', ...ids.map(id => (document.getElementById(id) || {}).innerText || '')].join(' '));
-          };
-          const scored = cands.map(x => {
-            let a = x, depth = 0;
-            while (a && depth < 15) {
-              if (norm(a.innerText || a.textContent).includes(wantGroup)) return { x, depth };
-              a = a.parentElement; depth++;
-            }
-            return groupText(x).includes(wantGroup) ? { x, depth: 99 } : null;
-          }).filter(Boolean).sort((a, b) => a.depth - b.depth);
-          if (!scored.length) return { found:false, reason:`no "${option}" option near question text "${group}"` };
-          ambiguous = scored.length > 1 && scored[0].depth === scored[1].depth;
-          el = scored[0].x;
-        } else {
-          ambiguous = cands.length > 1;
-        }
-        if (dryRun) { el.setAttribute('data-autojob-tw', '1'); return { found:true }; }
-        el.scrollIntoView({ block:'center' });
-        el.click();
-        return { found:true, option: labelOf(el).replace(/\s+/g,' ').trim().slice(0,50), checked: el.checked ?? el.getAttribute('aria-checked'), id: el.id || '', ambiguous };
-      }, { group: arg1 || '', option: arg2 }, { choiceText: arg2 });
+      const r = await withTripwire(target, 'click', page, selectRadioEval, { group: arg1 || '', option: arg2 }, { choiceText: arg2 });
       if (r.refused) { result = r.refused; break; }
       await delay(500);
       const rr = r.value;
@@ -610,22 +710,7 @@ async function main() {
     }
 
     case 'selectOption': {
-      const r = await withTripwire(target, 'click', page, (arg) => {
-        const { label, option, dryRun } = arg;
-        const norm = s => (s||'').replace(/\s+/g,' ').trim().toLowerCase();
-        const sels = Array.from(document.querySelectorAll('select'));
-        const labelOf = (el) => { if (el.id){const l=document.querySelector(`label[for="${CSS.escape(el.id)}"]`);if(l)return l.innerText;} const w=el.closest('label'); if(w)return w.innerText; return el.getAttribute('aria-label')||el.name||''; };
-        const sel = sels.find(s => norm(labelOf(s)).includes(norm(label)) || norm(s.id) === norm(label) || norm(s.name) === norm(label));
-        if (!sel) return { found:false, reason:'no <select> with that label', selects: sels.map(s => labelOf(s).replace(/\s+/g,' ').trim().slice(0,60) || s.name || s.id).slice(0,12) };
-        const opts = Array.from(sel.options);
-        const opt = opts.find(o => norm(o.text) === norm(option)) || opts.find(o => norm(o.text).includes(norm(option)) || norm(o.value) === norm(option));
-        if (!opt) return { found:false, reason:'option not in list', options: opts.map(o=>o.text).slice(0,40) };
-        if (dryRun) { sel.setAttribute('data-autojob-tw', '1'); return { found:true }; }
-        sel.value = opt.value;
-        sel.dispatchEvent(new Event('input',{bubbles:true}));
-        sel.dispatchEvent(new Event('change',{bubbles:true}));
-        return { found:true, select: labelOf(sel).replace(/\s+/g,' ').trim().slice(0,60), chose: opt.text };
-      }, { label: arg1, option: arg2 }, { choiceText: arg2 });
+      const r = await withTripwire(target, 'click', page, selectOptionEval, { label: arg1, option: arg2 }, { choiceText: arg2 });
       if (r.refused) { result = r.refused; break; }
       const rr = r.value;
       result = rr.found ? { ok:true, ...rr } : { ok:false, error:`selectOption failed: ${rr.reason}`, detail:rr };
@@ -759,14 +844,7 @@ async function main() {
     }
 
     case 'clickSelector': {
-      const r = await withTripwire(target, 'click', page, (arg) => {
-        const el = document.querySelector(arg.sel);
-        if (!el) return { found:false };
-        if (arg.dryRun) { el.setAttribute('data-autojob-tw', '1'); return { found:true }; }
-        el.scrollIntoView({ block:'center' });
-        el.click();
-        return { found:true, text:(el.innerText||el.textContent||'').replace(/\s+/g,' ').trim().slice(0,40), expanded: el.getAttribute('aria-expanded') };
-      }, { sel: arg1 });
+      const r = await withTripwire(target, 'click', page, clickSelectorEval, { sel: arg1 });
       if (r.refused) { result = r.refused; break; }
       await delay(700);
       const rr = r.value;
@@ -864,7 +942,9 @@ async function main() {
       const identity = board.showsIdentity && signedIn ? Health.identityIn(text, ctx.profile) : null;
       result = { ok:true, board: board.id, signedIn, blocked: false, url: finalUrl, ...Guards.turnFields(turn),
         ...(identity ? { identity } : {}),
-        ...(!signedIn ? { hint: board.loginUrl
+        ...(!signedIn ? { hint: (board.actions || {}).signIn
+          ? `Not signed in. Run: node scripts/pw.js boardAction ${board.id} signIn`
+          : board.loginUrl
           ? `Not signed in. Sign in at ${board.loginUrl} as described in board-${board.id}.md.`
           : `Ask the applicant to sign in to ${board.name} in the open Chrome window.` } : {}) };
       break;
@@ -874,6 +954,17 @@ async function main() {
       const board = Boards.getBrowser(arg1);
       const query = arg2;
       const location = argv[3] || ((ctx.profile.search || {}).locations || [])[0] || '';
+      if (!board.searchUrl && board.searchAction) {
+        // Form-based board with a scripted search (e.g. MWEJobs): fill and submit the form.
+        if (!query) { result = { ok:false, error:`usage: pw.js search ${board.id} "<title>" ["<location>"]` }; break; }
+        const st = { context, page };
+        const r = await runBoardSteps(st, board, board.searchAction, board.actions[board.searchAction], [query, location]);
+        page = st.page;
+        result = r.ok
+          ? { ok:true, board: board.id, query, location, url: r.url, blocked: false, ...Guards.turnFields(r), next: `node scripts/pw.js extractJobs ${board.id}` }
+          : r;
+        break;
+      }
       if (!board.searchUrl) {
         const turn = await navTurn(board);
         if (!turn.ok) { result = turn; break; }
@@ -928,6 +1019,13 @@ async function main() {
       const board = Boards.get(arg1);
       const act = board.actions && board.actions[arg2];
       if (!act) { result = { ok:false, error:`board ${board.id} has no action "${arg2 || ''}"`, actions: Object.fromEntries(Object.entries(board.actions || {}).map(([k, v]) => [k, v.description || ''])) }; break; }
+      if (act.steps) {
+        // A fixed sequence declared as data (lib/boardsteps.js), one attempt per step.
+        const st = { context, page };
+        result = await runBoardSteps(st, board, arg2, act, argv.slice(3));
+        page = st.page;
+        break;
+      }
       const before = safeUrl(page);
       const value = await target.evaluate(act.run, argv[3] === undefined ? null : argv[3]).catch(e => ({ error: e.message.split('\n')[0] }));
       let navigated = false;
@@ -1266,13 +1364,130 @@ async function main() {
 
 function safeUrl(p) { try { return p.url(); } catch { return ''; } }
 
+/** In-page click by visible text (exact, else contains unless arg.exact); dry-run tags it. Self-contained. */
+function clickTextEval(arg) {
+  const norm = s => (s||'').replace(/\s+/g,' ').trim().toLowerCase();
+  const want = norm(arg.text);
+  const els = Array.from(document.querySelectorAll(
+    'button, a, [role="button"], [role="radio"], [role="tab"], [role="option"], label, input[type="submit"], input[type="button"]'
+  )).filter(e => e.offsetParent !== null || e.getClientRects().length);
+  let el = els.find(e => norm(e.innerText||e.textContent||e.value) === want);
+  if (!el && !arg.exact) el = els.find(e => norm(e.innerText||e.textContent||e.value).includes(want));
+  if (!el) return { found:false };
+  if (arg.dryRun) { el.setAttribute('data-autojob-tw', '1'); return { found:true }; }
+  el.scrollIntoView({ block:'center' });
+  el.click();
+  return { found:true, on: (el.innerText||el.textContent||el.value||'').replace(/\s+/g,' ').trim().slice(0,60) };
+}
+
+/** In-page click on a CSS selector; dry-run tags it. Self-contained. */
+function clickSelectorEval(arg) {
+  const el = document.querySelector(arg.sel);
+  if (!el) return { found:false };
+  if (arg.dryRun) { el.setAttribute('data-autojob-tw', '1'); return { found:true }; }
+  el.scrollIntoView({ block:'center' });
+  el.click();
+  return { found:true, text:(el.innerText||el.textContent||'').replace(/\s+/g,' ').trim().slice(0,40), expanded: el.getAttribute('aria-expanded') };
+}
+
+/** In-page <select> choice by label (or id/name), or arg.css; dry-run tags it. Self-contained. */
+function selectOptionEval(arg) {
+  const { label, css, option, dryRun } = arg;
+  const norm = s => (s||'').replace(/\s+/g,' ').trim().toLowerCase();
+  const sels = Array.from(document.querySelectorAll('select'));
+  const labelOf = (el) => { if (el.id){const l=document.querySelector(`label[for="${CSS.escape(el.id)}"]`);if(l)return l.innerText;} const w=el.closest('label'); if(w)return w.innerText; return el.getAttribute('aria-label')||el.name||''; };
+  const sel = css ? document.querySelector(css) : sels.find(s => norm(labelOf(s)).includes(norm(label)) || norm(s.id) === norm(label) || norm(s.name) === norm(label));
+  if (!sel) return { found:false, reason:'no <select> with that label', selects: sels.map(s => labelOf(s).replace(/\s+/g,' ').trim().slice(0,60) || s.name || s.id).slice(0,12) };
+  const opts = Array.from(sel.options);
+  const opt = opts.find(o => norm(o.text) === norm(option)) || opts.find(o => norm(o.text).includes(norm(option)) || norm(o.value) === norm(option));
+  if (!opt) return { found:false, reason:'option not in list', options: opts.map(o=>o.text).slice(0,40) };
+  if (dryRun) { sel.setAttribute('data-autojob-tw', '1'); return { found:true }; }
+  sel.value = opt.value;
+  sel.dispatchEvent(new Event('input',{bubbles:true}));
+  sel.dispatchEvent(new Event('change',{bubbles:true}));
+  return { found:true, select: labelOf(sel).replace(/\s+/g,' ').trim().slice(0,60), chose: opt.text };
+}
+
+/**
+ * In-page radio choice: the option labelled arg.option whose closest ancestor contains the
+ * question text arg.group ("*" or "" = whole page); dry-run tags it. Self-contained.
+ */
+function selectRadioEval(arg) {
+  const { group, option, dryRun } = arg;
+  const norm = s => (s||'').replace(/\s+/g,' ').trim().toLowerCase();
+  const wantOpt = norm(option);
+  const wantGroup = group === '*' ? '' : norm(group);
+  const radios = Array.from(document.querySelectorAll('input[type="radio"], [role="radio"]'));
+  const labelOf = (el) => {
+    if (el.id) { const l = document.querySelector(`label[for="${CSS.escape(el.id)}"]`); if (l) return l.innerText; }
+    const w = el.closest('label'); if (w) return w.innerText;
+    return el.getAttribute('aria-label') || el.innerText || el.value || '';
+  };
+  let cands = radios.filter(x => norm(labelOf(x)) === wantOpt);
+  if (!cands.length) cands = radios.filter(x => norm(labelOf(x)).includes(wantOpt));
+  if (!cands.length) return { found:false, reason:`no radio option matching "${option}"` };
+  let el = cands[0], ambiguous = false;
+  if (wantGroup) {
+    const groupText = (x) => {
+      const g = x.closest('[role="radiogroup"], fieldset');
+      if (!g) return '';
+      const ids = (g.getAttribute('aria-labelledby') || '').split(/\s+/).filter(Boolean);
+      return norm([g.getAttribute('aria-label') || '', ...ids.map(id => (document.getElementById(id) || {}).innerText || '')].join(' '));
+    };
+    const scored = cands.map(x => {
+      let a = x, depth = 0;
+      while (a && depth < 15) {
+        if (norm(a.innerText || a.textContent).includes(wantGroup)) return { x, depth };
+        a = a.parentElement; depth++;
+      }
+      return groupText(x).includes(wantGroup) ? { x, depth: 99 } : null;
+    }).filter(Boolean).sort((a, b) => a.depth - b.depth);
+    if (!scored.length) return { found:false, reason:`no "${option}" option near question text "${group}"` };
+    ambiguous = scored.length > 1 && scored[0].depth === scored[1].depth;
+    el = scored[0].x;
+  } else {
+    ambiguous = cands.length > 1;
+  }
+  if (dryRun) { el.setAttribute('data-autojob-tw', '1'); return { found:true }; }
+  el.scrollIntoView({ block:'center' });
+  el.click();
+  return { found:true, option: labelOf(el).replace(/\s+/g,' ').trim().slice(0,50), checked: el.checked ?? el.getAttribute('aria-checked'), id: el.id || '', ambiguous };
+}
+
+/**
+ * In-page read of a field's value for board steps. ref: { css } | { label } (regex on the
+ * label, name or id of a text input/textarea/select) | { near } (the first text input or
+ * select in the smallest row/container whose text contains `near`). Self-contained.
+ */
+function fieldValueEval(ref) {
+  const norm = s => (s || '').replace(/\s+/g, ' ').trim();
+  const fields = Array.from(document.querySelectorAll('input:not([type="hidden"]):not([type="radio"]):not([type="checkbox"]):not([type="file"]):not([type="submit"]):not([type="button"]), textarea, select'));
+  const labelFor = el => { if (el.id) { const l = document.querySelector('label[for="' + CSS.escape(el.id) + '"]'); if (l) return l.innerText; } const w = el.closest('label'); if (w) return w.innerText; return el.getAttribute('aria-label') || ''; };
+  let el = null;
+  if (ref.css) el = document.querySelector(ref.css);
+  else if (ref.label) { const re = new RegExp(ref.label, 'i'); el = fields.find(e => re.test(labelFor(e)) || re.test(e.name || '') || re.test(e.id || '')); }
+  else if (ref.near) {
+    const want = norm(ref.near).toLowerCase();
+    const holders = Array.from(document.querySelectorAll('tr, li, p, div, fieldset, td, span, label'))
+      .filter(e => norm(e.textContent).toLowerCase().includes(want))
+      .sort((a, b) => norm(a.textContent).length - norm(b.textContent).length);
+    for (const h of holders) {
+      let box = h;
+      for (let d = 0; d < 3 && box && !el; d++, box = box.parentElement) el = box.querySelector('input[type="text"], input:not([type]), textarea, select');
+      if (el) break;
+    }
+  }
+  if (!el) return { found: false };
+  return { found: true, value: el.tagName === 'SELECT' ? ((el.options[el.selectedIndex] || {}).text || '') : (el.value || '') };
+}
+
 /**
  * In-page fill: find the text/textarea input matching arg.rx (by label, name or
- * id); with arg.dryRun tag it and return { found }, else set arg.value and return
+ * id), or the element arg.css; with arg.dryRun tag it and return { found }, else set arg.value and return
  * { found, label, id, name }. Self-contained so it can be passed to evaluate.
  */
 function fillEval(arg) {
-  const re = new RegExp(arg.rx, 'i');
+  const re = new RegExp(arg.rx || '(?!)', 'i');
   const labelFor = (el) => {
     if (el.id) { const l = document.querySelector(`label[for="${CSS.escape(el.id)}"]`); if (l) return l.innerText; }
     const w = el.closest('label'); if (w) return w.innerText;
@@ -1284,8 +1499,9 @@ function fillEval(arg) {
     el.dispatchEvent(new Event('input', { bubbles: true }));
     el.dispatchEvent(new Event('change', { bubbles: true }));
   };
-  const el = Array.from(document.querySelectorAll('input:not([type="hidden"]):not([type="radio"]):not([type="checkbox"]):not([type="file"]), textarea'))
-    .find(e => re.test(labelFor(e)) || re.test(e.name || '') || re.test(e.id || ''));
+  const el = arg.css ? document.querySelector(arg.css)
+    : Array.from(document.querySelectorAll('input:not([type="hidden"]):not([type="radio"]):not([type="checkbox"]):not([type="file"]), textarea'))
+      .find(e => re.test(labelFor(e)) || re.test(e.name || '') || re.test(e.id || ''));
   if (!el) return { found: false };
   if (arg.dryRun) { el.setAttribute('data-autojob-tw', '1'); return { found: true }; }
   setVal(el, arg.value);

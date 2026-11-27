@@ -19,22 +19,34 @@ MWE is an older ASP.NET site. Three things shape everything below:
 
 MWE uses a plain username and password (no Google), so you sign in yourself.
 The credentials are in the applicant's `.env` as `MWE_USERNAME` / `MWE_PASSWORD`.
-1. `node scripts/pw.js goto "https://mwejobs.maryland.gov/vosnet/LoginIntro2.aspx"`
-2. `node scripts/pw.js fillSecret "^User Name" MWE_USERNAME`
-3. `node scripts/pw.js fillSecret "^Password" MWE_PASSWORD`
-4. `node scripts/pw.js clickSelector "#ctl00_Main_content_cmdLoginButt"`, wait a few
-   seconds, then `read`.
-   - **"Your login information is incorrect": STOP after ONE failure.**
-     Repeated failures can lock the account. `read` on that page returns stop
-     `login-failed`, and from then on `fillSecret` on MWEJobs refuses with stop
-     `login-blocked` for 24 hours, or until the applicant changes
-     `applicants/<id>/.env`. Ask the applicant to sign in by hand in the Chrome
-     window, or to correct the `.env`. Never edit or delete the guard file.
-   - A CAPTCHA or 2FA at login is a hard stop.
+
+`node scripts/pw.js boardAction mwejobs signIn` does the whole sign-in: it opens
+the login page, types both values with `fillSecret` (never printed), clicks the
+login button (`#ctl00_Main_content_cmdLoginButt`), waits 4 s and checks the
+result. One attempt, no retries. *Scripted from the 2026-11-25 notes; not yet run on the live site. On the first run, check each step with `scan` and `screenshot`.*
+- `ok: true`: signed in.
+- **Stop `login-failed`** ("Your login information is incorrect"): STOP after ONE
+  failure. Repeated failures can lock the account. From then on `signIn` and
+  `fillSecret` on MWEJobs refuse with stop `login-blocked` for 24 hours, or until
+  the applicant changes `applicants/<id>/.env`. Ask the applicant to sign in by
+  hand in the Chrome window, or to correct the `.env`. Never edit or delete the
+  guard file.
+- Stop `needs-applicant`: `MWE_USERNAME` or `MWE_PASSWORD` is missing from the `.env`.
+- Stop `layout-changed` (exit 4) or `wrong-page`: a step didn't find what it
+  expected. The output names the step and the URL. Report it; don't improvise
+  selectors.
+- A CAPTCHA or 2FA at login is a hard stop.
+
+The same steps by hand: `pw.js goto "https://mwejobs.maryland.gov/vosnet/LoginIntro2.aspx"`,
+`pw.js fillSecret "^User Name" MWE_USERNAME`, `pw.js fillSecret "^Password" MWE_PASSWORD`,
+`pw.js clickSelector "#ctl00_Main_content_cmdLoginButt"`, wait a few seconds, then `read`
+(it returns stop `login-failed` on the failure page).
 
 `node scripts/pw.js session mwejobs` reports `signedIn: false` while the top menu
 shows "Sign In". (Observed as a guest on 2026-11-25; the signed-in reading was
-confirmed on 2026-11-26.)
+confirmed on 2026-11-26.) Signed in, it also reports `identity`: the page shows
+the applicant's name and email, and `start.js` stops with `wrong-person` when
+neither matches the profile.
 
 **The session drops to guest silently** every ~10–15 minutes and after any
 time-out bounce, even while a "Sign Out" link still shows.
@@ -73,28 +85,31 @@ application need a signed-in session.
 
 ## Searching (the form)
 
-1. `node scripts/pw.js search mwejobs "<title>" "<location>"` opens the
-   Standard search form and returns `form: true`.
-2. Fill it. These ids were stable on 2026-11-25:
-   - `pw.js fill "^Job Title, Company" "<title>"`
-   - `pw.js fill "^City, State, County" "Baltimore, MD"`. Include the state. A
-     city alone opens a "Refine Location Search" dialog; then click the button
-     named exactly that city: `pw.js clickExact "Baltimore, MD"`.
-   - `pw.js selectOption ctl00_Main_content_ddlWithin "Last 30 days"` (Today … Last 12 months)
-   - Optional: `pw.js selectOption ctl00_Main_content_ddlOccGroup "Computer and Mathematical Occupations"`
-     (the occupation group for the target roles).
-   - Leave the defaults alone: 25-mile radius, Onsite/Hybrid/Remote all
+1. `node scripts/pw.js search mwejobs "<title>" "<location>"` runs the board's
+   `search` action: it opens the Standard search form, fills "Job Title,
+   Company" and "City, State, County", sets "Within" to "Last 30 days"
+   (`#ctl00_Main_content_ddlWithin`), clicks Search
+   (`#ctl00_Main_content_btnSearch`), waits about 6 s, checks that the title is
+   "Job Search Results", and switches to 100 cards per page (`showAll`).
+   *Scripted from the 2026-11-25 notes; not yet run on the live site. On the first run, check each step with `scan` and `screenshot`.*
+   - Give the location with the state: "Baltimore, MD". A city alone opens a
+     "Refine Location Search" dialog, and the search stops with `wrong-page` and
+     a hint: search again with the state, or click the button named exactly that
+     city (`pw.js clickExact "Baltimore, MD"`), then `pw.js boardAction mwejobs showAll`.
+   - It leaves the other defaults alone: 25-mile radius, Onsite/Hybrid/Remote all
      checked, Sources (Gig and Volunteer start unchecked).
-   - Ignore the header search bar (`#univsearchtxtkeyword`, "Keywords" /
-     "Location"). It's a different widget.
-3. Submit: `pw.js clickSelector "#ctl00_Main_content_btnSearch"`, wait about 6
-   seconds, then `pw.js url`. The title should be "MWEJobs - Job Search Results".
-4. `pw.js boardAction mwejobs showAll` switches to 100 cards per page (the
-   default is 10). Wait a few seconds.
-5. `pw.js extractJobs` reads up to 100 cards: title, employer, location, salary,
+   - To add an occupation group, fill the form by hand instead: `pw.js goto` the
+     form (`https://mwejobs.maryland.gov/vosnet/jobbanks/jobsearchcriteriaquick.aspx`),
+     `fill "^Job Title, Company" "<title>"`, `fill "^City, State, County" "Baltimore, MD"`,
+     `selectOption ctl00_Main_content_ddlWithin "Last 30 days"`,
+     `selectOption ctl00_Main_content_ddlOccGroup "Computer and Mathematical Occupations"`,
+     `clickSelector "#ctl00_Main_content_btnSearch"`, wait about 6 s, then
+     `boardAction mwejobs showAll`. Ignore the header search bar
+     (`#univsearchtxtkeyword`, "Keywords" / "Location"); it's a different widget.
+2. `pw.js extractJobs` reads up to 100 cards: title, employer, location, salary,
    occupation, source type, age, snippet (`cardText`), match score, and whether
    interest was already expressed.
-6. `pw.js nextPage`, then `extractJobs` again. Paging is JavaScript: the URL
+3. `pw.js nextPage`, then `extractJobs` again. Paging is JavaScript: the URL
    never changes, and a 100-card page takes 10–30 s to render. `nextPage` waits
    until the cards change.
 
@@ -173,37 +188,40 @@ work-search record. `jobs.js` adds this follow-up when the job is marked
 `applied`, and `jobs.js next` keeps serving it until it's done. Only record real
 submissions, never an attempt that didn't go through.
 
-These steps come from the 2026-10/11 sessions. Re-check field names with
-`scan` the first time.
-1. Make sure you're signed in (sign in again if needed). Open the job page from
-   its stored URL, or re-find it by searching.
-2. Click the on-page link: `pw.js --tab mwejobs.maryland.gov click "Track your application status"`.
-   It goes to `applicationsx.aspx`; never type that URL. The link appears once
-   interest is registered (after the Apply click), even before you've applied. If the link is missing,
-   interest never registered:
-   1. Run `pw.js boardAction mwejobs applyHere` once. This registers interest
-      and may open the employer's site. Return with `pw.js keepOnly "mwejobs"`.
-      Unconfirmed: on 2026-11-25 `applyHere` sent the postback and nothing happened.
-   2. Reload the job page (`pw.js goto "<job url>"`). The link should now appear.
-3. On the record form:
-   - **Interest level:** leave "Interested".
-   - **"Did you contact this employer?"** Yes:
-     `pw.js --tab applicationsx.aspx selectRadio "Did you contact" "Yes"`. That
-     reveals the Application Information section.
-   - **Initial Contact Method:** "Using MWE Website". This is a real select:
-     `pw.js --tab applicationsx.aspx selectOption "Initial Contact Method" "Using MWE Website"`.
-   - **First Contacted Employer Representative** is required and starts empty.
-     Click its "Today" link:
-     `pw.js --tab applicationsx.aspx clickSelector "#ctl00_Main_content_ucOnlineApplication_lnkToday1"`.
-   - **Your current status:** "Applied for Job" is usually already checked with a
-     date.
-     - That date comes from the agent's clock, which may be UTC and already
-       tomorrow in Eastern time late at night. It must be the applicant's
-       Eastern date. If it's wrong, type it as MM/DD/YYYY.
-     - Click "Today" only on a BLANK date. Clicking it on a filled one clears it.
-   - **Notes:** one line, e.g. "Applied online via <ATS URL>, <role>, <YYYY-MM-DD>."
-   - Leave the later status rows (interviews, hired) blank.
-4. Save through the submit gate: this record is a work-search record, so it is
+1. Make sure you're signed in (`pw.js boardAction mwejobs signIn` if needed).
+   Open the job page from its stored URL (`pw.js goto "<job url>"`; allowed
+   while this follow-up is pending), or re-find it by searching.
+2. Fill the record form:
+   `pw.js --tab mwejobs.maryland.gov boardAction mwejobs recordApplication "Applied online via <ATS URL>, <role>, <YYYY-MM-DD>." --job <jobId>`.
+   It clicks the on-page "Track your application status" link (it goes to
+   `applicationsx.aspx`; never type that URL), sets "Did you contact this
+   employer?" to Yes, "Initial Contact Method" to "Using MWE Website", clicks
+   the "Today" link of "First Contacted Employer Representative" only when that
+   date is blank, and types the note. **It never saves.** What it set goes to
+   the job's `mwe-record` answers log, which step 3's review shows.
+   *Scripted from the 2026-11-25 notes; not yet run on the live site. On the first run, check each step with `scan` and `screenshot`.*
+   - **Check the date.** `report.appliedForJobDate` is the "Applied for Job"
+     date already on the form. It comes from the agent's clock, which may be UTC
+     and already tomorrow in Eastern time late at night. It must be the
+     applicant's Eastern date of the application (`todayThere` is today in
+     Eastern time). If it's wrong, find that date field with `scan` and `fill`
+     it as MM/DD/YYYY. Click "Today" only on a BLANK date: on a filled one it
+     clears it.
+   - Leave Interest level "Interested" and the later status rows (interviews,
+     hired) blank.
+   - **Stop `wrong-page` at the `expectUrl` step:** the "Track your application
+     status" link is missing, so interest never registered:
+     1. Run `pw.js boardAction mwejobs applyHere` once. This registers interest
+        and may open the employer's site. Return with `pw.js keepOnly "mwejobs"`.
+        Unconfirmed: on 2026-11-25 `applyHere` sent the postback and nothing happened.
+     2. Reload the job page (`pw.js goto "<job url>"`), then run
+        `recordApplication` again.
+   - **Stop `layout-changed`:** a field wasn't found. Run `scan` and fill the
+     rest by hand with `--tab applicationsx.aspx --job <jobId>`:
+     `selectRadio "Did you contact" "Yes"`, `selectOption "Initial Contact Method" "Using MWE Website"`,
+     `clickSelector "#ctl00_Main_content_ucOnlineApplication_lnkToday1"` (blank
+     date only), and `fill` the Notes. Report which step failed.
+3. Save through the submit gate: this record is a work-search record, so it is
    treated like a Submit (a screenshot and the applicant's approval).
    1. `pw.js --tab applicationsx.aspx screenshot --review <jobId> --followup mwe-record`
       and check the image.
@@ -215,7 +233,7 @@ These steps come from the 2026-10/11 sessions. Re-check field names with
       worked: confirm the URL went from `applicationsx.aspx` back to
       `jobdetails.aspx`. To double-check, click "Track your application status"
       again, read the saved values, and leave with Cancel.
-5. Run `node scripts/jobs.js followup <jobId> mwe-record done --note "recorded MM/DD/YYYY, Using MWE Website"`.
+4. Run `node scripts/jobs.js followup <jobId> mwe-record done --note "recorded MM/DD/YYYY, Using MWE Website"`.
    - If it can't be recorded (no MWE job to record against, or interest won't
      register), run `followup <jobId> mwe-record not-possible --note "<why>"` and
      tell the user.

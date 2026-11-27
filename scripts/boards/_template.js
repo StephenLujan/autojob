@@ -112,11 +112,25 @@ module.exports = {
   // start.js stops (wrong-person) when neither is found.
   // showsIdentity: false,
 
-  // Optional: named in-page actions, run with `pw.js boardAction <id> <name> [arg]`.
-  // For board-specific page tricks that would otherwise need arbitrary JavaScript.
+  // Optional: named actions, run with `pw.js boardAction <id> <name> [args...]`.
+  // In-page code (run) for board-specific page tricks that would otherwise need
+  // arbitrary JavaScript, or a fixed sequence as data (steps; step types and
+  // fields in scripts/lib/boardsteps.js). Steps run once each and stop at the
+  // first failure; the registry rejects an invalid step list.
   // actions: {
   //   example: { description: 'what it does', waitForNavigation: true, run: arg => { /* DOM code */ return 'ok'; } },
+  //   signIn: { description: 'sign in', steps: [
+  //     { type: 'goto', to: 'loginUrl' },
+  //     { type: 'fillSecret', label: '^Email', env: 'EXAMPLE_USERNAME' },
+  //     { type: 'fillSecret', label: '^Password', env: 'EXAMPLE_PASSWORD' },
+  //     { type: 'click', css: '#login' }, { type: 'wait', ms: 3000 },
+  //     { type: 'failText', field: 'loginFailedText', stop: 'login-failed' },
+  //     { type: 'inPage', fn: 'signedIn', expect: true },
+  //   ] },
   // },
+  // Optional: a steps action with args ['title', 'location'] that
+  // `pw.js search <id> "<title>" "<location>"` runs (form-based boards).
+  // searchAction: 'search',
 
   // Optional: follow-ups every job from this board needs after it is applied to.
   // jobs.js adds them as pending when the job is marked applied, and `jobs.js next`

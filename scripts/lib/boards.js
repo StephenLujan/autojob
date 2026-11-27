@@ -5,6 +5,7 @@
  */
 const fs = require('fs');
 const path = require('path');
+const BoardSteps = require('./boardsteps');
 
 const DIR = path.join(__dirname, '..', 'boards');
 const REQUIRED_BROWSER = ['id', 'name', 'hosts', 'accountUrl', 'jobUrl', 'extractCards'];
@@ -33,7 +34,9 @@ const DEFAULTS = {
   applyType: null,             // in-page fn -> { type, texts }
   nativeIdFromUrl: null,       // node fn (url) -> board-native id | null; optional, enables `pw.js read` posting-text auto-save
   addressFromText: null,       // node fn (text, cityHint) -> street address | null
-  actions: {},                 // { name: { description, run: in-page fn(arg), waitForNavigation } } for `pw.js boardAction`
+  actions: {},                 // { name: { description, run: in-page fn(arg), waitForNavigation } } or
+                               // { name: { description, args, steps: [...] } } (lib/boardsteps.js) for `pw.js boardAction`
+  searchAction: null,          // name of a steps action that `pw.js search <board> "<title>" "<location>"` runs
   afterApply: [],              // [{ id, label }] follow-ups every job from this board needs once applied
 };
 
@@ -56,7 +59,16 @@ function buildRegistry(entries) {
     if (`${mod.id}.js` !== file) throw new Error(`scripts/boards/${file}: id "${mod.id}" must match the file name`);
     if (!/^[a-z0-9-]+$/.test(mod.id)) throw new Error(`scripts/boards/${file}: id must be lowercase letters, digits, hyphens`);
     if (kind === 'browser' && !mod.searchUrl && !mod.searchFormUrl) throw new Error(`scripts/boards/${file} needs searchUrl or searchFormUrl`);
-    map.set(mod.id, kind === 'feed' ? { ...DEFAULTS, ...FEED_DEFAULTS, ...mod } : { ...DEFAULTS, ...mod });
+    const board = kind === 'feed' ? { ...DEFAULTS, ...FEED_DEFAULTS, ...mod } : { ...DEFAULTS, ...mod };
+    for (const [name, act] of Object.entries(board.actions || {})) {
+      if (!act || !act.steps) continue;
+      const errs = BoardSteps.validateAction(act, board);
+      if (errs.length) throw new Error(`scripts/boards/${file}: action "${name}": ${errs.join('; ')}`);
+    }
+    if (board.searchAction && !((board.actions || {})[board.searchAction] || {}).steps) {
+      throw new Error(`scripts/boards/${file}: searchAction "${board.searchAction}" is not an action with steps`);
+    }
+    map.set(mod.id, board);
   }
   return map;
 }

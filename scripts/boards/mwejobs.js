@@ -84,7 +84,67 @@ module.exports = {
     return { type: btn ? 'company-site' : texts.length ? 'unclear' : 'none', texts: [...new Set(texts)].slice(0, 8) };
   },
 
+  // `pw.js search mwejobs "<title>" "<location>"` runs the search action below.
+  searchAction: 'search',
+  // Fixed sequences as data (scripts/lib/boardsteps.js), run with
+  // `pw.js boardAction mwejobs <name> [args]`. Scripted from the 2026-11-25 notes
+  // (board-mwejobs.md); not yet run on the live site.
   actions: {
+    signIn: {
+      description: 'Sign in with MWE_USERNAME / MWE_PASSWORD from the applicant .env. One attempt: a failure blocks automatic sign-in for 24 h.',
+      steps: [
+        { type: 'goto', to: 'loginUrl' },
+        { type: 'fillSecret', label: '^User Name', env: 'MWE_USERNAME' },
+        { type: 'fillSecret', label: '^Password', env: 'MWE_PASSWORD' },
+        { type: 'click', css: '#ctl00_Main_content_cmdLoginButt' },
+        { type: 'wait', ms: 4000 },
+        { type: 'failText', field: 'loginFailedText', stop: 'login-failed' },
+        { type: 'inPage', fn: 'signedIn', expect: true, stop: 'wrong-page',
+          error: 'MWEJobs still shows "Sign In" after the sign-in steps. Check the page with scan and screenshot; do not retry the sign-in.' },
+      ],
+    },
+    search: {
+      description: 'Fill and submit the Standard search form (title; location as "City, ST"; last 30 days), then show 100 cards per page.',
+      args: ['title', 'location'],
+      steps: [
+        { type: 'goto', to: 'searchFormUrl' },
+        { type: 'fill', label: '^Job Title, Company', arg: 'title' },
+        { type: 'fill', label: '^City, State, County', arg: 'location' },
+        { type: 'select', css: '#ctl00_Main_content_ddlWithin', option: 'Last 30 days' },
+        { type: 'click', css: '#ctl00_Main_content_btnSearch' },
+        { type: 'wait', ms: 6000 },
+        { type: 'failText', re: 'Refine Location Search', stop: 'wrong-page',
+          error: 'MWEJobs asks to refine the location.',
+          hint: 'Search again with the state, e.g. "Baltimore, MD". Or click the button named exactly the city (pw.js clickExact "Baltimore, MD"), then pw.js boardAction mwejobs showAll.' },
+        { type: 'expectText', where: 'title', re: 'Job Search Results', error: 'The search results page did not open. Check the page with scan and screenshot.' },
+        { type: 'inPage', action: 'showAll' },
+        { type: 'wait', ms: 4000 },
+      ],
+    },
+    recordApplication: {
+      description: 'Job page, signed in: open "Track your application status" and fill the record form. Never saves; Save is pw.js submit <jobId> --followup mwe-record. Needs --job <jobId>.',
+      args: ['note'],
+      followUp: 'mwe-record',
+      timeZone: 'America/New_York',
+      steps: [
+        { type: 'clickText', text: 'Track your application status' },
+        { type: 'wait', ms: 4000 },
+        { type: 'expectUrl', re: 'applicationsx\\.aspx',
+          error: '"Track your application status" did not open the record form (applicationsx.aspx). If the link is missing, interest never registered (board-mwejobs.md, After applying).' },
+        { type: 'selectRadio', question: 'Did you contact', option: 'Yes', name: 'Did you contact this employer?' },
+        { type: 'wait', ms: 2000 },
+        { type: 'select', label: 'Initial Contact Method', option: 'Using MWE Website' },
+        // Click "Today" only on a blank date: on a filled one it clears it.
+        { type: 'ifEmpty', near: 'First Contacted Employer Representative',
+          then: { type: 'click', css: '#ctl00_Main_content_ucOnlineApplication_lnkToday1', name: 'First Contacted Employer Representative' } },
+        { type: 'fill', label: 'Notes', arg: 'note', name: 'Notes' },
+      ],
+      report: { appliedForJobDate: { near: 'Applied for Job' } },
+      hint: 'Nothing was saved. appliedForJobDate must be the date the application was sent, in Eastern time (todayThere is today in Eastern time); ' +
+        'if it is wrong, fill it as MM/DD/YYYY. Then: pw.js screenshot --review <jobId> --followup mwe-record; ' +
+        'jobs.js review <jobId> --followup mwe-record (show it word for word); jobs.js approve <jobId> --followup mwe-record --note "<what the applicant said>"; ' +
+        'pw.js submit <jobId> --followup mwe-record.',
+    },
     showAll: {
       description: 'Results page: show 100 cards per page (fewer pages to read).',
       waitForNavigation: false,
@@ -97,7 +157,7 @@ module.exports = {
     },
     applyHere: {
       // 2026-11-25: did nothing. Prefer: pw.js clickReal "#ctl00_Main_content_JAapplybutton" (opens a new tab).
-      description: 'FALLBACK ONLY (prefer clickReal on #ctl00_Main_content_JAapplybutton). Job detail page: run the Apply postback in THIS tab.',
+      description: 'FALLBACK ONLY, unconfirmed (on 2026-11-25 it sent the postback and nothing happened; prefer clickReal on #ctl00_Main_content_JAapplybutton). Job detail page: run the Apply postback in THIS tab.',
       waitForNavigation: true,
       run: () => {
         if (typeof window.__doPostBack !== 'function' || !document.querySelector('#ctl00_Main_content_JAapplybutton')) {

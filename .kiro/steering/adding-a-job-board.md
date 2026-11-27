@@ -70,7 +70,14 @@ so never rename a board once jobs from it are tracked.
        tell whether you're signed in.
      - `actions` are named in-page helpers for board-specific tricks, run with
        `pw.js boardAction <id> <name>`. Use these instead of asking agents to
-       paste JavaScript.
+       paste JavaScript. A fixed sequence (sign-in, a search form, a record
+       form) can be declared as data instead: `{ args, steps: [...] }`, with the
+       step types in `scripts/lib/boardsteps.js` (`mwejobs.js` has examples).
+       `searchAction: '<name>'` makes `pw.js search <id>` run one. Mark a new
+       sequence "not yet run on the live site" in the board doc until it has.
+     - `showsIdentity: true` when the signed-in account page shows the
+       applicant's name or email; `pw.js session` then reports `identity` and
+       `start.js` stops on the wrong account.
      - `afterApply` lists follow-ups every job from this board needs once
        applied (e.g. recording the application on the board). The board doc's
        "After applying" section explains each one.

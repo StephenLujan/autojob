@@ -1,0 +1,71 @@
+<!-- synthetic, not captured: imitates the MWEJobs "Track your application status" record form (applicationsx.aspx), from the steps in .kiro/steering/board-mwejobs.md ("After applying", 2026-10/11 sessions); field ids other than lnkToday1 and btnSave are guesses -->
+<!DOCTYPE html>
+<html>
+<head><title>MWEJobs - Job Seeker Services - Online Application</title></head>
+<body>
+<div id="topmenu"><a href="#">My Portfolio</a> <a href="#">Sign Out</a></div>
+<h1>Application Status</h1>
+<form name="aspnetForm" method="post" action="./applicationsx.aspx?saved=1" id="aspnetForm">
+  <input type="hidden" name="__VIEWSTATE" value="">
+  <fieldset>
+    <legend>Interest level</legend>
+    <input type="radio" id="ctl00_Main_content_ucOnlineApplication_rblInterest_0" name="ctl00$Main_content$ucOnlineApplication$rblInterest" value="1" checked>
+    <label for="ctl00_Main_content_ucOnlineApplication_rblInterest_0">Interested</label>
+    <input type="radio" id="ctl00_Main_content_ucOnlineApplication_rblInterest_1" name="ctl00$Main_content$ucOnlineApplication$rblInterest" value="0">
+    <label for="ctl00_Main_content_ucOnlineApplication_rblInterest_1">Not Interested</label>
+  </fieldset>
+  <fieldset>
+    <legend>Did you contact this employer?</legend>
+    <input type="radio" id="ctl00_Main_content_ucOnlineApplication_rblContacted_0" name="ctl00$Main_content$ucOnlineApplication$rblContacted" value="Y">
+    <label for="ctl00_Main_content_ucOnlineApplication_rblContacted_0">Yes</label>
+    <input type="radio" id="ctl00_Main_content_ucOnlineApplication_rblContacted_1" name="ctl00$Main_content$ucOnlineApplication$rblContacted" value="N">
+    <label for="ctl00_Main_content_ucOnlineApplication_rblContacted_1">No</label>
+  </fieldset>
+  <div id="ctl00_Main_content_ucOnlineApplication_divApplicationInfo">
+    <h2>Application Information</h2>
+    <label for="ctl00_Main_content_ucOnlineApplication_ddlContactMethod">Initial Contact Method</label>
+    <select id="ctl00_Main_content_ucOnlineApplication_ddlContactMethod" name="ctl00$Main_content$ucOnlineApplication$ddlContactMethod">
+      <option value="">Select One</option>
+      <option value="1">In Person</option>
+      <option value="2">By Phone</option>
+      <option value="3">By Email</option>
+      <option value="4">Using MWE Website</option>
+      <option value="5">Employer Website</option>
+    </select>
+    <table>
+      <tr>
+        <td>*First Contacted Employer Representative</td>
+        <td><input type="text" id="ctl00_Main_content_ucOnlineApplication_txtContactDate1" name="ctl00$Main_content$ucOnlineApplication$txtContactDate1" value=""></td>
+        <td><a id="ctl00_Main_content_ucOnlineApplication_lnkToday1" href="#" data-target="ctl00_Main_content_ucOnlineApplication_txtContactDate1">Today</a></td>
+      </tr>
+    </table>
+    <h3>Your current status</h3>
+    <table>
+      <tr>
+        <td><input type="checkbox" id="ctl00_Main_content_ucOnlineApplication_chkApplied" checked><label for="ctl00_Main_content_ucOnlineApplication_chkApplied">Applied for Job</label></td>
+        <td><input type="text" id="ctl00_Main_content_ucOnlineApplication_txtStatusDate1" name="ctl00$Main_content$ucOnlineApplication$txtStatusDate1" value="11/26/2026"></td>
+        <td><a id="ctl00_Main_content_ucOnlineApplication_lnkToday2" href="#" data-target="ctl00_Main_content_ucOnlineApplication_txtStatusDate1">Today</a></td>
+      </tr>
+      <tr>
+        <td><input type="checkbox" id="ctl00_Main_content_ucOnlineApplication_chkInterviewed"><label for="ctl00_Main_content_ucOnlineApplication_chkInterviewed">Interviewed</label></td>
+        <td><input type="text" id="ctl00_Main_content_ucOnlineApplication_txtStatusDate2" name="ctl00$Main_content$ucOnlineApplication$txtStatusDate2" value=""></td>
+        <td><a id="ctl00_Main_content_ucOnlineApplication_lnkToday3" href="#" data-target="ctl00_Main_content_ucOnlineApplication_txtStatusDate2">Today</a></td>
+      </tr>
+    </table>
+    <label for="ctl00_Main_content_ucOnlineApplication_txtNotes">Notes</label>
+    <textarea id="ctl00_Main_content_ucOnlineApplication_txtNotes" name="ctl00$Main_content$ucOnlineApplication$txtNotes"></textarea>
+  </div>
+  <input type="submit" name="ctl00$Main_content$ucOnlineApplication$btnSave" value="Save" id="ctl00_Main_content_ucOnlineApplication_btnSave">
+  <input type="submit" name="ctl00$Main_content$ucOnlineApplication$btnCancel" value="Cancel" id="ctl00_Main_content_ucOnlineApplication_btnCancel">
+</form>
+<script>
+  // "Today" links fill the date next to them (MM/DD/YYYY); on a filled date the real site clears it.
+  document.querySelectorAll('a[data-target]').forEach(a => a.addEventListener('click', e => {
+    e.preventDefault();
+    const box = document.getElementById(a.dataset.target);
+    const d = new Date();
+    box.value = box.value ? '' : `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}/${d.getFullYear()}`;
+  }));
+</script>
+</body>
+</html>
