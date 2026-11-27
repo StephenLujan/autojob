@@ -96,6 +96,14 @@ test('fromFlags: an undetected URL takes the given type; no doc means unfamiliar
   assert.equal(taleo.ats.unfamiliar, true);
   assert.equal(taleo.read, '.kiro/steering/ats-unknown.md');
   assert.equal(taleo.check, 'Unfamiliar application site acme.taleo.net. Before typing identity data, confirm with the applicant that this is Acme\'s real application site, then run jobs.js annotate mwejobs:1 --site-confirmed yes.');
+  // A URL-detectable type on a host that didn't match it stays unfamiliar, with a check that says so.
+  const fakeWd = Ats.fromFlags({ url: 'https://jobs.acme-careers.net/apply/1', type: 'Workday' }, job);
+  assert.equal(fakeWd.ats.type, 'Workday');
+  assert.equal(fakeWd.ats.unfamiliar, true);
+  assert.equal(fakeWd.read, '.kiro/steering/ats-workday.md');
+  assert.equal(fakeWd.check, 'Unfamiliar application site jobs.acme-careers.net: the host is not a known Workday site. Before typing identity data, confirm with the applicant that this is Acme\'s real application site, then run jobs.js annotate mwejobs:1 --site-confirmed yes.');
+  assert.equal(Ats.fromFlags({ url: 'https://jobs.acme-careers.net/apply/1', type: 'indeed' }, job).ats.unfamiliar, true, 'a board type on another host');
+  assert.equal(Ats.fromFlags({ url: 'https://jobs.acme-careers.net/apply/1', type: 'Workday' }, { ...job, siteConfirmed: 'yes' }).check, undefined);
   const none = Ats.fromFlags({ url: 'https://acme.example/apply' }, job);
   assert.equal(none.ats.unfamiliar, true);
   assert.equal(none.ats.type, undefined);

@@ -72,6 +72,15 @@ test('an unfamiliar site gets a check until annotate --site-confirmed yes', t =>
   assert.match(bad.json.error, /siteConfirmed must be one of: yes/);
 });
 
+test('--ats-type naming a URL-detectable ATS on another host keeps the unfamiliar-site check', t => {
+  const { run, load } = setup(t, [job('mwejobs:4')]);
+  const r = run('set', 'mwejobs:4', 'applying:reached-ats', '--ats-url', 'https://jobs.acme-careers.example/apply/9', '--ats-type', 'Workday');
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.equal(r.json.read, '.kiro/steering/ats-workday.md');
+  assert.match(r.json.check, /^Unfamiliar application site jobs\.acme-careers\.example: the host is not a known Workday site\. Before typing identity data/);
+  assert.deepEqual(load()[0].ats, { url: 'https://jobs.acme-careers.example/apply/9', type: 'Workday', unfamiliar: true });
+});
+
 test('annotate --ats-url on a board host names the board doc', t => {
   const { run } = setup(t, [job('indeed:3', { board: 'indeed' })]);
   const r = run('annotate', 'indeed:3', '--ats-url', 'https://smartapply.indeed.com/beta/indeedapply/form');

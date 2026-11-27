@@ -76,8 +76,10 @@ function allDocs() {
 /**
  * The ats fields for `jobs.js set|annotate --ats-url/--ats-type/--req-id`.
  * A detected URL sets the type itself (a conflicting --ats-type is an error); an
- * undetected URL takes the given type. An undetected URL whose type has no doc is
- * marked unfamiliar, with a `check` the agent does before typing identity data.
+ * undetected URL takes the given type. An undetected URL is marked unfamiliar,
+ * with a `check` the agent does before typing identity data, unless the type is
+ * one a URL can't show (Phenom, BY_TYPE_ONLY): a URL-detectable type such as
+ * Workday on a host that didn't match it is exactly what the check is for.
  * -> { ats?, read?, check? } or { error }.
  */
 function fromFlags({ type, url, reqId } = {}, job = {}) {
@@ -95,10 +97,13 @@ function fromFlags({ type, url, reqId } = {}, job = {}) {
     } else {
       if (type) ats.type = type;
       const doc = docFor(type);
-      ats.unfamiliar = !doc;
+      const t = String(type || '').trim().toLowerCase();
+      const byTypeOnly = !!t && BY_TYPE_ONLY.some(r => r.type.toLowerCase() === t || r.id === t);
+      ats.unfamiliar = !byTypeOnly;
       read = doc || UNKNOWN_DOC;
-      if (!doc && job.siteConfirmed !== 'yes') {
-        check = `Unfamiliar application site ${hostOf(url) || url}. Before typing identity data, confirm with the applicant that this is ` +
+      if (ats.unfamiliar && job.siteConfirmed !== 'yes') {
+        const host = hostOf(url) || url;
+        check = `Unfamiliar application site ${host}${doc ? `: the host is not a known ${type} site` : ''}. Before typing identity data, confirm with the applicant that this is ` +
           `${job.company || 'the employer'}'s real application site, then run jobs.js annotate ${job.jobId || '<jobId>'} --site-confirmed yes.`;
       }
     }
