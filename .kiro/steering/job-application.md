@@ -215,13 +215,13 @@ don't know, please advise" always beats a confident wrong answer.
 - "Do you have a Bachelor's/Associate's degree?": answer from the profile.
 - Say which branch you took in the STEP 6 summary.
 
-**F5. EEO / self-identification.** Follow `policies.eeo`.
+**F5. EEO / self-identification.** Follow `policies.eeo`. `pw.js fillKnown` handles
+EEO questions on the current page; this is for any it leaves.
 - `decline`: pick "Decline to self-identify" / "I don't wish to answer" / "Prefer
   not to say" on gender, race, ethnicity, veteran and disability.
-- `answer`: use `policies.eeoAnswers`. When ONE combined race/ethnicity field lists
-  "Hispanic or Latino" and `hispanicLatino` is yes, pick "Hispanic or Latino".
-  When there are TWO fields (race, plus a separate Hispanic/Latino question),
-  answer both.
+- `answer`: `fillKnown` answers EEO questions from `private.js` (`eeoAnswers`).
+  Don't read that file. If an EEO question is left, ask the applicant to pick it
+  in the Chrome window.
 
 **F6. Knockout screeners.**
 - "How many years of X?": apply Skill_Match against `profile.skills.paid`.

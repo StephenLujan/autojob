@@ -162,9 +162,9 @@ module.exports = {
     // listed use their own default (150).
     dailyPageBudget: { indeed: 150, mwejobs: 300 },
     // decline: choose "decline to self-identify" on EEO questions.
-    // answer:  use eeoAnswers below.
+    // answer:  pw.js fillKnown reads the EEO answers from private.js (eeoAnswers);
+    //          the agent never reads that file.
     eeo: 'decline',
-    eeoAnswers: { gender: null, race: null, hispanicLatino: null, veteran: null, disability: null },
     // type-full-name: type "<firstName> <lastName>" into e-signature fields.
     // ask:            stop and let the applicant sign.
     typedSignature: 'ask',

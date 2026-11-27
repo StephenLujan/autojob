@@ -100,6 +100,34 @@ test('boards.available is empty and boards.feed holds everything when all boards
   assert.ok(!out.problems.some(p => /unknown board/.test(p)));
 });
 
+function writePrivate(root, data) {
+  fs.writeFileSync(path.join(root, 'applicants', 'fixture', 'private.js'), `module.exports = ${JSON.stringify(data)};\n`);
+}
+
+test('eeo answer: null private.eeoAnswers keys are listed as ask-when-needed', () => {
+  const root = makeRepo({ commute: { mode: 'OFF' }, policies: { eeo: 'answer' } });
+  writePrivate(root, { eeoAnswers: { gender: 'Female', race: null, hispanicLatino: null, veteran: null, disability: null } });
+  const out = show(root);
+  assert.ok(out.unknownAskWhenNeeded.includes('private.eeoAnswers.race'), JSON.stringify(out.unknownAskWhenNeeded));
+  assert.ok(!out.unknownAskWhenNeeded.includes('private.eeoAnswers.gender'), 'a filled key is not listed');
+  assert.ok(!out.problems.some(p => /eeoAnswers/.test(p)), 'no problem when the legacy profile block is absent');
+});
+
+test('eeo decline: private.eeoAnswers keys are not listed', () => {
+  const root = makeRepo({ commute: { mode: 'OFF' }, policies: { eeo: 'decline' } });
+  writePrivate(root, { eeoAnswers: { gender: null, race: null, hispanicLatino: null, veteran: null, disability: null } });
+  const out = show(root);
+  assert.ok(!out.unknownAskWhenNeeded.some(k => k.startsWith('private.eeoAnswers.')), JSON.stringify(out.unknownAskWhenNeeded));
+});
+
+test('legacy policies.eeoAnswers with non-null values is a problem', () => {
+  const root = makeRepo({ commute: { mode: 'OFF' }, policies: { eeo: 'decline', eeoAnswers: { gender: 'Female', race: null, hispanicLatino: null, veteran: null, disability: null } } });
+  const out = show(root);
+  assert.ok(has(out.problems, /Move policies\.eeoAnswers to private\.js/), JSON.stringify(out.problems));
+  // The legacy block is never listed as "ask".
+  assert.ok(!out.unknownAskWhenNeeded.some(k => k.startsWith('policies.eeoAnswers.')));
+});
+
 test('validateCommute: boolean, non-boolean and absent', () => {
   assert.deepStrictEqual(A.validateCommute({ commute: { requireStreetAddress: true } }), []);
   assert.deepStrictEqual(A.validateCommute({ commute: { requireStreetAddress: false } }), []);

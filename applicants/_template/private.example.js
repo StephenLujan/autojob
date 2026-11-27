@@ -10,6 +10,10 @@ module.exports = {
   dateOfBirth: null,        // 'YYYY-MM-DD'
   ssnLast4: null,           // last 4 digits only
   lastNameAtBirth: null,
+  // EEO / self-identification answers, used ONLY when profile.policies.eeo is
+  // 'answer'. Read only by `pw.js fillKnown`; the agent never reads this file.
+  // Fill in only what the applicant chooses to disclose; leave the rest null.
+  eeoAnswers: { gender: null, race: null, hispanicLatino: null, veteran: null, disability: null },
   // Portal accounts created for this applicant (user IDs only):
   accounts: {
     // jobapsMaryland: { userId: '' },

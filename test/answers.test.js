@@ -115,6 +115,16 @@ test('classifyField on 30+ sample labels', () => {
   assert.equal(k('Company name'), null);
 });
 
+test('eeo reads private.js first, then the legacy profile block', () => {
+  const p = prof({ policies: { eeo: 'answer', eeoAnswers: { gender: 'LegacyGender', race: 'LegacyRace' } } });
+  // private.js wins when set.
+  assert.equal(A.eeo(p, { eeoAnswers: { gender: 'Female' } }, 'gender'), 'Female');
+  // falls back to the legacy profile block when private.js has no value.
+  assert.equal(A.eeo(p, { eeoAnswers: { gender: null } }, 'race'), 'LegacyRace');
+  // null when neither has it.
+  assert.equal(A.eeo(prof({ policies: { eeo: 'answer' } }), {}, 'veteran'), null);
+});
+
 test('decide: contact, split sponsorship, EEO decline/answer, marketing, honeypot, prefilled', () => {
   const p = prof();
   // Contact text.

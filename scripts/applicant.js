@@ -54,11 +54,26 @@ function show(id) {
   A.loadEnv(id);
   const resume = A.resumePath(id, profile);
   const g = A.gaps(profile);
-  if ((profile.policies || {}).eeo === 'decline') g.unknown = g.unknown.filter(k => !k.startsWith('policies.eeoAnswers.'));
+  // EEO answers live in private.js now; never list the legacy profile block as "ask".
+  g.unknown = g.unknown.filter(k => !k.startsWith('policies.eeoAnswers.'));
   const portMap = ports();
   const port = A.cdpPort(profile);
   const clash = Object.entries(portMap).filter(([other, p]) => other !== id && p === port).map(([o]) => o);
   const problems = [];
+  // EEO answers moved to private.js. A legacy non-null block in profile.js is a problem;
+  // under eeo 'answer', list the null private.eeoAnswers keys (names only) as ask-when-needed.
+  const legacyEeo = (profile.policies || {}).eeoAnswers || {};
+  if (Object.values(legacyEeo).some(v => v != null)) {
+    problems.push('Move policies.eeoAnswers to private.js (eeoAnswers); the agent must not read EEO answers from profile.js.');
+  }
+  if ((profile.policies || {}).eeo === 'answer') {
+    let priv = {};
+    try { delete require.cache[require.resolve(P.private)]; priv = require(P.private) || {}; } catch {}
+    const ea = priv.eeoAnswers || {};
+    for (const k of ['gender', 'race', 'hispanicLatino', 'veteran', 'disability']) {
+      if (ea[k] == null) g.unknown.push(`private.eeoAnswers.${k}`);
+    }
+  }
   if (g.todo.length) problems.push(`Fill in: ${g.todo.join(', ')}`);
   if (!resume || !fs.existsSync(resume)) problems.push(`Resume file missing: ${profile.resumeFile}`);
   problems.push(...Resume.resumeProblems(P));
