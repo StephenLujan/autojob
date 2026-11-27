@@ -48,23 +48,12 @@ function envProblems(file) {
   return out;
 }
 
-/** Walk the profile and collect 'TODO' strings and null values by dotted path. */
-function gaps(obj, prefix = '', acc = { todo: [], unknown: [] }) {
-  for (const [k, v] of Object.entries(obj || {})) {
-    const p = prefix ? `${prefix}.${k}` : k;
-    if (v === null) acc.unknown.push(p);
-    else if (typeof v === 'string' && /\bTODO\b/.test(v)) acc.todo.push(p);
-    else if (v && typeof v === 'object' && !Array.isArray(v)) gaps(v, p, acc);
-  }
-  return acc;
-}
-
 function show(id) {
   const profile = A.loadProfile(id);
   const P = A.applicantPaths(id);
   A.loadEnv(id);
   const resume = A.resumePath(id, profile);
-  const g = gaps(profile);
+  const g = A.gaps(profile);
   if ((profile.policies || {}).eeo === 'decline') g.unknown = g.unknown.filter(k => !k.startsWith('policies.eeoAnswers.'));
   const portMap = ports();
   const port = A.cdpPort(profile);
@@ -73,6 +62,9 @@ function show(id) {
   if (g.todo.length) problems.push(`Fill in: ${g.todo.join(', ')}`);
   if (!resume || !fs.existsSync(resume)) problems.push(`Resume file missing: ${profile.resumeFile}`);
   problems.push(...Resume.resumeProblems(P));
+  problems.push(...A.validateSkills(profile));
+  problems.push(...A.validateWorkAuth(profile));
+  problems.push(...A.validateLanguages(profile));
   if (clash.length) problems.push(`browser.cdpPort ${port} is also used by: ${clash.join(', ')}. Give each applicant its own port.`);
   if ((profile.commute || {}).mode !== 'OFF' && !process.env.GOOGLE_MAPS_API_KEY) problems.push('GOOGLE_MAPS_API_KEY not set (repo-root .env or applicant .env)');
   const enabled = Boards.enabledIds(profile);

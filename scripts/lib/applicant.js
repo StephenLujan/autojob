@@ -217,7 +217,142 @@ function validateCommute(profile) {
   return [];
 }
 
+/** Arrays that gaps() walks (full dotted path). Other arrays are left alone. */
+const SKILLS_LANGUAGES_ARRAY_PATHS = ['skills.paid', 'skills.other', 'languages'];
+/** Optional leaves: a null here is not a gap. Indices are normalised to [i]. */
+const OPTIONAL_LEAF_PATHS = ['skills.other[i].note', 'languages[i].certificate'];
+
+/** Walk the profile and collect 'TODO' strings and null values by dotted path. */
+function gaps(obj, prefix = '', acc = { todo: [], unknown: [] }) {
+  for (const [k, v] of Object.entries(obj || {})) {
+    const p = prefix ? `${prefix}.${k}` : k;
+    if (v === null) {
+      if (!OPTIONAL_LEAF_PATHS.includes(p.replace(/\[\d+\]/g, '[i]'))) acc.unknown.push(p);
+    } else if (typeof v === 'string' && /\bTODO\b/.test(v)) acc.todo.push(p);
+    else if (Array.isArray(v)) {
+      if (SKILLS_LANGUAGES_ARRAY_PATHS.includes(p)) {
+        v.forEach((entry, i) => { if (isPlainObject(entry)) gaps(entry, `${p}[${i}]`, acc); });
+      }
+    } else if (v && typeof v === 'object') gaps(v, p, acc);
+  }
+  return acc;
+}
+
+const LAST_USED_RE = /^\d{4}(-\d{2})?$/; // YYYY or YYYY-MM
+
+/** Returns problem strings for the skills block and the legacy skills shape. Never throws; only reads profile. */
+function validateSkills(profile) {
+  const problems = [];
+  const skills = profile && profile.skills;
+
+  const legacyKeys = [];
+  if (Array.isArray(skills)) legacyKeys.push('skills (array)');
+  if (profile && Object.prototype.hasOwnProperty.call(profile, 'experienceYears')) legacyKeys.push('experienceYears');
+  if (legacyKeys.length) {
+    problems.push(
+      `Legacy skills shape found: ${legacyKeys.join(', ')}. Re-derive skills: { paid, other } from ` +
+      `resume.md and workHistory (see the skills step of applicant-setup.md), then delete experienceYears. ` +
+      `Ask the applicant when the paid/other split is unclear. This is not done automatically.`
+    );
+    return problems;
+  }
+
+  if (skills === null || skills === undefined) return problems;
+
+  if (typeof skills !== 'object') {
+    problems.push(`skills must be an object { paid, other }, got ${typeof skills}: ${JSON.stringify(skills)}`);
+    return problems;
+  }
+
+  for (const key of ['paid', 'other']) {
+    const list = skills[key];
+    if (list === undefined || list === null) continue;
+    if (!Array.isArray(list)) { problems.push(`skills.${key} must be an array`); continue; }
+    list.forEach((entry, i) => {
+      const where = `skills.${key}[${i}]`;
+      if (!isPlainObject(entry)) { problems.push(`${where} must be an object`); return; }
+      if (typeof entry.name !== 'string' || !entry.name.trim()) problems.push(`${where}.name must be a non-empty string`);
+      if (key === 'paid') {
+        if (entry.years !== null && !(typeof entry.years === 'number' && Number.isFinite(entry.years) && entry.years >= 0)) {
+          problems.push(`${where}.years must be a non-negative number or null`);
+        }
+        if (entry.lastUsed !== null && entry.lastUsed !== 'present' &&
+            !(typeof entry.lastUsed === 'string' && LAST_USED_RE.test(entry.lastUsed))) {
+          problems.push(`${where}.lastUsed must be null, 'present', 'YYYY', or 'YYYY-MM'`);
+        }
+      } else if (entry.note !== undefined && entry.note !== null &&
+                 !(typeof entry.note === 'string' && entry.note.length <= 120)) {
+        problems.push(`${where}.note must be absent, null, or a string of at most 120 characters`);
+      }
+    });
+  }
+  return problems;
+}
+
+const WORK_AUTH_STATUSES = ['authorized', 'needs-sponsorship', 'eligible-not-authorized'];
+const WORK_AUTH_EXPECTED = {
+  'authorized': { workAuthorized: true, requiresSponsorship: false },
+  'needs-sponsorship': { workAuthorized: true, requiresSponsorship: true },
+  'eligible-not-authorized': { workAuthorized: false, requiresSponsorship: true },
+};
+
+/** Returns problem strings when answers.workAuthStatus disagrees with the auth booleans. Pure: no fs, no network. */
+function validateWorkAuth(profile) {
+  const problems = [];
+  const answers = (profile && profile.answers) || {};
+  const status = answers.workAuthStatus;
+  if (status === null || status === undefined) return problems;
+  if (!WORK_AUTH_STATUSES.includes(status)) {
+    problems.push(`answers.workAuthStatus must be one of: ${WORK_AUTH_STATUSES.join(', ')} (or null)`);
+    return problems;
+  }
+  const expected = WORK_AUTH_EXPECTED[status];
+  for (const key of ['workAuthorized', 'requiresSponsorship']) {
+    const actual = answers[key];
+    if (actual === null || actual === undefined) continue;
+    if (actual !== expected[key]) {
+      problems.push(
+        `answers.workAuthStatus is "${status}", which expects ${key}: ${expected[key]}, but answers.${key} is ${actual}`
+      );
+    }
+  }
+  return problems;
+}
+
+const LANGUAGE_LEVELS = ['basic', 'conversational', 'fluent'];
+
+/** Returns problem strings for profile.languages. Pure: no fs, no network. */
+function validateLanguages(profile) {
+  const problems = [];
+  const languages = profile && profile.languages;
+  if (languages === undefined || languages === null) return problems;
+  if (!Array.isArray(languages)) { problems.push('languages must be an array'); return problems; }
+
+  languages.forEach((entry, i) => {
+    if (!entry || typeof entry !== 'object') { problems.push(`languages[${i}] must be an object`); return; }
+    if (typeof entry.language !== 'string' || !entry.language.trim()) {
+      problems.push(`languages[${i}].language must be a non-empty string`);
+    }
+    const type = entry.type;
+    if (type === null || type === undefined) return; // null type is reported by gaps()
+    if (type === 'certified') {
+      if (typeof entry.certificate !== 'string' || !entry.certificate.trim()) problems.push(`languages[${i}].certificate must be a non-empty string`);
+      if (typeof entry.level !== 'string' || !entry.level.trim()) problems.push(`languages[${i}].level must be a non-empty string`);
+    } else if (type === 'self-assessed') {
+      if (!LANGUAGE_LEVELS.includes(entry.level)) problems.push(`languages[${i}].level must be one of: ${LANGUAGE_LEVELS.join(', ')}`);
+      if (Object.prototype.hasOwnProperty.call(entry, 'certificate')) problems.push(`languages[${i}].certificate must be absent for a self-assessed entry`);
+    } else {
+      problems.push(`languages[${i}].type must be 'certified', 'self-assessed', or null`);
+    }
+  });
+  return problems;
+}
+
 module.exports = {
+  validateLanguages, LANGUAGE_LEVELS,
+  validateWorkAuth, WORK_AUTH_STATUSES, WORK_AUTH_EXPECTED,
+  validateSkills, LAST_USED_RE,
+  gaps, SKILLS_LANGUAGES_ARRAY_PATHS, OPTIONAL_LEAF_PATHS,
   EMPLOYER_TYPES, SLUG_RE, EMPLOYER_KEYS, loadEmployerCatalogue, validateEmployers, validateCommute,
   validateFilterOptions,
   ROOT, APPLICANTS_DIR, TEMPLATE_DIR, ACTIVE_FILE, ROOT_ENV_FILE, ID_RE, DEFAULT_CDP_PORT,

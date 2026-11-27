@@ -91,10 +91,28 @@ their OK before installing any program on their computer.
 4. **Draft `profile.js` from the resume.** Fill identity and contact,
    `workHistory` (most recent first, `start`/`end` as `YYYY-MM`, or `YYYY` when the
    resume shows years only), `education`, `highestEducation`, `certifications`,
-   `skills`, and a 2–4 sentence `summary` paraphrased from the resume.
-   Compute `experienceYears` from the dates: count overlapping jobs once per skill
-   area, round down, and show the arithmetic in the interview. Draft
-   `search.titles` from their history, as suggestions to confirm.
+   and a 2–4 sentence `summary` paraphrased from the resume. Do not fill `skills`
+   as a flat list and do not compute `experienceYears`; fill the `skills` block
+   as follows.
+   - **Classify each skill in `resume.md`.** A skill is *paid* (goes in
+     `skills.paid`) if it appears in a work-history job's bullets or title. A
+     skill is *other* (goes in `skills.other`) if it appears only outside work
+     history: projects, hobbies, education, or a skills list.
+   - **`years` (paid only):** compute from the `workHistory` dates of the jobs
+     that use the skill. Count overlapping jobs once per skill, round down to a
+     whole number, and show the arithmetic to the applicant in the interview
+     (e.g. "Customer service: 2019-03 to 2021-06 plus 2021-09 to 2024-07 = 5
+     years 7 months, so 5").
+   - **`lastUsed` (paid only):** the end date of the most recent job that uses
+     the skill (`YYYY-MM` or `YYYY`, or `present` for a current job).
+   - **Unclear cases:** when you can't tell whether a skill was used in a paid
+     job, or can't tell which jobs used it, leave the uncertain field (`years`
+     or `lastUsed`) `null` and ask in the grouped interview message in step 5.
+   - **Hobby, self-taught and personal-project skills:** ask the applicant for
+     these in the interview and record them in `skills.other`, each with an
+     optional short `note`.
+
+   Draft `search.titles` from their history, as suggestions to confirm.
 5. **Interview the applicant.** A resume can't answer these. Ask in one compact,
    grouped message in plain language. Anything they skip stays `null`, and the
    agent will ask again when a form needs it.
@@ -106,8 +124,19 @@ their OK before installing any program on their computer.
      license? These fill the `commute` block: `arriveBy`, `timeZone`, and
      `maxMinutes` as a number or `{ onsite, hybrid }`. Mode `OFF` disables the
      filter.
-   - **Eligibility:** authorized to work in the US? Need visa sponsorship now or
-     later? 18 or older? 21 or older (only for alcohol-serving roles)?
+   - **Eligibility:** which applies: `authorized` (authorized to work in the US
+     now, no sponsorship now or later), `needs-sponsorship` (authorized now, will
+     need sponsorship later) or `eligible-not-authorized` (not authorized now; an
+     employer must sponsor or petition)? Set `answers.workAuthStatus` to the
+     answer and set both booleans to the matching pair
+     (`workAuthorized`, `requiresSponsorship`): `authorized` is true, false;
+     `needs-sponsorship` is true, true; `eligible-not-authorized` is false, true.
+     Also: 18 or older? 21 or older (only for alcohol-serving roles)?
+   - **Languages:** which languages do they use? For each, is it certified (ask
+     the certificate name and level, e.g. `B2`; record `type: 'certified'`,
+     `certificate`, `level`) or self-assessed (`basic`, `conversational` or
+     `fluent`; record `type: 'self-assessed'`, `level`, no certificate)? Never
+     record a certificate they don't hold. This fills `languages`.
    - **Schedule:** days and hours available, shifts they can't work, full or part
      time, earliest start date.
    - **Pay:** desired pay, or a minimum.
@@ -134,7 +163,10 @@ their OK before installing any program on their computer.
      sourced? EEO questions: decline, or answer (and if so, their answers)? Type
      their name into e-signature fields, or stop so they sign? When a truthful
      answer fails a job board's screener, "Apply anyway": ask each time, yes, or no?
-   - **Gaps:** how long they've done any listed skill the resume dates don't show.
+   - **Gaps:** every `null` in `skills.paid` (`years` or `lastUsed`) that the
+     resume dates don't settle, and any paid-versus-other classification you
+     were unsure of. Ask how long and when they last did that skill, or whether
+     it was paid work.
    Don't ask for SSN, date of birth or similar now. `private.js` is filled only
    when a portal requires it and the applicant agrees.
 6. **Write it down.** Put answers in `profile.js`. Put experience facts and standing
@@ -207,7 +239,18 @@ helping someone, delete their whole `applicants/<id>/` folder (ask first).
    `node scripts/extract_resume.js --check` until it prints `"ok": true`.
 3. Compare the new `resume.md` with `resume.prev.md`, `profile.js` (work
    history, dates, education, skills, certifications) and `notes.md`. List the
-   differences for the applicant and update only after they confirm.
+   differences for the applicant and update only after they confirm. Classify
+   any new or changed skill with the same paid/other derivation as step A.4
+   (paid if it appears in a work-history job's bullets or title, with `years`
+   and `lastUsed` computed from `workHistory`; other if it appears only outside
+   work history).
+   - **Legacy shape.** If `node scripts/applicant.js show` reports the legacy
+     `skills` problem (a flat `skills` array or an `experienceYears` key),
+     re-derive `skills: { paid, other }` from `resume.md` and `workHistory` as
+     in A.4, delete `experienceYears`, and ask the applicant when the paid/other
+     split is unclear.
+   - Edit an existing `profile.js` only when the user explicitly asks. Reporting
+     the problem does not authorize changing the file.
 4. Upload the new resume to their profile on each job board too.
 
 ## D. Google Maps key (new operator or applicant with their own key)

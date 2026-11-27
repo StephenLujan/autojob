@@ -93,7 +93,8 @@ blocker such as a persistent anti-bot wall. This task applies to nothing.
      experience", "preferred", or no mention. When unsure, keep it and say so in
      the fit note;
    - **hard requirements:** licenses, certifications, years required, age 21,
-     needing a car.
+     needing a car. Compare years required against the applicant's
+     `skills.paid` years (and `workHistory` dates) for that skill.
 
    **Reading a posting saves its text.** On a board whose module provides
    `nativeIdFromUrl` (Indeed does; MWEJobs does not), `pw.js read` on a tracked
@@ -113,6 +114,9 @@ blocker such as a persistent anti-bot wall. This task applies to nothing.
    links to the employer's application site, add `--ats-type`, `--ats-url` and
    `--req-id` too. That saves the apply session its hardest step. Base every
    field on what you actually read; never guess to make an entry look complete.
+   In the `--fit` note, cite only `skills.paid` entries as experience. If you
+   mention a `skills.other` entry, label it non-paid (for example "non-paid:
+   home lab Linux").
 
    Keep only open jobs that meet all of these:
    - `workplace` is in `search.workplace` and `employment` is in `search.employment`;

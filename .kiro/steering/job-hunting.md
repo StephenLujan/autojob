@@ -60,8 +60,10 @@ tracker and secrets.
   credentials or references. It's the applicant's name on every application. A
   knockout screener gets the true answer even when it filters them out; tell the
   user the tradeoff.
-- **Source every answer** from profile.js / notes.md / resume.md / these
-  docs. A value that is `null` or missing means ASK the applicant. Then save the
+- **Source every answer** from profile.js (including the `skills` block,
+  `answers.workAuthStatus` and `languages`) / notes.md / resume.md / these
+  docs. A value that is `null` or missing, including a `null` in `skills`,
+  `answers.workAuthStatus` or `languages`, means ASK the applicant. Then save the
   answer to profile.js (recurring questions go in `answers.other`) so it's never
   asked twice.
 - **Submit follows `policies.submit`.** `approve-each` (default): stop at the final

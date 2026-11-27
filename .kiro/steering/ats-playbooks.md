@@ -67,6 +67,7 @@ Accept or close them first.
 - **Application questions:** answer from `profile.answers`; ask for anything not
   there, then save it (rule F9). Typical ones: worked here before, relatives at
   the company, non-compete, government employment, sponsorship, 18+.
+  Sponsorship and work-authorization answers: F3 in `job-application.md` governs.
 - **Honeypots:** leave oddly named or hidden fields such as `beecatcher` blank.
 - **"Something went wrong" on save:** the session may have dropped. Sign in
   again; if needed, use "Use My Last Application" and re-enter the question

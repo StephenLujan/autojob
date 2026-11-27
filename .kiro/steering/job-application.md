@@ -155,8 +155,26 @@ don't know, please advise" always beats a confident wrong answer.
 
 **F3. Common fields.**
 - Name, email, phone: when prefilled, confirm them; don't retype.
-- Address, work authorization, sponsorship, age, availability, start date: use
-  `profile.answers`.
+- Address, age, availability, start date: use `profile.answers`.
+- Work authorization and sponsorship: answer from `answers.workAuthStatus`,
+  which means:
+  - `authorized`: authorized to work now, no sponsorship now or later.
+  - `needs-sponsorship`: authorized to work now, sponsorship needed in the future.
+  - `eligible-not-authorized`: not authorized to work now; an employer must
+    sponsor or petition.
+  - A form that splits "now" and "in the future" sponsorship questions: let the
+    status decide. `authorized` = No and No, `needs-sponsorship` = No (now) and
+    Yes (future), `eligible-not-authorized` = Yes and Yes.
+  - A single "now or in the future" sponsorship question: answer from
+    `answers.requiresSponsorship`.
+  - A "legally authorized to work" question: answer from `answers.workAuthorized`.
+  - If `workAuthStatus` and the two booleans disagree, STOP and ask the
+    applicant; don't answer.
+  - If `workAuthStatus` is `null`, ask the applicant, save the status and both
+    booleans to `profile.js`, and continue.
+  - If no option fits the three statuses exactly (e.g. "authorized, but will
+    need sponsorship"), pick the option whose meaning matches the recorded
+    status. Ask the applicant if none does.
 - Pay: use `answers.desiredPay`. When a number is required, give the number
   stated there. With a range dropdown, pick the band containing it.
 - "How did you hear about us?": the truthful source, which is the board where
@@ -194,8 +212,36 @@ don't know, please advise" always beats a confident wrong answer.
   answer both.
 
 **F6. Knockout screeners.**
-- "How many years of X?": the literal truthful number from `experienceYears` or
-  the work history dates, even `0`.
+- "How many years of X?": apply Skill_Match against `profile.skills.paid`.
+  - **Skill_Match:** compare the skill in the question to the `skills.paid`
+    names case-insensitively, ignoring punctuation and a trailing version or
+    edition word (e.g. "Excel 2019" matches "Excel"). Accept clear synonyms and
+    abbreviations (e.g. "JS" and "JavaScript"). When several entries match, use
+    the largest `years`.
+  - Answer with that `years` rounded down to a whole number (`2.75` becomes
+    `2`). Count no `skills.other` entry and no certification.
+  - **No Paid_Skill matches:** read the `workHistory` titles, employers and
+    bullets and `resume.md`, and sum the paid years of the roles that clearly
+    involve the skill. Count overlapping roles once. If you are unsure whether a
+    role involves the skill, ask the applicant. If the skill does not appear in
+    the applicant's paid work, answer `0`.
+  - **The matching entry has `years: null`:** ask the applicant, then save the
+    answer into the `skills` block in `profile.js` so it is never asked twice.
+- A question about a skill, hobby or familiarity that matches a `skills.other`
+  entry: answer truthfully from that entry. Wherever the form allows free text,
+  describe it as non-paid experience (use the entry's `note` if it has one).
+  This never counts toward a "years of experience" number.
+- Language proficiency questions: answer from the matching `profile.languages`
+  entry (match the language name case-insensitively).
+  - Choose the option no higher than the recorded `level`. Never round up.
+  - Asked for a certificate or test result (name, score or level) when the entry
+    is not `certified`, or has no such `certificate`/`level` recorded: answer No,
+    or leave the field blank if it is optional. Never invent one.
+  - The entry's `type` is `null`, or the language has no entry: ask the
+    applicant, then save the answer into `languages` in `profile.js` so it is
+    never asked twice.
+  - The form's scale maps ambiguously to the recorded level (two options could
+    fit): pick the lower candidate.
 - Yes/no qualification questions get the truthful answer even if it filters the
   applicant out.
 - Some boards then offer "you may not meet the requirements, apply anyway?"

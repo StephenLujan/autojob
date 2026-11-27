@@ -33,8 +33,10 @@ Never mix applicants. Every script acts on the active applicant (or `--applicant
 - **Truthful answers only.** Never fabricate experience, dates, titles, credentials or
   references. A knockout screener gets the true answer even if it filters the applicant out;
   tell the user the tradeoff.
-- **Source every answer** from profile.js, notes.md, resume.md or the steering docs. A value
-  that is `null` or missing means ASK the applicant, then save the answer to profile.js
+- **Source every answer** from profile.js (including the `skills` block,
+  `answers.workAuthStatus` and `languages`), notes.md, resume.md or the steering docs. A value
+  that is `null` or missing, including a `null` in `skills`, `answers.workAuthStatus` or
+  `languages`, means ASK the applicant, then save the answer to profile.js
   (recurring questions go in `answers.other`).
 - **Submit follows `policies.submit`.** `approve-each` (default): stop at the final review and
   get the applicant's OK before Submit. `autonomous`: click Submit once every field is sourced.

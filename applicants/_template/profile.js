@@ -39,12 +39,25 @@ module.exports = {
   // Never claim more than this, even if a dropdown has no matching option.
   highestEducation: 'TODO',
   certifications: [],           // e.g. ['ServSafe Food Handler (exp. 2027-05)']
-  skills: [],
-  // Truthful years for "How many years of X experience?" screeners.
-  // Answer the literal number, even 0. Add entries as screeners come up.
-  experienceYears: {
-    // 'customer service': 6,
+  // Skills are split by how they were used. `paid` skills were used in paid work and
+  // carry years: "How many years of X experience?" screeners are answered from them
+  // (the literal number, even 0). `other` skills come from school, volunteering or
+  // personal projects and are never counted as years of experience.
+  skills: {
+    paid: [
+      // { name: 'Customer service', years: 6, lastUsed: '2024' },
+    ],
+    other: [
+      // { name: 'Spreadsheets', note: 'Coursework and personal budgeting' },
+    ],
   },
+  // Spoken/written languages. A `certified` entry has a `certificate` and a `level`;
+  // a `self-assessed` entry has a `level` (basic | conversational | fluent) and NO
+  // `certificate` key.
+  languages: [
+    // { language: 'Spanish', type: 'certified', certificate: 'DELE', level: 'B2' },
+    // { language: 'French', type: 'self-assessed', level: 'conversational' },
+  ],
   summary: '',                  // 2–4 sentences, paraphrased from the resume only
 
   // ── Job search (TASK 1) ──────────────────────────────────────────────
@@ -113,6 +126,12 @@ module.exports = {
   answers: {
     workAuthorized: null,       // legally authorized to work in the US?
     requiresSponsorship: null,  // now or in the future?
+    // Work authorization status, with the (workAuthorized, requiresSponsorship) pair it implies:
+    //   'authorized'              (true, false)
+    //   'needs-sponsorship'       (true, true)
+    //   'eligible-not-authorized' (false, true)
+    //   null                      ask the applicant
+    workAuthStatus: null,
     over18: null,
     over21: null,               // bartending/alcohol roles
     availability: null,         // e.g. 'Any day, any shift, including holidays and weekends'

@@ -19,7 +19,7 @@ const OUT = path.join(ROOT, 'AGENTS.md');
 const ENTRY = 'job-hunting.md';
 // CORE_RULES and LOADING are a reviewed copy of ENTRY. When ENTRY changes, re-read it, update the
 // rules below if needed, then set this to the new hash (printed by --check) so the drift is acknowledged.
-const REVIEWED_ENTRY_SHA256 = 'c1154753099ea7c61c6a2c790e4abb10bcbb6121952d1b6ffeccd16d3010593d';
+const REVIEWED_ENTRY_SHA256 = '89f056b6806e01650f42988a00f96fb5c4621d4c18a7e4bb1912056c19ccf388';
 
 const HEADER = `<!-- GENERATED FILE. Do not edit by hand.
      Source: .kiro/steering/*.md front-matter + scripts/gen_agents_md.js
@@ -57,8 +57,10 @@ Never mix applicants. Every script acts on the active applicant (or \`--applican
 - **Truthful answers only.** Never fabricate experience, dates, titles, credentials or
   references. A knockout screener gets the true answer even if it filters the applicant out;
   tell the user the tradeoff.
-- **Source every answer** from profile.js, notes.md, resume.md or the steering docs. A value
-  that is \`null\` or missing means ASK the applicant, then save the answer to profile.js
+- **Source every answer** from profile.js (including the \`skills\` block,
+  \`answers.workAuthStatus\` and \`languages\`), notes.md, resume.md or the steering docs. A value
+  that is \`null\` or missing, including a \`null\` in \`skills\`, \`answers.workAuthStatus\` or
+  \`languages\`, means ASK the applicant, then save the answer to profile.js
   (recurring questions go in \`answers.other\`).
 - **Submit follows \`policies.submit\`.** \`approve-each\` (default): stop at the final review and
   get the applicant's OK before Submit. \`autonomous\`: click Submit once every field is sourced.
