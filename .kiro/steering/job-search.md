@@ -92,7 +92,9 @@ user, and later run the remaining steps with `--steps`, e.g.
      Re-run after the time the message gives; only those jobs are retried.
    - Jobs reported as "no street address on page" never benefit from a re-run.
      Use step 5 for those.
-4. **Commute check:** `node scripts/check_commute.js --all`.
+4. **Commute check:** `node scripts/check_commute.js --all`. To see the cost
+   first, add `--dry-run`: it prints how many Routes requests the run would make,
+   how many come from the route cache, and the billing tier, without any request.
 5. **Look up named fixed sites by hand.** For a specific hotel, hospital,
    restaurant, store or facility with no address on its listing, find the real
    street address on the web (company site, hotel or hospital pages, MapQuest,
@@ -208,7 +210,16 @@ with the Google Routes API.
   airports, the ZIP centroid sits far from the terminal, and the job also needs a
   security badge; street-verify the terminal or drop the job.
 - **Changing the rule:** edit `profile.commute`, note the decision and date in
-  `notes.md`, then run `check_commute.js --all` (one Routes request per job).
+  `notes.md`, then run `check_commute.js --all` (one Routes request per job,
+  except routes in the cache).
+- **Route cache.** A route measured in the last 30 days for the same mode,
+  origin, destination, `arriveBy`, time zone and routing preference is reused
+  (`jobs/route-cache.json`), so a weekly re-run costs little. Changing only
+  `maxMinutes`, `maxMiles` or `maxTransfers` re-judges cached routes without a
+  request (a DRIVE trip with `arriveBy` is re-routed, because its departure time
+  depends on the limit). `--refresh` ignores the cache, e.g. after a transit
+  timetable change. The summary counts requests and cache hits. `--test` is
+  never cached.
 - **Drivers:** set mode `DRIVE`. Transfers don't apply. Set `arriveBy` to get
   rush-hour traffic; without it, times are free-flow and run short at rush hour.
 - `node scripts/check_commute.js --test "<address>"` routes one address without

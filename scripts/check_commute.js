@@ -15,6 +15,13 @@
  *   node scripts/check_commute.js --test "<address>"  route one address; writes nothing
  *   node scripts/check_commute.js --set-address <jobId> "<street address>"
  *        store a street address you looked up yourself (web lookup) and route it
+ *   add --dry-run to a job run: print how many Routes requests it would make (and how
+ *        many come from the cache) and the billing tier, then stop. No request, no write.
+ *   add --refresh to a job run or --set-address: ignore the route cache.
+ *
+ * Route cache (lib/routecache.js): a route measured in the last 30 days for the same
+ * mode, origin, destination, arriveBy, timeZone and routing preference is reused,
+ * so weekly runs cost little. Job runs and --set-address use it; --test never does.
  *
  * Timing: with arriveBy set, TRANSIT asks for arrival by that time; DRIVE uses
  * traffic-aware routing, leaving (arriveBy − the most lenient minute limit),
@@ -48,6 +55,7 @@ const S = require('./lib/jobstore');
 const C = require('./lib/commute');
 const Boards = require('./lib/boards');
 const Locks = require('./lib/locks');
+const RouteCache = require('./lib/routecache');
 
 const MODES = ['TRANSIT', 'DRIVE', 'BICYCLE', 'WALK'];
 const modeOf = cfg => String((cfg && cfg.mode) || 'TRANSIT').toUpperCase();
@@ -67,6 +75,39 @@ function timing(cfg) {
 }
 
 /** Default routeFn: the only caller of the global fetch. */
+/** The limits block stored with a route (from the current rules, also for cached routes). */
+function limitsFor(cfg) {
+  const MODE = modeOf(cfg);
+  return { mode: MODE, maxMinutes: cfg.maxMinutes === undefined ? C.lenientMinutes(cfg) : cfg.maxMinutes,
+    ...(cfg.maxMiles != null ? { maxMiles: cfg.maxMiles } : {}), ...(MODE === 'TRANSIT' ? { maxTransfers: C.transfersLimit(cfg) } : {}) };
+}
+
+/** route() through the applicant's route cache. -> { routeFn, stats: { hits, calls } } */
+function cachedRoute(paths, cfg, { refresh = false, routeFn = route, now } = {}) {
+  const c = RouteCache.wrap(routeFn, { paths, cfg, refresh, now });
+  return { routeFn: async (destination, callCfg) => ({ ...(await c.route(destination, callCfg)), limits: limitsFor(callCfg) }), stats: c.stats };
+}
+
+/**
+ * What a job run would cost, without any request:
+ * { jobs, requests, fromCache, noRequest, tier, text }.
+ */
+function dryRun(paths, jobs, toCheck, cfg, { refresh = false, now } = {}) {
+  let requests = 0, fromCache = 0, noRequest = 0;
+  const seen = new Set();
+  for (const job of toCheck) {
+    const { destination } = C.destinationFor(job, boardKindOf(job), cfg);
+    if (destination == null) { noRequest++; continue; }
+    if (!refresh && (seen.has(destination) || RouteCache.peek(paths, destination, cfg, now))) fromCache++;
+    else requests++;
+    seen.add(destination);
+  }
+  const tier = RouteCache.billingTier(cfg);
+  const text = `Would check ${toCheck.length} job(s): ${requests} Routes request(s), ${fromCache} from the cache, billed at the ${tier} tier.` +
+    (noRequest ? ` ${noRequest} job(s) without a street address get no request (commute.requireStreetAddress).` : '');
+  return { jobs: toCheck.length, requests, fromCache, noRequest, tier, text };
+}
+
 async function route(destination, cfg) {
   const MODE = modeOf(cfg), TZ = tzOf(cfg), ORIGIN = cfg.origin, API_KEY = process.env.GOOGLE_MAPS_API_KEY;
   const t = timing(cfg);
@@ -91,8 +132,7 @@ async function route(destination, cfg) {
   });
   if (!res.ok) throw new Error(`Routes API ${res.status}: ${(await res.text()).slice(0, 300)}`);
   const data = await res.json();
-  const limits = { mode: MODE, maxMinutes: cfg.maxMinutes === undefined ? C.lenientMinutes(cfg) : cfg.maxMinutes,
-    ...(cfg.maxMiles != null ? { maxMiles: cfg.maxMiles } : {}), ...(MODE === 'TRANSIT' ? { maxTransfers: C.transfersLimit(cfg) } : {}) };
+  const limits = limitsFor(cfg);
   const timingOut = t ? { date: t.date, arriveBy: t.arriveBy, timeZone: t.timeZone,
     ...(MODE === 'TRANSIT' ? {} : { departAt: C.localHHMM(TZ, t.depart) }) } : null;
   if (!data.routes || !data.routes.length) {
@@ -181,17 +221,26 @@ async function main() {
   const MODE = modeOf(cfg);
   const ORIGIN = cfg.origin;
   const API_KEY = process.env.GOOGLE_MAPS_API_KEY;
-  const routeFn = route;
-  const args = [...ctx.argv];
+  const all = [...ctx.argv];
+  const refresh = all.includes('--refresh');
+  const dry = all.includes('--dry-run');
+  const args = all.filter(a => a !== '--refresh' && a !== '--dry-run');
   if (MODE === 'OFF') { console.log(`Commute filter is OFF for applicant "${ctx.id}" (profile.commute.mode). Nothing to check.`); return; }
   if (!MODES.includes(MODE)) fail(`profile.commute.mode must be one of ${MODES.join(', ')} or OFF (got "${MODE}").`);
   if (!ORIGIN || /TODO/i.test(ORIGIN)) fail(`Set profile.commute.origin for applicant "${ctx.id}" first.`);
+  if (dry) {
+    if (args[0] === '--test' || args[0] === '--set-address') fail('--dry-run previews a job run; --test and --set-address route one address.');
+    const jobs = S.loadJobs(ctx.paths);
+    const toCheck = selectToCheck(jobs, args.filter(a => !a.startsWith('--')), args.includes('--all'), cfg);
+    console.log(dryRun(ctx.paths, jobs, toCheck, cfg, { refresh }).text);
+    return;
+  }
   if (!API_KEY) fail('Missing GOOGLE_MAPS_API_KEY. Put it in the repo-root .env (shared) or applicants/<id>/.env (per applicant).');
 
   if (args[0] === '--test') {
     const address = args.slice(1).join(' ');
     if (!address) fail('usage: check_commute.js --test "<full street address>"');
-    const measured = await routeFn(address, cfg);
+    const measured = await route(address, cfg); // never cached: a what-if check writes nothing
     require('./lib/out').out({ applicant: ctx.id, rule: ruleText(cfg), from: '(profile.commute.origin)', to: address,
       ...measured, ...C.judge(cfg, measured, null) });
     return;
@@ -199,6 +248,7 @@ async function main() {
 
   Locks.exitIfBusy(() => S.holdJobsLock(ctx.paths));
   const jobs = S.loadJobs(ctx.paths);
+  const { routeFn, stats } = cachedRoute(ctx.paths, cfg, { refresh });
 
   if (args[0] === '--set-address') {
     const [, jobId, ...rest] = args;
@@ -209,7 +259,7 @@ async function main() {
     for (const j of jobs) if (j.jobId === jobId) { j.resolvedAddress = address; j.addressResolved = true; j.addressSource = 'manual-lookup'; }
     const r = await checkAndStore(jobs, job, cfg, routeFn);
     S.saveJobs(ctx.paths, jobs);
-    console.log(`${job.title} @ ${job.company} → ${address}: ${describe(r)}`);
+    console.log(`${job.title} @ ${job.company} → ${address}: ${describe(r)}${stats.hits ? ' (from the route cache; --refresh to re-check)' : ''}`);
     return;
   }
 
@@ -229,16 +279,17 @@ async function main() {
     else if (r.reachable === true) tally.reachable++; else if (r.reachable === false) tally.unreachable++; else tally.error++;
     if (r.precision === 'zip-centroid') tally.zipCentroid++;
     if (r.precision === 'city-centroid') tally.cityCentroid++;
-    await new Promise(res => setTimeout(res, 300));
+    if (!r.fromCache && r.precision !== null) await new Promise(res => setTimeout(res, 300));
   }
   S.saveJobs(ctx.paths, jobs);
   console.log(`\n=== Commute check complete ===\n  ✓ reachable: ${tally.reachable}\n  ✗ not reachable: ${tally.unreachable}` +
+    `\n  Routes requests: ${stats.calls}, from the route cache: ${stats.hits}` +
     (tally.error ? `\n  ? errors: ${tally.error}` : '') +
     (tally.excluded ? `\n  excluded (no street address, commute.requireStreetAddress): ${tally.excluded}` : '') +
     (tally.zipCentroid ? `\n  ⚠ ${tally.zipCentroid} routed to a ZIP centroid only (provisional; resolve the street address before shortlisting)` : '') +
     (tally.cityCentroid ? `\n  ⚠ ${tally.cityCentroid} routed to a city centroid only (provisional; supply a street address with --set-address before shortlisting)` : ''));
 }
 
-module.exports = { checkAndStore, describe, ruleText, timing, route, isRemote, isStrictRejection, isProvisional, strictOn, modeOf, boardKindOf, selectToCheck };
+module.exports = { checkAndStore, describe, ruleText, timing, route, cachedRoute, dryRun, limitsFor, isRemote, isStrictRejection, isProvisional, strictOn, modeOf, boardKindOf, selectToCheck };
 
 if (require.main === module) main().catch(e => fail(`FATAL: ${e.message}`));
