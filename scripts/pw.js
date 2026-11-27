@@ -47,6 +47,8 @@
  *
  * Global flags (anywhere on the command line):
  *   --applicant <id>      act for a non-active applicant (uses their Chrome/port)
+ *   --job <jobId>         the job whose answers log to write (else the applying:* job for the page)
+ *   --source "<where>"    where a filled value came from (recorded on the answer-log entry)
  *   --tab <url part>      act on the open tab whose URL contains this text. Required for
  *                         actions that change a page while more than one real tab is open
  *                         (else stop choose-tab); url, pages, keepOne, keepOnly, scan, read,
@@ -87,6 +89,7 @@ const Stops = require('./lib/stops');
 const Tripwires = require('./lib/tripwires');
 const Locks = require('./lib/locks');
 const Guards = require('./lib/guards');
+const Answerlog = require('./lib/answerlog');
 
 const ctx = getContext();
 
@@ -95,10 +98,14 @@ const argv = [...ctx.argv];
 let frameTarget = null;
 let tabTarget = null;
 let acceptDialogs = false;
+let jobFlag = null;         // --job <jobId>: the job whose answers log to write
+let sourceFlag = null;      // --source "<where the value came from>": recorded on answer entries
 for (let i = 0; i < argv.length; i++) {
   if (argv[i] === '--tab') { tabTarget = argv[i + 1]; argv.splice(i, 2); i--; continue; }
   if (argv[i] === '--frame') { frameTarget = argv[i + 1]; argv.splice(i, 2); i--; continue; }
   if (argv[i] === '--accept-dialogs') { acceptDialogs = true; argv.splice(i, 1); i--; continue; }
+  if (argv[i] === '--job') { jobFlag = argv[i + 1]; argv.splice(i, 2); i--; continue; }
+  if (argv[i] === '--source') { sourceFlag = argv[i + 1]; argv.splice(i, 2); i--; continue; }
 }
 const [action, arg1, arg2] = argv;
 
@@ -163,6 +170,46 @@ const PAGE_CHANGING = new Set([
   'selectRadio', 'check', 'uncheck', 'selectOption', 'comboPick', 'comboPickReal', 'upload', 'session', 'search',
   'nextPage', 'boardAction', 'fillKnown', 'fillPlan', 'fillPrivate', 'advance', 'submit',
 ]);
+
+// Answers-log classification of actions.
+const VALUE_ACTIONS = new Set(['fill', 'fillSecret', 'selectRadio', 'selectOption', 'check', 'uncheck', 'comboPick', 'comboPickReal', 'upload']);
+const CLICK_ACTIONS = new Set(['click', 'clickExact', 'clickSelector', 'clickReal', 'clickAccept']);
+const TRIPWIRE_STOPS = new Set(['submit-like', 'ai-attestation', 'eeo-policy', 'signature']);
+
+/** The job whose answers log this call writes to (--job, else the applying:* job for the page), or null. */
+function currentLogJob(page) {
+  try { return Answerlog.currentJob(S.loadJobs(ctx.paths), safeUrl(page), jobFlag); }
+  catch { return null; }
+}
+
+/**
+ * Record this action in the current job's answers log (best-effort; with no
+ * current job nothing is written). Value-setting actions log an 'answer', clicks
+ * an 'action', tripwire refusals a 'refusal'. Actions that build their own
+ * entries attach them as result._log. Never throws and never changes output.
+ */
+function logActionResult(page, result) {
+  const job = currentLogJob(page);
+  if (!job) return;
+  const base = { url: safeUrl(page), ...(frameTarget ? { frame: frameTarget } : {}) };
+  const add = entry => { try { Answerlog.append(ctx.paths, job.jobId, { source: sourceFlag || undefined, ...base, ...entry }); } catch {} };
+  if (Array.isArray(result && result._log)) { for (const e of result._log) add(e); return; }
+  if (result && result.ok === false && TRIPWIRE_STOPS.has(result.stop)) {
+    add({ kind: 'refusal', action, field: result.refusedOn || arg1 || null, value: result.refusedValue, fieldKind: result.fieldKind });
+    return;
+  }
+  if (!result || result.ok !== true) return;
+  if (VALUE_ACTIONS.has(action)) {
+    const value = action === 'fillSecret' ? `(secret ${arg2})`
+      : result.value !== undefined ? result.value
+      : result.chose !== undefined ? result.chose
+      : result.uploaded !== undefined ? result.uploaded : arg2;
+    const field = result.filled || result.option || result.select || result.label || result.chose || result.uploaded || arg1 || null;
+    add({ kind: 'answer', action, field, value, fieldKind: result.fieldKind });
+  } else if (CLICK_ACTIONS.has(action)) {
+    add({ kind: 'action', action, field: result.clicked || result.text || arg1 || null });
+  }
+}
 
 const JUNK_FRAME = /doubleclick|googletagmanager|google-analytics|facebook\.com\/tr|bat\.bing|adservice|pixel/i;
 const CAPTCHA_FRAME = /recaptcha|hcaptcha|turnstile|challenges\.cloudflare|arkoselabs|funcaptcha/i;
@@ -792,6 +839,8 @@ async function main() {
       result = { ok:false, error:`unknown action "${action}"` };
   }
 
+  try { logActionResult(page, result); } catch {}
+  if (result && result._log) delete result._log;
   if (dialogs.length) result.dialogs = dialogs;
   const exitCode = Stops.exitCodeFor(result);
   if (exitCode) process.exitCode = exitCode;
