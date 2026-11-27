@@ -70,6 +70,17 @@ test('redactFields maps only the value of each field', () => {
   assert.deepStrictEqual(out, [{ name: 'a', value: R.REDACTED }, { name: 'b', value: 'hello' }]);
 });
 
+test('a private.js date is hidden in the spellings fillPrivate --format can type', () => {
+  const s = fixture();
+  for (const v of ['04/12/1990', '4/12/1990', '04-12-1990', '12/04/1990', '19900412', '1990/04/12', '04.12.1990']) {
+    assert.strictEqual(R.redactValue(v, s), R.REDACTED, v);
+  }
+  assert.strictEqual(R.redactValue('born 04/12/1990', s), R.REDACTED);
+  assert.deepStrictEqual(R.dateVariants('not a date'), []);
+  // An .env value that looks like a date gets no variants (only private.js dates do).
+  assert.strictEqual(R.redactValue('05/06/2020', s), '05/06/2020');
+});
+
 test('secretValues tolerates missing files', () => {
   const s = R.secretValues({ envFiles: ['/nonexistent/.env', undefined], privateFile: '/nonexistent/private.js' });
   assert.strictEqual(s.size, 0);

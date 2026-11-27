@@ -29,9 +29,18 @@ test('fillPrivate: date format, value never printed, null key stops', { skip }, 
   assert.ok(!r.stdout.includes(DOB), 'fillPrivate printed the YYYY-MM-DD value');
   assert.ok(!r.stdout.includes('05/17/1990'), 'fillPrivate printed the formatted value');
 
-  // The formatted value really landed in the field (read it back directly).
+  // The next scan hides the formatted value too.
   const scan = await pw('scan');
-  assert.equal(scan.json.fields.find(f => f.id === 'dob').value, '05/17/1990');
+  assert.equal(scan.json.fields.find(f => f.id === 'dob').value, '[redacted]');
+  assert.ok(!scan.stdout.includes('05/17/1990') && !scan.stdout.includes(DOB), 'scan printed the date of birth');
+
+  // The formatted value really landed in the field (read it straight from the page).
+  const { chromium } = require('playwright');
+  const browser = await chromium.connectOverCDP(`http://127.0.0.1:${repo.port}`);
+  try {
+    const page = browser.contexts()[0].pages().find(p => p.url().endsWith('/id'));
+    assert.equal(await page.inputValue('#dob'), '05/17/1990');
+  } finally { await browser.close(); }
 
   // A null key stops without filling.
   const nul = await pw('fillPrivate', 'Last 4 of SSN', 'ssnLast4');

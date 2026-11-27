@@ -9,6 +9,10 @@
  * redactValue() hides a value that equals a secret, or that contains a secret
  * of 6 or more characters. Shorter secrets (an SSN's last 4, a 5-digit code)
  * are hidden only on an exact match, so ordinary text isn't blanked.
+ *
+ * A private.js date (YYYY-MM-DD) is also hidden in its other common spellings
+ * (05/17/1990, 5/17/1990, 17/05/1990, 19900517, …), because pw.js fillPrivate
+ * --format types it that way and the next scan reads it back from the field.
  */
 const fs = require('fs');
 
@@ -28,6 +32,20 @@ function leaves(obj, acc, skipAccounts) {
   return acc;
 }
 
+/** The other spellings of a YYYY-MM-DD date (month/day/year orders, separators, unpadded); [] for anything else. */
+function dateVariants(value) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value).trim());
+  if (!m) return [];
+  const [, Y, M, D] = m;
+  const mm = String(Number(M)), dd = String(Number(D));
+  const out = [];
+  for (const sep of ['/', '-', '.', ' ', '']) {
+    out.push([M, D, Y].join(sep), [D, M, Y].join(sep), [Y, M, D].join(sep));
+    if (sep) out.push([mm, dd, Y].join(sep), [dd, mm, Y].join(sep), [Y, mm, dd].join(sep));
+  }
+  return out;
+}
+
 /** Set of secret strings from the given env files (in order) and private.js. Never throws. */
 function secretValues({ envFiles = [], privateFile } = {}) {
   const dotenv = require('dotenv');
@@ -42,7 +60,7 @@ function secretValues({ envFiles = [], privateFile } = {}) {
   if (privateFile && fs.existsSync(privateFile)) {
     try {
       delete require.cache[require.resolve(privateFile)];
-      for (const v of leaves(require(privateFile), [], true)) add(v);
+      for (const v of leaves(require(privateFile), [], true)) { add(v); for (const d of dateVariants(v)) add(d); }
     } catch {}
   }
   return out;
@@ -70,4 +88,4 @@ function secretsFor(paths, rootEnvFile) {
   return secretValues({ envFiles: [paths.env, rootEnvFile], privateFile: paths.private });
 }
 
-module.exports = { SECRET_KEY_RE, REDACTED, secretValues, redactValue, redactFields, secretsFor };
+module.exports = { SECRET_KEY_RE, REDACTED, dateVariants, secretValues, redactValue, redactFields, secretsFor };
