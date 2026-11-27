@@ -134,11 +134,55 @@ test('MWEJobs board actions on local pages', { skip }, async t => {
     ]);
   });
 
+  await t.test('a fill by hand with --job and --followup is logged to that follow-up and shown by its review', async () => {
+    const noJob = await pw('fill', 'Notes', 'x', '--followup', 'mwe-record');
+    assert.equal(noJob.status, 1, noJob.stdout + noJob.stderr);
+    assert.match(noJob.json.error, /--followup needs --job/);
+    const unknown = await pw('fill', 'Notes', 'x', '--job', 'testmwe:77', '--followup', 'nope');
+    assert.equal(unknown.status, 1, unknown.stdout + unknown.stderr);
+    assert.match(unknown.json.error, /no pending follow-up "nope"/);
+    const note = 'Applied online via https://acme.example/apply, Analyst, 2026-11-25.';
+    const r = await pw('--tab', 'applicationsx.aspx', 'fill', 'Notes', note, '--job', 'testmwe:77', '--followup', 'mwe-record');
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.equal(r.json.ok, true, r.stdout);
+    const answersDir = path.join(repo.dir, 'jobs', 'answers');
+    const entries = JSON.parse(fs.readFileSync(path.join(answersDir, fs.readdirSync(answersDir)[0]), 'utf8'));
+    const last = entries[entries.length - 1];
+    assert.deepEqual([last.followUp, last.action, last.value], ['mwe-record', 'fill', note]);
+    const review = await H.runScript(repo.root, 'jobs.js', ['review', 'testmwe:77', '--followup', 'mwe-record']);
+    assert.equal(review.status, 0, review.stdout + review.stderr);
+    assert.ok(review.stdout.includes('2026-11-25'), review.stdout);
+  });
+
   await t.test('a step that clicks the record form\'s Save is refused (submit-like)', async () => {
     const r = await pw('boardAction', 'testmwe', 'saveRecord');
     assert.equal(r.status, 3, r.stdout + r.stderr);
     assert.equal(r.json.stop, 'submit-like');
     assert.equal(posts.filter(p => p.path === 'record').length, 0);
+  });
+
+  await t.test('the record Save goes through the submit gate, and a fill by hand after the OK needs a new one', async () => {
+    const id = 'testmwe:77';
+    const fu = ['--tab', 'applicationsx.aspx'];
+    const jobs = (...a) => H.runScript(repo.root, 'jobs.js', a);
+    const shot = await pw(...fu, 'screenshot', '--review', id, '--followup', 'mwe-record');
+    assert.equal(shot.json.ok, true, shot.stdout);
+    assert.match(shot.json.screenshot, /mwe-record-testmwe%3A77\.png$/);
+    const noOk = await pw(...fu, 'submit', id, '--followup', 'mwe-record');
+    assert.equal(noOk.json.stop, 'needs-approval', noOk.stdout);
+    assert.equal((await jobs('approve', id, '--followup', 'mwe-record', '--note', 'ok')).status, 0);
+    const fix = await pw(...fu, 'fill', 'Notes', 'Changed after the OK.', '--job', id, '--followup', 'mwe-record');
+    assert.equal(fix.json.ok, true, fix.stdout);
+    assert.equal((await pw(...fu, 'screenshot', '--review', id, '--followup', 'mwe-record')).json.ok, true);
+    const stale = await pw(...fu, 'submit', id, '--followup', 'mwe-record');
+    assert.equal(stale.json.stop, 'needs-approval', stale.stdout);
+    assert.match(stale.json.error, /answers changed after the approval \(1 new entry\)/);
+    assert.equal(posts.filter(p => p.path === 'record').length, 0, 'saved without a valid approval');
+    assert.equal((await jobs('approve', id, '--followup', 'mwe-record', '--note', 'ok again')).status, 0);
+    const saved = await pw(...fu, 'submit', id, '--followup', 'mwe-record');
+    assert.equal(saved.json.ok, true, saved.stdout);
+    assert.equal(saved.json.followUp, 'mwe-record');
+    assert.equal(posts.filter(p => p.path === 'record').length, 1);
   });
 
   await t.test('a failed sign-in stops once and then blocks signIn', async () => {

@@ -70,6 +70,9 @@
  *   --applicant <id>      act for a non-active applicant (uses their Chrome/port)
  *   --job <jobId>         the job whose answers log to write (else the applying:* job for the page)
  *   --source "<where>"    where a filled value came from (recorded on the answer-log entry)
+ *   --followup <id>       with --job: log this call's answers to that pending follow-up (e.g. fills by hand
+ *                         on the MWEJobs record form), so jobs.js review --followup shows them; also
+ *                         the follow-up for submit and screenshot --review
  *   --tab <url part>      act on the open tab whose URL contains this text. Required for
  *                         actions that change a page while more than one real tab is open
  *                         (else stop choose-tab); url, pages, keepOne, keepOnly, scan, read,
@@ -80,8 +83,9 @@
  *                         alert() dialogs are always accepted. Every dialog seen is
  *                         reported in the result's "dialogs" field.
  *
- * It never clicks a submit button on its own; "submit" is just a normal click
- * the agent issues deliberately, following the applicant's submit policy.
+ * It never clicks a final Submit on its own. `submit` is the only action that does,
+ * once the applicant's submit policy is met; click, advance and the fill actions refuse
+ * a Submit-like control.
  *
  * Guards. A refusal is a stop: { ok:false, stop, error, personMustDo?, until? }, exit
  * code 3. Tell the user what it says and wait; never work around it.
@@ -95,6 +99,17 @@
  *   upload-outside    a file outside the applicant folder, or a private one
  *   unfamiliar-site   fillPrivate on a job whose application site is unfamiliar (jobs.js set --ats-url),
  *                     until jobs.js annotate <jobId> --site-confirmed yes
+ *   submit-like, ai-attestation, eeo-policy, signature
+ *                     a click or fill that would Submit, tick an AI-use attestation, pick a non-decline
+ *                     EEO option under policies.eeo decline, or sign under policies.typedSignature ask
+ *   needs-applicant   a value only the applicant can give (a null private.js key, a missing .env secret)
+ *   no-application    fillKnown with no applying:* job for the page
+ *   not-advanced, repeat-advance   advance: the page didn't change (fix the field first), or a blind repeat
+ *   wrong-page        fillPlan or submit on another host than the job's, or a board step on an unexpected page
+ *   page-changed      fillPlan: the page changed since the scan its fingerprint came from
+ *   wrong-status, needs-screenshot, needs-approval, captcha
+ *                     submit: the job's status, a missing or stale review screenshot, a missing or
+ *                     outdated approval (jobs.js review, then jobs.js approve), a CAPTCHA on the page
  *   layout-changed    (exit 4) the board's page no longer matches scripts/boards/<id>.js: a developer
  *                     must update the module; don't improvise selectors
  * Board page loads (goto, gotoHere, search, nextPage, session) wait out the board's
@@ -131,7 +146,9 @@ let tabTarget = null;
 let acceptDialogs = false;
 let jobFlag = null;         // --job <jobId>: the job whose answers log to write
 let sourceFlag = null;      // --source "<where the value came from>": recorded on answer entries
+let followupFlag = null;    // --followup <id>: the follow-up (e.g. mwe-record) this call belongs to
 for (let i = 0; i < argv.length; i++) {
+  if (argv[i] === '--followup') { followupFlag = argv[i + 1]; argv.splice(i, 2); i--; continue; }
   if (argv[i] === '--tab') { tabTarget = argv[i + 1]; argv.splice(i, 2); i--; continue; }
   if (argv[i] === '--frame') { frameTarget = argv[i + 1]; argv.splice(i, 2); i--; continue; }
   if (argv[i] === '--accept-dialogs') { acceptDialogs = true; argv.splice(i, 1); i--; continue; }
@@ -207,6 +224,16 @@ const VALUE_ACTIONS = new Set(['fill', 'fillSecret', 'selectRadio', 'selectOptio
 const CLICK_ACTIONS = new Set(['click', 'clickExact', 'clickSelector', 'clickReal', 'clickAccept']);
 const TRIPWIRE_STOPS = new Set(['submit-like', 'ai-attestation', 'eeo-policy', 'signature']);
 
+/** Why --followup can't be used on this call (it needs --job and a pending follow-up of that id), or null. */
+function followupFlagError() {
+  if (!jobFlag) return `--followup needs --job <jobId> (the applied job the "${followupFlag}" follow-up is for)`;
+  let job = null;
+  try { job = S.uniqueJobs(S.loadJobs(ctx.paths)).find(j => j.jobId === jobFlag) || null; } catch {}
+  if (!job) return `no job ${jobFlag}`;
+  if (!(job.followUps || []).some(f => f.id === followupFlag && f.state === 'pending')) return `Job ${jobFlag} has no pending follow-up "${followupFlag}".`;
+  return null;
+}
+
 /** The job whose answers log this call writes to (--job, else the applying:* job for the page), or null. */
 function currentLogJob(page) {
   try { return Answerlog.currentJob(S.loadJobs(ctx.paths), safeUrl(page), jobFlag); }
@@ -222,7 +249,7 @@ function currentLogJob(page) {
 function logActionResult(page, result) {
   const job = currentLogJob(page);
   if (!job) return;
-  const base = { url: safeUrl(page), ...(frameTarget ? { frame: frameTarget } : {}) };
+  const base = { url: safeUrl(page), ...(frameTarget ? { frame: frameTarget } : {}), ...(followupFlag ? { followUp: followupFlag } : {}) };
   const add = entry => { try { Answerlog.append(ctx.paths, job.jobId, { source: sourceFlag || undefined, ...base, ...entry }); } catch {} };
   if (Array.isArray(result && result._log)) { for (const e of result._log) add(e); return; }
   if (result && result.ok === false && TRIPWIRE_STOPS.has(result.stop)) {
@@ -498,6 +525,12 @@ async function main() {
     out({ ok:true, notified: n.sent, ...(n.via ? { via: n.via } : {}), ...(n.reason ? { reason: n.reason } : {}) });
     return;
   }
+  if (followupFlag && action !== 'submit' && action !== 'screenshot') {
+    // A fill by hand on a follow-up's form (e.g. the MWEJobs record form) logs to that follow-up,
+    // so jobs.js review --followup shows it and a change after the approval invalidates it.
+    const err = followupFlagError();
+    if (err) { out({ ok:false, error: err }); process.exitCode = 1; return; }
+  }
   const busy = Locks.holdCdp(ctx);
   if (busy) { out(busy); process.exitCode = Stops.exitCodeFor(busy); return; }
   let browser;
@@ -765,9 +798,7 @@ async function main() {
       if (reviewIdx !== -1) {
         const reviewId = argv[reviewIdx + 1];
         if (!reviewId) { result = { ok:false, error:'usage: pw.js screenshot --review <jobId> [--followup <id>]' }; break; }
-        const fuIdx = argv.indexOf('--followup');
-        const followUp = fuIdx !== -1 ? argv[fuIdx + 1] : null;
-        name = `${followUp ? followUp + '-' : 'review-'}${PostingText.safeJobId(reviewId)}.png`;
+        name = `${followupFlag ? followupFlag + '-' : 'review-'}${PostingText.safeJobId(reviewId)}.png`;
       } else {
         name = arg1 || 'pw_shot.png';
       }
@@ -1269,10 +1300,10 @@ async function main() {
       // whenever a field needs the applicant) a recorded, still-valid approval.
       const subArgs = argv.slice(1);
       const jobId = subArgs[0];
-      let css = null, followUp = null, buttonText = null;
+      let css = null, buttonText = null;
+      const followUp = followupFlag;
       for (let i = 1; i < subArgs.length; i++) {
         if (subArgs[i] === '--css') { css = subArgs[i + 1]; i++; }
-        else if (subArgs[i] === '--followup') { followUp = subArgs[i + 1]; i++; }
         else if (buttonText == null) buttonText = subArgs[i];
       }
       if (!jobId) { result = { ok:false, error:'usage: pw.js submit <jobId> ["<button text>" | --css "<css>"] [--followup <id>]' }; break; }

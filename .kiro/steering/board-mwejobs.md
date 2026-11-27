@@ -205,8 +205,9 @@ submissions, never an attempt that didn't go through.
      and already tomorrow in Eastern time late at night. It must be the
      applicant's Eastern date of the application (`todayThere` is today in
      Eastern time). If it's wrong, find that date field with `scan` and `fill`
-     it as MM/DD/YYYY. Click "Today" only on a BLANK date: on a filled one it
-     clears it.
+     it as MM/DD/YYYY, adding `--tab applicationsx.aspx --job <jobId> --followup mwe-record`
+     so step 3's review shows it. Click "Today" only on a BLANK date: on a filled
+     one it clears it.
    - Leave Interest level "Interested" and the later status rows (interviews,
      hired) blank.
    - **Stop `wrong-page` at the `expectUrl` step:** the "Track your application
@@ -217,7 +218,8 @@ submissions, never an attempt that didn't go through.
      2. Reload the job page (`pw.js goto "<job url>"`), then run
         `recordApplication` again.
    - **Stop `layout-changed`:** a field wasn't found. Run `scan` and fill the
-     rest by hand with `--tab applicationsx.aspx --job <jobId>`:
+     rest by hand, adding `--tab applicationsx.aspx --job <jobId> --followup mwe-record`
+     to each call (so step 3's review shows what you set):
      `selectRadio "Did you contact" "Yes"`, `selectOption "Initial Contact Method" "Using MWE Website"`,
      `clickSelector "#ctl00_Main_content_ucOnlineApplication_lnkToday1"` (blank
      date only), and `fill` the Notes. Report which step failed.
