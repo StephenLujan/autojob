@@ -25,13 +25,18 @@
  *   node scripts/pw.js clickReal "<css>"                    REAL mouse click (trusted event): use when a click
  *                                                       must open a popup/new tab or a widget ignores synthetic clicks
  *   node scripts/pw.js clickAccept "<css>"                  click and ACCEPT the confirm() it triggers
- *   node scripts/pw.js fill "<label/name regex>" "<value>"  set a text/textarea input
+ *   node scripts/pw.js fill "<label/name regex | #id | [attr] | css:sel>" "<value>"  set a text/textarea input
+ *                                                       (#id targets one of several fields with the same label; a Telerik
+ *                                                       RadInput date is typed with real keys + Tab, and the result's
+ *                                                       "committed" is the hidden input's value)
  *   node scripts/pw.js fillSecret "<label/name regex>" <ENV_VAR>   type a secret from the applicant's .env
  *                                                       (e.g. ATS_PASSWORD); the value is never printed
  *   node scripts/pw.js selectRadio "<question text>" "<option text>"   radio option scoped to that question ("*" = any)
  *   node scripts/pw.js check "<label>"  |  uncheck "<label>"
  *   node scripts/pw.js selectOption "<label>" "<option>"    choose from a real <select>
- *   node scripts/pw.js comboPickReal "<css>" "<option>"     open an ARIA combobox and choose (real mouse events)
+ *   node scripts/pw.js comboPickReal "<css>" "<option>"     open an ARIA combobox and choose (real mouse events); the option is the
+ *                                                       exact text, else a whole-word match. Returns "selected" (Workday pills);
+ *                                                       not ok when nothing matched or the pills show another option
  *   node scripts/pw.js comboPick "<css>" "<option>"         same, via in-page events
  *   node scripts/pw.js upload [path] [input-css]            file input; default = the applicant's resume.
  *                                                       Only documents inside applicants/<id>/ (stop upload-outside)
@@ -65,6 +70,9 @@
  *   node scripts/pw.js probeSelects | probe "<text>" | listOptions   diagnostics for odd controls
  *   node scripts/pw.js notify "<message>"                   sound + desktop notification for the applicant (an email
  *                                                       link or 2FA code is waiting); also sent on person-only stops
+ *
+ * An unknown --flag is an error (nothing is done); e.g. clickSelector has no --dry-run.
+ * fillPlan takes a path relative to the applicant folder or to the repo root.
  *
  * Global flags (anywhere on the command line):
  *   --applicant <id>      act for a non-active applicant (uses their Chrome/port)
@@ -157,11 +165,39 @@ for (let i = 0; i < argv.length; i++) {
 }
 const [action, arg1, arg2] = argv;
 
+// Flags an action takes itself (the global flags are removed from argv above).
+const ACTION_FLAGS = { screenshot: ['--review'], submit: ['--css'], advance: ['--css'], saveFixture: ['--board'], fillPrivate: ['--format'] };
+/** The first --flag in an action's arguments that the action does not take, or null. */
+function unknownFlag(act, args) {
+  const ok = ACTION_FLAGS[act] || [];
+  return args.find(a => /^--[A-Za-z]/.test(String(a)) && !ok.includes(a)) || null;
+}
+
 const { out, compactScan } = require('./lib/out');
 // .env and private.js values to keep out of scan/probe/fill output (loaded on first use).
 let secretCache = null;
 const secrets = () => secretCache || (secretCache = Redact.secretsFor(ctx.paths || {}, A.ROOT_ENV_FILE));
 const delay = ms => new Promise(r => setTimeout(r, ms));
+/** fill-style field argument: "#id", "[attr]" or "css:<selector>" is a CSS selector, anything else a label/name regex. */
+const fieldSel = a => /^(#|\[|css:)/.test(String(a || '')) ? { css: String(a).replace(/^css:/, '') } : { rx: a };
+/**
+ * Type a value into a widget that ignores synthetic events (a Telerik RadDateInput): real
+ * key events, then Tab to blur so the widget commits. Returns { visible, committed }, where
+ * committed is the value of the hidden input that carries the widget's value (id without
+ * "_dateInput"), or null when there is none.
+ */
+async function typeIntoWidget(target, page, id, value) {
+  const loc = target.locator(`[id="${String(id).replace(/(["\\])/g, '\\$1')}"]`).first();
+  await loc.click({ timeout: 8000 });
+  await page.keyboard.press('Control+A');
+  await page.keyboard.type(String(value), { delay: 30 });
+  await page.keyboard.press('Tab');
+  await delay(400);
+  return target.evaluate(i => {
+    const v = document.getElementById(i), h = document.getElementById(i.replace(/_dateInput$/, ''));
+    return { visible: v ? v.value : null, committed: h && h !== v ? h.value : null };
+  }, id);
+}
 
 /** The browser board a URL belongs to, or null. Feed board hosts are employer ATS pages: not guarded. */
 function browserBoardFor(url) {
@@ -474,6 +510,7 @@ async function runBoardSteps(st, board, name, act, list) {
       const r = await withTripwire(st.page, 'fill', st.page, fillEval, { rx: step.label, css: step.css, value: String(value) });
       if (r.refused) return r.refused;
       if (!r.value || !r.value.found) return layout(step);
+      if (r.value.widget) await typeIntoWidget(st.page, st.page, r.value.id, value);
       logValue(step, r.value.label || step.label || step.css, String(value));
       return { ok: true };
     },
@@ -599,6 +636,15 @@ const PERSON_STOPS = new Set(['captcha', 'wall', 'login-failed', 'login-blocked'
 
 async function main() {
   if (!action) { out({ ok:false, error:'no action (see the usage comment at the top of scripts/pw.js)' }); process.exit(1); }
+  // An unknown flag is an error: it must never be ignored and the action run anyway
+  // (clickSelector "<css>" --dry-run once clicked).
+  const bad = unknownFlag(action, argv.slice(1));
+  if (bad) {
+    const known = ACTION_FLAGS[action] || [];
+    out({ ok:false, error:`unknown flag ${bad} for ${action}; nothing was done.${known.length ? ` ${action} accepts ${known.join(', ')}.` : ''} Global flags: --applicant, --job, --source, --followup, --tab, --frame, --accept-dialogs.` });
+    process.exitCode = 1;
+    return;
+  }
   if (action === 'notify') {
     // Tell the applicant something needs them (an email link, a 2FA code). No browser needed.
     if (!arg1) { out({ ok:false, error:'usage: pw.js notify "<message>"' }); process.exitCode = 1; return; }
@@ -806,14 +852,19 @@ async function main() {
       let rr;
       let fieldKind = null;
       if (action === 'fill') {
-        const r = await withTripwire(target, 'fill', page, fillEval, { rx: arg1, value });
+        const r = await withTripwire(target, 'fill', page, fillEval, { ...fieldSel(arg1), value });
         if (r.refused) { result = r.refused; break; }
         rr = r.value;
         fieldKind = r.fieldKind;
       } else {
-        rr = await target.evaluate(fillEval, { rx: arg1, value, dryRun: false });
+        rr = await target.evaluate(fillEval, { ...fieldSel(arg1), value, dryRun: false });
       }
-      result = rr.found ? { ok:true, filled: rr.label, id: rr.id, name: rr.name, value: action === 'fillSecret' ? `(${arg2})` : Redact.redactValue(value, secrets()), _fieldKind: fieldKind } : { ok:false, error:`no field matching /${arg1}/` };
+      let typed = null;
+      if (rr.found && rr.widget) {
+        try { typed = await typeIntoWidget(target, page, rr.id, value); }
+        catch (e) { result = { ok:false, error:`could not type into ${rr.id}: ${e.message.split('\n')[0]}` }; break; }
+      }
+      result = rr.found ? { ok:true, filled: rr.label, id: rr.id, name: rr.name, value: action === 'fillSecret' ? `(${arg2})` : Redact.redactValue(value, secrets()), ...(typed ? { typed: true, committed: typed.committed, visible: typed.visible } : {}), _fieldKind: fieldKind } : { ok:false, error:`no field matching ${/^(#|\[|css:)/.test(String(arg1)) ? arg1 : `/${arg1}/`}` };
       break;
     }
 
@@ -897,6 +948,9 @@ async function main() {
       // Use Playwright's real input events (faithful mouse/keyboard) to open an
       // ARIA combobox and choose an option. Better for portaled React listboxes
       // and for widgets that only populate on a real click (iCIMS).
+      // The option is the exact text, else a whole-word match ("Male" is never "Female").
+      // The result lists what is actually selected (Workday pills, id pill-<id>); it is
+      // not ok when the pills show a different option than the one asked for.
       try {
         const combo = target.locator(arg1).first();
         if (!(await combo.count())) { result = { ok:false, error:`no element for selector ${arg1}` }; break; }
@@ -904,22 +958,43 @@ async function main() {
         if (tw.refused) { result = tw.refused; break; }
         // Logged under the combobox's own label (or the selector when it has none).
         const meta = { _field: tw.descriptor.label || tw.descriptor.questionLabel || arg1, _fieldKind: tw.fieldKind };
+        const readSelected = () => target.evaluate(readSelectedEval, arg1).catch(() => ({ values: [], source: null }));
+        const listOptions = async () => {
+          const opts = target.getByRole('option');
+          const texts = (await opts.allInnerTexts().catch(() => [])).map(x => x.replace(/\s+/g, ' ').trim());
+          return { opts, texts, i: Answers.bestOptionIndex(texts, arg2) };
+        };
         await combo.scrollIntoViewIfNeeded().catch(()=>{});
         await combo.click({ timeout: 8000 });
         await delay(500);
-        const opt = target.getByRole('option', { name: arg2, exact: false }).first();
-        if (await opt.count() === 0) {
-          // Fallback: type to filter then Enter (combobox-with-typeahead)
+        let via = 'click';
+        let found = await listOptions();
+        if (found.i === -1) {
+          // Type to filter (combobox-with-typeahead). Never press Enter blind: it takes whatever is highlighted.
           await page.keyboard.type(arg2, { delay: 40 });
-          await delay(500);
-          const opt2 = target.getByRole('option', { name: arg2, exact: false }).first();
-          if (await opt2.count() > 0) { await opt2.click(); result = { ok:true, chose: arg2, via:'typeahead', ...meta }; break; }
-          await page.keyboard.press('Enter');
-          result = { ok:true, chose: arg2, via:'typeahead+enter', warning:'no matching option element was seen; verify with scan', ...meta };
+          await delay(700);
+          via = 'typeahead';
+          found = await listOptions();
+          if (found.i === -1) {
+            await page.keyboard.press('Control+A').catch(()=>{});
+            await page.keyboard.press('Backspace').catch(()=>{});
+            const sel = await readSelected();
+            result = { ok:false, error:`no option matching "${arg2}" (nothing was selected)`, options: found.texts.slice(0, 15), selected: sel.values, ...meta };
+            break;
+          }
+        }
+        const chose = found.texts[found.i];
+        await found.opts.nth(found.i).click();
+        await delay(500);
+        const sel = await readSelected();
+        const hit = sel.values.some(v => Answers.bestOptionIndex([v], arg2) !== -1);
+        if (sel.source === 'pills' && sel.values.length && !hit) {
+          result = { ok:false, error:`the selection is ${JSON.stringify(sel.values)}, not "${arg2}"`, chose, via, selected: sel.values, ...meta };
           break;
         }
-        await opt.click();
-        result = { ok:true, chose: arg2, via:'click', ...meta };
+        result = { ok:true, chose, via, selected: sel.values,
+          ...(sel.values.length && hit ? {} : { warning: 'could not confirm the selected value (a hierarchical prompt shows its pill only after the last level); read it with scan or probe' }),
+          ...meta };
       } catch (e) {
         result = { ok:false, error: e.message.split('\n')[0] };
       }
@@ -947,7 +1022,8 @@ async function main() {
           if (opts.length) break;
         }
         if (!opts.length) return { ok:false, reason:'no options rendered after open' };
-        let opt = opts.find(o => norm(o.innerText) === want) || opts.find(o => norm(o.innerText).includes(want));
+        const wordIn = (t, w) => !!w && new RegExp('(?:^|[^a-z0-9])' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?:$|[^a-z0-9])').test(t);
+        let opt = opts.find(o => norm(o.innerText) === want) || opts.find(o => wordIn(norm(o.innerText), want));
         if (!opt) return { ok:false, reason:'option not found', sample: opts.slice(0,8).map(o=>o.innerText.trim()) };
         opt.scrollIntoView({ block:'center' });
         opt.click();
@@ -1266,7 +1342,10 @@ async function main() {
       const planArg = arg1;
       if (!planArg) { result = { ok:false, error:'usage: pw.js fillPlan <plan file inside the applicant folder>' }; break; }
       let real;
-      try { real = fs.realpathSync(path.isAbsolute(planArg) ? planArg : path.join(ctx.paths.dir, planArg)); }
+      // A relative path is tried from the applicant folder, then from the repo root.
+      const planCands = path.isAbsolute(planArg) ? [planArg] : [path.join(ctx.paths.dir, planArg), path.join(A.ROOT, planArg)];
+      const planHit = planCands.find(c => fs.existsSync(c));
+      try { real = fs.realpathSync(planHit || planCands[0]); }
       catch { result = { ok:false, error:`plan file not found: ${planArg}` }; break; }
       let dirReal; try { dirReal = fs.realpathSync(ctx.paths.dir); } catch { dirReal = ctx.paths.dir; }
       const rel = path.relative(dirReal, real);
@@ -1282,7 +1361,7 @@ async function main() {
       if (plan.fingerprint !== fp) { result = Stops.stop('page-changed', 'The page changed since the scan this plan was written from. Run scan and update the plan.'); break; }
       const secretSet = secrets();
       const policies = ctx.profile.policies || {};
-      const changed = [], unchanged = [], errors = [], logEntries = [];
+      const changed = [], unchanged = [], errors = [], logEntries = [], committed = {};
       for (const f of plan.fields) {
         const name = f.field.id || f.field.name || f.field.label;
         if (Redact.redactValue(String(f.value), secretSet) === Redact.REDACTED) { errors.push({ field: name, error: 'the value equals a secret or private value; use fillSecret or fillPrivate' }); continue; }
@@ -1299,11 +1378,16 @@ async function main() {
         if (refusal) { errors.push({ field: name, error: refusal.error, stop: refusal.stop }); continue; }
         const res = await target.evaluate(fillPlanApply, { control: loc.control, value: f.value });
         if (res.error) { errors.push({ field: name, error: res.error }); continue; }
+        if (res.widget) {
+          try { const w = await typeIntoWidget(target, page, res.id, f.value); committed[name] = w.committed; }
+          catch (e) { errors.push({ field: name, error: `could not type into ${res.id}: ${e.message.split('\n')[0]}` }); continue; }
+          res.changed = true;
+        }
         (res.changed ? changed : unchanged).push({ field: name, source: f.source });
         // The field kind from the label (a consent, reference, essay, …), else the plan's own `kind`.
         logEntries.push({ kind: 'answer', action: 'fillPlan', field: name, value: String(f.value), source: f.source, fieldKind: fieldKind || f.kind || null });
       }
-      result = { ok: errors.length === 0, changed, unchanged, errors };
+      result = { ok: errors.length === 0, changed, unchanged, errors, ...(Object.keys(committed).length ? { committed } : {}) };
       result._log = logEntries;
       break;
     }
@@ -1322,10 +1406,16 @@ async function main() {
       const nameOf = f => f.label || f.name || f.id || `field ${f.idx}`;
       const filled = [], left = [], honeypots = [], applyList = [], pending = [];
       for (const f of fields) {
+        if (f.control === 'dropdown') {
+          // A Workday button dropdown: its options exist only when it is open, so it is reported, not answered.
+          const shown = f.value && !/^select one$/i.test(f.value) ? ` (currently "${f.value}")` : '';
+          left.push({ field: nameOf(f), id: f.id || undefined, reason: `a button dropdown${shown}; the agent answers it: comboPickReal "#${f.id}" "<option>"` });
+          continue;
+        }
         const d = Answers.decide(ctx.profile, priv, f);
         if (d.honeypot) { honeypots.push(nameOf(f)); continue; }
         if (d.left) { left.push({ field: nameOf(f), reason: d.left }); continue; }
-        applyList.push({ idx: f.idx, kind: d.kind, value: d.value, optionText: d.optionText });
+        applyList.push({ idx: f.idx, kind: d.kind, value: d.value, optionText: d.optionText, phone: d.kindHint === 'phone' });
         pending.push({ f, d });
       }
       const applied = applyList.length ? await target.evaluate(fillKnownApply, applyList) : [];
@@ -1373,8 +1463,9 @@ async function main() {
         break;
       }
       const value = applyDateFormat(raw, fmt);
-      const rr = await target.evaluate(fillEval, { rx: arg1, value, dryRun: false });
-      if (!rr.found) { result = { ok:false, error:`no field matching /${arg1}/` }; break; }
+      const rr = await target.evaluate(fillEval, { ...fieldSel(arg1), value, dryRun: false });
+      if (!rr.found) { result = { ok:false, error:`no field matching ${/^(#|\[|css:)/.test(String(arg1)) ? arg1 : `/${arg1}/`}` }; break; }
+      if (rr.widget) { try { await typeIntoWidget(target, page, rr.id, value); } catch (e) { result = { ok:false, error:`could not type into ${rr.id}: ${e.message.split('\n')[0]}` }; break; } }
       const shown = `(private.js ${key})`;
       result = { ok:true, filled: rr.label, id: rr.id, name: rr.name, value: shown };
       result._log = [{ kind:'answer', action:'fillPrivate', field: rr.label, value: shown, source: `private.js ${key}`, fieldKind: 'identity' }];
@@ -1600,6 +1691,26 @@ function advanceEval(arg) {
   return { found:true };
 }
 
+/**
+ * In-page: what a combobox currently has selected. Workday pills (ids pill-<id>) in the
+ * nearest container that has any; else the control's own value or text (not the "Select One" prompt).
+ * Returns { values, source: 'pills' | 'value' | null }. Self-contained.
+ */
+function readSelectedEval(sel) {
+  const C = s => (s || '').replace(/\s+/g, ' ').trim();
+  const el = document.querySelector(sel);
+  if (!el) return { values: [], source: null };
+  let a = el.parentElement, d = 0;
+  while (a && d < 4) {
+    const pills = Array.from(a.querySelectorAll('[id^="pill-"]')).map(p => C(p.innerText || p.textContent)).filter(Boolean);
+    if (pills.length) return { values: pills, source: 'pills' };
+    a = a.parentElement; d++;
+  }
+  const raw = el.tagName === 'SELECT' ? ((el.options[el.selectedIndex] || {}).text || '') : /^(INPUT|TEXTAREA)$/.test(el.tagName) ? el.value : (el.innerText || el.textContent);
+  const v = C(raw);
+  return v && !/^(select one|select|choose)\b/i.test(v) ? { values: [v], source: 'value' } : { values: [], source: null };
+}
+
 /** In-page click by visible text (exact, else contains unless arg.exact); dry-run tags it. Self-contained. */
 function clickTextEval(arg) {
   const norm = s => (s||'').replace(/\s+/g,' ').trim().toLowerCase();
@@ -1635,7 +1746,8 @@ function selectOptionEval(arg) {
   const sel = css ? document.querySelector(css) : sels.find(s => norm(labelOf(s)).includes(norm(label)) || norm(s.id) === norm(label) || norm(s.name) === norm(label));
   if (!sel) return { found:false, reason:'no <select> with that label', selects: sels.map(s => labelOf(s).replace(/\s+/g,' ').trim().slice(0,60) || s.name || s.id).slice(0,12) };
   const opts = Array.from(sel.options);
-  const opt = opts.find(o => norm(o.text) === norm(option)) || opts.find(o => norm(o.text).includes(norm(option)) || norm(o.value) === norm(option));
+  const wordIn = (t, w) => !!w && new RegExp('(?:^|[^a-z0-9])' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?:$|[^a-z0-9])').test(t);
+  const opt = opts.find(o => norm(o.text) === norm(option)) || opts.find(o => norm(o.value) === norm(option)) || opts.find(o => wordIn(norm(o.text), norm(option)));
   if (!opt) return { found:false, reason:'option not in list', options: opts.map(o=>o.text).slice(0,40) };
   if (dryRun) { sel.setAttribute('data-autojob-tw', '1'); return { found:true }; }
   sel.value = opt.value;
@@ -1659,8 +1771,9 @@ function selectRadioEval(arg) {
     const w = el.closest('label'); if (w) return w.innerText;
     return el.getAttribute('aria-label') || el.innerText || el.value || '';
   };
+  const wordIn = (t, w) => !!w && new RegExp('(?:^|[^a-z0-9])' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?:$|[^a-z0-9])').test(t);
   let cands = radios.filter(x => norm(labelOf(x)) === wantOpt);
-  if (!cands.length) cands = radios.filter(x => norm(labelOf(x)).includes(wantOpt));
+  if (!cands.length) cands = radios.filter(x => wordIn(norm(labelOf(x)), wantOpt));
   if (!cands.length) return { found:false, reason:`no radio option matching "${option}"` };
   let el = cands[0], ambiguous = false;
   if (wantGroup) {
@@ -1740,8 +1853,10 @@ function fillEval(arg) {
       .find(e => re.test(labelFor(e)) || re.test(e.name || '') || re.test(e.id || ''));
   if (!el) return { found: false };
   if (arg.dryRun) { el.setAttribute('data-autojob-tw', '1'); return { found: true }; }
-  setVal(el, arg.value);
-  return { found: true, label: labelFor(el).replace(/\s+/g, ' ').trim().slice(0, 50), id: el.id || '', name: el.name || '' };
+  // A Telerik RadInput ignores synthetic events: the caller types into it with real key events.
+  const widget = !!el.id && (el.classList.contains('riTextBox') || /_dateInput$/.test(el.id));
+  if (!widget) setVal(el, arg.value);
+  return { found: true, label: labelFor(el).replace(/\s+/g, ' ').trim().slice(0, 50), id: el.id || '', name: el.name || '', ...(widget ? { widget: true } : {}) };
 }
 
 /**
@@ -1759,12 +1874,19 @@ function fillKnownCollect() {
     return '';
   };
   const ctxOf = el => { let a = el.parentElement, d = 0; while (a && d < 5) { const t = C(a.innerText); if (t && t.length <= 300) return t; a = a.parentElement; d++; } return ''; };
+  const boxOk = e => { const r = e.getBoundingClientRect(); return r.width > 1 && r.height > 1 && r.left > -999 && r.top > -9999; };
+  const labelEl = el => { if (el.id) { const l = document.querySelector('label[for="' + CSS.escape(el.id) + '"]'); if (l) return l; } return el.closest('label'); };
+  // A control hidden by style (opacity 0, a 1px box, aria-hidden) that has a visible label of its own is a
+  // custom checkbox or radio, not a honeypot; so is a control with a visible dropdown button beside it.
+  const hasVisibleLabel = el => { const l = labelEl(el); return !!l && !!C(l.innerText) && vis(l) && boxOk(l) && getComputedStyle(l).visibility !== 'hidden'; };
+  const dropdownBeside = el => { let a = el.parentElement, d = 0; while (a && d < 2) { if (Array.from(a.querySelectorAll('button[aria-haspopup], [role=combobox]')).some(b => vis(b) && boxOk(b))) return true; a = a.parentElement; d++; } return false; };
+  const namedTrap = el => /honeypot|bee ?catcher|leave[^.]*blank/i.test((el.name || '') + ' ' + (el.id || ''));
   const honeypotSign = el => {
-    try { const st = getComputedStyle(el); if (st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity) === 0) return true; } catch {}
-    const r = el.getBoundingClientRect(); if (r.width <= 1 || r.height <= 1) return true;
-    if (el.getAttribute('aria-hidden') === 'true' || el.closest('[aria-hidden="true"]')) return true;
-    if (r.left < -999 || r.top < -9999) return true;
-    return /honeypot|bee ?catcher|leave[^.]*blank/i.test((el.name || '') + ' ' + (el.id || ''));
+    const r = el.getBoundingClientRect();
+    if (namedTrap(el) || r.left < -999 || r.top < -9999) return true;
+    let hidden = r.width <= 1 || r.height <= 1 || el.getAttribute('aria-hidden') === 'true' || !!el.closest('[aria-hidden="true"]');
+    try { const st = getComputedStyle(el); if (st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity) === 0) hidden = true; } catch {}
+    return hidden && !hasVisibleLabel(el);
   };
   document.querySelectorAll('[data-autojob-fk]').forEach(e => e.removeAttribute('data-autojob-fk'));
   const fields = []; let i = 0;
@@ -1772,6 +1894,8 @@ function fillKnownCollect() {
     const type = (el.type || el.tagName).toLowerCase();
     if (['hidden', 'submit', 'button', 'reset', 'image', 'file', 'password', 'radio', 'checkbox'].includes(type)) return;
     const hp = honeypotSign(el); if (!vis(el) && !hp) return;
+    // The hidden field behind a Workday button dropdown: the button is the control.
+    if (hp && !namedTrap(el) && !hasVisibleLabel(el) && dropdownBeside(el)) return;
     const options = el.tagName === 'SELECT' ? Array.from(el.options).map(o => ({ label: C(o.text), value: o.value })) : null;
     el.setAttribute('data-autojob-fk', String(i));
     fields.push({ idx: i, control: el.tagName === 'SELECT' ? 'select' : 'text', label: labelFor(el), name: el.name || '', id: el.id || '', context: ctxOf(el), type, options, value: el.value || '', honeypot: hp }); i++;
@@ -1780,6 +1904,12 @@ function fillKnownCollect() {
     const hp = honeypotSign(el); if (!vis(el) && !hp) return;
     el.setAttribute('data-autojob-fk', String(i));
     fields.push({ idx: i, control: 'checkbox', label: labelFor(el), name: el.name || '', id: el.id || '', context: ctxOf(el), type: 'checkbox', options: null, checked: !!el.checked, honeypot: hp }); i++;
+  });
+  document.querySelectorAll('button[aria-haspopup="listbox"], button[aria-label$="Select One"], button[aria-label$="Select One Required"]').forEach(el => {
+    if (!vis(el) || !boxOk(el)) return;
+    const aria = C(el.getAttribute('aria-label')).replace(/\s*Select One(?: Required)?$/i, '');
+    el.setAttribute('data-autojob-fk', String(i));
+    fields.push({ idx: i, control: 'dropdown', label: aria || C(el.innerText), name: '', id: el.id || '', context: '', type: 'dropdown', options: null, value: C(el.innerText), honeypot: false }); i++;
   });
   const groups = {};
   document.querySelectorAll('input[type=radio]').forEach(el => { const n = el.name || ('__id_' + (el.id || Math.random())); (groups[n] = groups[n] || []).push(el); });
@@ -1799,6 +1929,8 @@ function fillKnownCollect() {
  */
 function fillKnownApply(list) {
   const norm = s => (s || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  const wordIn = (t, w) => !!w && new RegExp('(?:^|[^a-z0-9])' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?:$|[^a-z0-9])').test(t);
+  const digits = s => { const x = String(s || '').replace(/\D/g, ''); return x.length === 11 && x[0] === '1' ? x.slice(1) : x; };
   const out = [];
   for (const d of list) {
     const els = Array.from(document.querySelectorAll('[data-autojob-fk="' + d.idx + '"]'));
@@ -1808,18 +1940,20 @@ function fillKnownApply(list) {
     if (d.kind === 'uncheck') { if (el.checked) el.click(); out.push({ idx: d.idx, done: true }); continue; }
     if (d.kind === 'check') { if (!el.checked) el.click(); out.push({ idx: d.idx, done: true }); continue; }
     if (d.kind === 'select' && el.tagName === 'SELECT') {
-      const opt = Array.from(el.options).find(o => norm(o.text) === norm(d.optionText)) || Array.from(el.options).find(o => norm(o.text).includes(norm(d.optionText)));
+      const opt = Array.from(el.options).find(o => norm(o.text) === norm(d.optionText)) || Array.from(el.options).find(o => wordIn(norm(o.text), norm(d.optionText)));
       if (!opt) { out.push({ idx: d.idx, done: false, reason: 'no option' }); continue; }
       el.value = opt.value; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true }));
       out.push({ idx: d.idx, done: true }); continue;
     }
     if (d.kind === 'radio') {
       const labelOf = r => { if (r.id) { const l = document.querySelector('label[for="' + CSS.escape(r.id) + '"]'); if (l) return l.innerText; } const w = r.closest('label'); if (w) return w.innerText; return r.getAttribute('aria-label') || r.value || ''; };
-      const pick = els.find(r => norm(labelOf(r)) === norm(d.optionText)) || els.find(r => norm(labelOf(r)).includes(norm(d.optionText))) || els.find(r => norm(r.value) === norm(d.optionText));
+      const pick = els.find(r => norm(labelOf(r)) === norm(d.optionText)) || els.find(r => wordIn(norm(labelOf(r)), norm(d.optionText))) || els.find(r => norm(r.value) === norm(d.optionText));
       if (!pick) { out.push({ idx: d.idx, done: false, reason: 'no radio option' }); continue; }
       pick.scrollIntoView({ block: 'center' }); pick.click(); out.push({ idx: d.idx, done: true }); continue;
     }
     if (d.kind === 'text') {
+      // The same phone number in another format is the same value.
+      if (d.phone && digits(el.value) && digits(el.value) === digits(d.value)) { out.push({ idx: d.idx, done: true }); continue; }
       if (el.value && norm(el.value) !== norm(d.value)) { out.push({ idx: d.idx, done: false, reason: 'prefilled value differs from the profile' }); continue; }
       if (norm(el.value) !== norm(d.value)) setVal(el, d.value);
       out.push({ idx: d.idx, done: true }); continue;
@@ -1862,22 +1996,24 @@ function fillPlanLocate(sel) {
 /** In-page apply for fillPlan: set the tagged field's value exactly once. Self-contained. */
 function fillPlanApply(arg) {
   const norm = s => (s || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  const wordIn = (t, w) => !!w && new RegExp('(?:^|[^a-z0-9])' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?:$|[^a-z0-9])').test(t);
   const el = document.querySelector('[data-autojob-fp="1"]');
   if (!el) return { error: 'the field was lost before filling' };
   el.removeAttribute('data-autojob-fp');
   const setVal = (e, v) => { const proto = e.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype; Object.getOwnPropertyDescriptor(proto, 'value').set.call(e, v); e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); };
   const v = arg.value;
   if (arg.control === 'checkbox') { const want = v === true || /^(true|yes|on|1|checked)$/i.test(String(v)); const before = !!el.checked; if (!!el.checked !== want) el.click(); return { changed: before !== !!el.checked }; }
-  if (arg.control === 'select') { const opt = Array.from(el.options).find(o => norm(o.text) === norm(v)) || Array.from(el.options).find(o => norm(o.text).includes(norm(v)) || norm(o.value) === norm(v)); if (!opt) return { error: `option "${v}" is not in the select` }; const before = el.value; el.value = opt.value; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); return { changed: before !== el.value }; }
+  if (arg.control === 'select') { const opt = Array.from(el.options).find(o => norm(o.text) === norm(v)) || Array.from(el.options).find(o => norm(o.value) === norm(v) || wordIn(norm(o.text), norm(v))); if (!opt) return { error: `option "${v}" is not in the select` }; const before = el.value; el.value = opt.value; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); return { changed: before !== el.value }; }
   if (arg.control === 'radio') {
     const radios = Array.from(document.querySelectorAll('input[type=radio]')).filter(r => r.name === el.name);
     const labelOf = r => { if (r.id) { const l = document.querySelector('label[for="' + CSS.escape(r.id) + '"]'); if (l) return l.innerText; } const w = r.closest('label'); if (w) return w.innerText; return r.getAttribute('aria-label') || r.value || ''; };
-    const pick = radios.find(r => norm(labelOf(r)) === norm(v)) || radios.find(r => norm(labelOf(r)).includes(norm(v)) || norm(r.value) === norm(v));
+    const pick = radios.find(r => norm(labelOf(r)) === norm(v)) || radios.find(r => wordIn(norm(labelOf(r)), norm(v)) || norm(r.value) === norm(v));
     if (!pick) return { error: `radio option "${v}" not found` };
     const before = pick.checked; pick.click(); return { changed: !before };
   }
   if (arg.control !== 'text') return { error: 'unsupported control; use comboPickReal' };
   const before = el.value; if (norm(before) === norm(String(v))) return { changed: false };
+  if (el.id && (el.classList.contains('riTextBox') || /_dateInput$/.test(el.id))) return { widget: true, id: el.id };
   setVal(el, String(v)); return { changed: true };
 }
 
