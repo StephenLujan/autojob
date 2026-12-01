@@ -22,7 +22,8 @@
  *                                                      record facts verified from the posting body
  *   node scripts/jobs.js followup <jobId> <followUpId> done|not-needed|not-possible [--note "..."]
  *   node scripts/jobs.js text <jobId> [--file <path>]   save the posting text (from the file, or stdin) for screening
- *   node scripts/jobs.js review <jobId> [--followup <id>]              show the applicant what pw.js filled (verbatim)
+ *   node scripts/jobs.js review <jobId> [--followup <id>] [--history]  show the applicant what pw.js filled (verbatim): the latest
+ *                                                       value per field; --history lists every attempt
  *   node scripts/jobs.js approve <jobId> [--followup <id>] --note "..."  record the applicant's OK for pw.js submit
  *
  * --ats-url sets ats.type from the URL (scripts/lib/ats.js; a conflicting --ats-type is an
@@ -408,14 +409,17 @@ function main() {
 
     case 'review': {
       const followUp = takeOpt(argv, '--followup');
+      const hi = argv.indexOf('--history');
+      const history = hi !== -1;
+      if (history) argv.splice(hi, 1);
       const id = argv[0];
-      if (!id) { out({ ok: false, error: 'usage: jobs.js review <jobId> [--followup <id>]' }); process.exit(1); }
+      if (!id) { out({ ok: false, error: 'usage: jobs.js review <jobId> [--followup <id>] [--history]' }); process.exit(1); }
       const job = S.uniqueJobs(jobs).find(j => j.jobId === id);
       if (!job) { out({ ok: false, error: `no job ${id}` }); process.exit(1); }
       const entries = Answerlog.load(ctx.paths, id);
       const shot = reviewShotPath(ctx.paths, id, followUp);
       const text = Answerlog.reviewText(job, entries, {
-        followUp, eeoPolicy: ((ctx.profile.policies || {}).eeo),
+        followUp, history, eeoPolicy: ((ctx.profile.policies || {}).eeo),
         screenshot: fs.existsSync(shot) ? shot : undefined,
       });
       // Printed as plain text: this is shown to the applicant word for word.

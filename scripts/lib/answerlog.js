@@ -124,13 +124,29 @@ function displayValue(e, eeoPolicy) {
 }
 
 /**
+ * The final value per field: for each field name the latest answer entry, in the
+ * order the fields first appeared. Probe values and retries are replaced, so the
+ * review shows what will be submitted. An entry with no field name is kept as is.
+ */
+function latestPerField(answers) {
+  const byField = new Map();
+  const list = [];
+  for (const e of answers) {
+    const key = e.field ? String(e.field).replace(/\s+/g, ' ').trim().toLowerCase() : null;
+    if (key === null) { list.push({ e }); continue; }
+    if (byField.has(key)) byField.get(key).e = e;
+    else { const slot = { e }; byField.set(key, slot); list.push(slot); }
+  }
+  return list.map(s => s.e);
+}
+/**
  * A plain-text review of what will be submitted, shown to the applicant word
  * for word. One line per answered field, then what needs their OK and the
  * screenshot path. Never contains a secret, private or (under 'answer') EEO value.
- * opts: { followUp, eeoPolicy, screenshot }
+ * opts: { followUp, eeoPolicy, screenshot, history }; history lists every attempt, not just the latest per field
  */
 function reviewText(job, entries, opts = {}) {
-  const answers = answerEntries(entries, opts.followUp);
+  const answers = opts.history ? answerEntries(entries, opts.followUp) : latestPerField(answerEntries(entries, opts.followUp));
   const lines = [`Application: ${(job && job.title) || '(unknown title)'} at ${(job && job.company) || '(unknown employer)'}`];
   if (opts.followUp) lines[0] += ` — follow-up: ${opts.followUp}`;
   lines.push('');
@@ -139,7 +155,7 @@ function reviewText(job, entries, opts = {}) {
     const src = e.source ? ` (from ${e.source})` : '';
     lines.push(`${e.field || '(field)'}: ${displayValue(e, opts.eeoPolicy)}${src}`);
   }
-  const needs = needsApplicant(entries);
+  const needs = opts.history ? needsApplicant(entries) : latestPerField(needsApplicant(entries));
   if (needs.length) {
     lines.push('', 'Needs your OK:');
     for (const e of needs) lines.push(`- ${e.field || '(field)'}`);

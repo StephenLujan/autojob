@@ -139,7 +139,28 @@ function stateForms(value) {
 
 const norm = s => String(s || '').replace(/\s+/g, ' ').trim().toLowerCase();
 
-/** The option label matching `value` (exact, then contains, then by value), or null. */
+/** True when `text` contains `want` as whole words (not inside another word: "male" is not in "female"). */
+function containsWord(text, want) {
+  if (!want) return false;
+  const esc = want.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp('(?:^|[^a-z0-9])' + esc + '(?:$|[^a-z0-9])').test(text);
+}
+
+/**
+ * The index of the option text that best matches `want`: an exact match (case and
+ * space normalised), else the first that contains it as whole words, else -1.
+ * A substring inside another word never matches ("Male" is not "Female").
+ */
+function bestOptionIndex(texts, want) {
+  const w = norm(want);
+  if (!w) return -1;
+  const list = (texts || []).map(norm);
+  const exact = list.indexOf(w);
+  if (exact !== -1) return exact;
+  return list.findIndex(t => containsWord(t, w));
+}
+
+/** The option label matching `value` (exact, then whole-word contains, then by value), or null. */
 function matchOption(options, value, { state = false } = {}) {
   const opts = options || [];
   const wants = state ? stateForms(value) : [norm(value)];
@@ -148,10 +169,16 @@ function matchOption(options, value, { state = false } = {}) {
     if (exact) return exact.label;
   }
   for (const w of wants) {
-    const part = opts.find(o => norm(o.label).includes(w) && w.length >= 2);
+    const part = opts.find(o => w.length >= 2 && containsWord(norm(o.label), w));
     if (part) return part.label;
   }
   return null;
+}
+
+/** True when two phone numbers are the same digits, ignoring format and a leading US 1. */
+function samePhone(a, b) {
+  const d = s => { const x = String(s || '').replace(/\D/g, ''); return x.length === 11 && x[0] === '1' ? x.slice(1) : x; };
+  return !!d(a) && d(a) === d(b);
 }
 
 /** The Yes/No option label for a boolean, or null. */
@@ -228,6 +255,9 @@ const CONTACT_KINDS = [
   ['street', t => /address|street/.test(t) && !/e-?mail/.test(t)],
 ];
 
+// Phone-related fields that are not the number itself: "Country Phone Code", "Phone Extension", "Phone Device Type".
+const PHONE_AUX = /\b(?:country|dial(?:ing)?|international|phone|mobile|telephone|cell)\s+(?:country\s+)?code\b|\bextension\b|\bext\b|\b(?:phone|device|mobile)\s+(?:device\s+)?type\b/;
+
 // A contact-kind label about someone else ("Supervisor Phone", "Employer Address",
 // "Emergency contact phone", "Previous last name") or a second address line
 // ("Address Line 2", "Apt/Suite"): the applicant's own value would be wrong there.
@@ -293,6 +323,7 @@ function classifyField(field) {
 
   const consent = consentKind(labelName);
   if (consent) return { kind: consent };
+  if (PHONE_AUX.test(labelName)) return { kind: null, reason: 'a phone country code, extension or type, not the phone number; the agent decides this field' };
   const contact = CONTACT_KINDS.find(([, test]) => test(labelName, field));
   if (contact) {
     const why = notOwnContact(labelName, contact[0]);
@@ -433,5 +464,5 @@ function decideFromSources(profile, privateData, field) {
 
 module.exports = {
   normalizeSkill, yearsOf, workAuth, WORKAUTH_MAP, language, education, eeo, EEO_KINDS, pay,
-  classifyField, decide, matchOption, matchYesNo, matchYearBand, parseBand, stateForms, US_STATES, STATE_ABBRS,
+  classifyField, decide, matchOption, bestOptionIndex, containsWord, samePhone, matchYesNo, matchYearBand, parseBand, stateForms, US_STATES, STATE_ABBRS,
 };
