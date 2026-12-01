@@ -138,16 +138,31 @@ What to expect:
 - **There are no street addresses, only the city.** `resolve_addresses.js` will
   report "no street address". For a hybrid or onsite job, look up the employer's
   office (`job-search.md` step 5).
-- **Stored job links are durable.** A `jobdetails.aspx?enc=…` link taken from a
-  card opens the same job later, in a new session, and even signed out
-  (confirmed 2026-11-25). `jobs.json` keeps it as the job's `url`. Copy it whole:
-  the `enc` value is long, and a truncated one breaks.
+- **Stored job links are NOT durable (corrected 2026-11-30).** The earlier
+  note (2026-11-25) said a `jobdetails.aspx?enc=…` link opened the same job
+  later. That did not hold up: stored links stop working. Treat a link as valid
+  only within the session and search that produced it. Work ONE JOB AT A TIME:
+  search, open that job from its result card, apply, and (while the same
+  session is open) do the `mwe-record` follow-up. Don't shortlist MWE jobs by
+  link for later. To come back to a job, re-find it by exact title plus
+  employer (below). `jobs.json` `url` for MWE jobs is a hint, not a way back.
 - **Signed-out views differ.** A stored link opened while signed out shows the
   job but not the applicant's own state ("already expressed interest", "Track
   your application status"). Sign in before judging whether interest
   registered.
 - If a link is truly lost, re-find the job by searching its exact title (plus
   the employer).
+- **MWE can fail with a System Error page, an HTTP 500 or `ERR_HTTP2_PROTOCOL_ERROR`
+  (seen 2026-11-30).** Treat it as a stop: tell the applicant, don't retry in a
+  loop, and try again later. Don't reload, re-search or re-sign-in repeatedly.
+- **The session silently drops to guest during a long ATS application**
+  (seen 2026-11-30, a Workday application). After returning to MWE, sign in again
+  (`pw.js boardAction mwejobs signIn`), then re-find the job by search:
+  `pw.js search mwejobs "<exact title>" "<city>, <state>"` (for example
+  "Owings Mills, MD"), then click "View Full Details" inside that job's card
+  `#JCard_<id>`. Once interest registered, the card shows "Applied <date time>",
+  and `recordApplication` works from the job page that opens, even when the job
+  page's text showed no "Track your application status" link.
 
 ## Apply (MWE hands off to the source site)
 
@@ -189,8 +204,8 @@ work-search record. `jobs.js` adds this follow-up when the job is marked
 submissions, never an attempt that didn't go through.
 
 1. Make sure you're signed in (`pw.js boardAction mwejobs signIn` if needed).
-   Open the job page from its stored URL (`pw.js goto "<job url>"`; allowed
-   while this follow-up is pending), or re-find it by searching.
+   Open the job page by re-finding it by searching its exact title and employer
+   (stored URLs are not durable; `pw.js goto "<job url>"` is only worth one try).
 2. Fill the record form:
    `pw.js --tab mwejobs.maryland.gov boardAction mwejobs recordApplication "Applied online via <ATS URL>, <role>, <YYYY-MM-DD>." --job <jobId>`.
    It clicks the on-page "Track your application status" link (it goes to
@@ -205,9 +220,23 @@ submissions, never an attempt that didn't go through.
      and already tomorrow in Eastern time late at night. It must be the
      applicant's Eastern date of the application (`todayThere` is today in
      Eastern time). If it's wrong, find that date field with `scan` and `fill`
-     it as MM/DD/YYYY, adding `--tab applicationsx.aspx --job <jobId> --followup mwe-record`
-     so step 3's review shows it. Click "Today" only on a BLANK date: on a filled
-     one it clears it.
+     it, adding `--tab applicationsx.aspx --job <jobId> --followup mwe-record`
+     so step 3's review shows it. The date fields are Telerik RadDateInput
+     boxes (`..._txtApplyDate_dateInput` is what you see; the hidden
+     `..._txtApplyDate` holds the value that is saved). `pw.js fill "#<id>_dateInput" "MM/DD/YYYY"`
+     types the date with real key presses and Tab, and the result's `committed`
+     is the hidden input's value (ISO, e.g. `2026-12-01`): check it matches.
+     A plain value change used to leave the hidden value as it was (2026-11-30).
+   - **The date is the Eastern date the employer application was SUBMITTED,**
+     not the day Apply was clicked on MWE. A late-night application can cross
+     midnight (submitted at 00:30 is the next day): use the date on the
+     employer's confirmation.
+   - **The "Today" link sets the date to today. It does not clear a filled
+     date.** Observed once, 2026-11-30: clicking "Today" next to a filled date
+     changed it to 2026-12-01. This contradicts the earlier note that it clears
+     the date; that note was wrong or the behavior changed, so don't rely on
+     either: click "Today" only on a BLANK date, and read the date back with
+     `scan` after any click. (Observed once; recheck on the next run.)
    - Leave Interest level "Interested" and the later status rows (interviews,
      hired) blank.
    - **Stop `wrong-page` at the `expectUrl` step:** the "Track your application
@@ -234,7 +263,12 @@ submissions, never an attempt that didn't go through.
       through the gate. Save is a postback and may report a timeout even when it
       worked: confirm the URL went from `applicationsx.aspx` back to
       `jobdetails.aspx`. To double-check, click "Track your application status"
-      again, read the saved values, and leave with Cancel.
+      again and read the saved values. Leave the form with
+      `pw.js clickAccept "<cancel selector>"` on Cancel, which accepts the
+      confirm() it raises, or don't cancel at all: nothing is saved until Save.
+      Don't click Cancel with `clickSelector`: the confirm() fires after pw.js
+      exits, leaves the tab blocked, and on 2026-11-30 the page then failed with
+      `ERR_HTTP2_PROTOCOL_ERROR`.
 4. Run `node scripts/jobs.js followup <jobId> mwe-record done --note "recorded MM/DD/YYYY, Using MWE Website"`.
    - If it can't be recorded (no MWE job to record against, or interest won't
      register), run `followup <jobId> mwe-record not-possible --note "<why>"` and

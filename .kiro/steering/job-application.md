@@ -61,7 +61,8 @@ or `clickReal`.
 2. Show the applicant exactly what will be submitted: run
    `node scripts/jobs.js review <jobId>` and give them its output **word for
    word** (it lists every answer `pw.js` recorded, what needs their OK, and the
-   screenshot path). Don't paraphrase it or substitute your own summary.
+   screenshot path). It shows the latest value per field, so it reflects what will
+   be submitted; add `--history` to see every attempt. Don't paraphrase it or substitute your own summary.
 3. Record their decision under the submit policy (`policies.submit`):
    - `approve-each`: wait for the applicant's OK, then
      `node scripts/jobs.js approve <jobId> --note "<what they said>"`.
@@ -122,7 +123,10 @@ blindly re-clicking "Continue" into a validation error it couldn't see.
    clicks a button, or overwrites a differing prefilled value. It leaves consents,
    signatures, references, essays, contact fields about someone else (employer,
    supervisor, emergency contact, a previous address), a second address line, and
-   anything a tripwire refuses. It needs the job
+   anything a tripwire refuses. A phone country code, extension or type is not
+   the phone number and is left; a prefilled number in another format counts as
+   equal. Workday button dropdowns are reported in `left` (with their id), not
+   answered. It needs the job
    to be `applying:*` (set it first, else stop `no-application`). Every value it
    fills goes to the per-job answers log that STEP 4 reviews.
 3. Decide the fields it `left` from the sources (never fabricate), then fill them:
@@ -134,13 +138,17 @@ blindly re-clicking "Continue" into a validation error it couldn't see.
      board (the part after `<board>:`) and the page, e.g.
      `plans/adc47613790761af-page2.json`, so `applicant.js cleanup` can find it.
      Then run `fillPlan <file>`. The plan file avoids shell-quoting page text, and
-     `fillPlan` refuses a wrong host or a changed page.
+     `fillPlan` refuses a wrong host or a changed page. The path is relative to
+     the applicant folder or the repo root.
    - One at a time: the smallest primitive with `--source "<where the value came
-     from>"`: `fill`, `selectRadio "<question>" "<option>"`, `selectOption`,
+     from>"`: `fill` (its first argument is a label regex, or `#id` / `[attr]` /
+     `css:<selector>` to pick one of several fields with the same label),
+     `selectRadio "<question>" "<option>"`, `selectOption`,
      `check`/`uncheck`, `comboPickReal`, `clickSelector`; `fillPrivate` for a
      `private.js` value (F8.5); `fillSecret` for a password (F8). Use `clickReal
      "<css>"` when a click must open a new tab or popup, or a widget ignores
      `clickSelector`.
+   - An unknown `--flag` on any `pw.js` action is an error and nothing is done.
    - With several tabs open, add `--tab "<part of the URL>"` to every call (else
      stop `choose-tab`); `keepOnly "<url part>"` closes the others.
    - These actions refuse a final Submit, an AI-use attestation, an EEO

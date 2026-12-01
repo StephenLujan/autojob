@@ -13,8 +13,9 @@ The filling rules in `job-application.md` apply here too.
   Identify) → Review. "Save and Continue" advances, and required-field
   validation fires on that click.
 - **"Use My Last Application"** appears on a second application at the same
-  tenant. It carries over the early steps; question answers may still need
-  re-entering.
+  tenant. It carries over My Information and My Experience (including the
+  months typed into the work-history dates), but the questions on Application
+  Questions and Voluntary Disclosures must be answered again.
 - **The resume parser garbles work history.** Expect extra blocks, a bogus
   employer, misaligned titles, and blank required fields. Fix:
   1. Delete bogus or duplicate blocks with each block's trash icon, working
@@ -27,10 +28,32 @@ The filling rules in `job-application.md` apply here too.
   This cleanup is expected; do it without stopping.
 - **Dropdowns** are custom button + listbox widgets: `comboPickReal` or
   `clickSelector` to open, then click the option. A few are real `<select>`s;
-  use `selectOption` for those.
-- **"How did you hear"** is a hierarchical picker. Open the job-board group,
-  then the leaf that names the real source (the board the job came from) or the
-  nearest job-board leaf.
+  use `selectOption` for those. The Application Questions and Voluntary
+  Disclosures dropdowns are buttons (ids like `primaryQuestionnaire--<hex>`,
+  `personalInfoUS--gender`, `personalInfoUS--hispanicOrLatino`,
+  `personalInfoUS--veteranStatus`, aria-label "<question> Select One Required").
+  `fillKnown` does not answer them; it lists each in `left` with its question
+  and id. Answer with `comboPickReal "#<id>" "<option>"`. Options match the exact
+  text, else a whole word, so "Male" never picks "Female".
+- **My Information phone:** `fillKnown` fills only "Phone Number". "Country Phone
+  Code" (a multiselect that already shows "United States of America (+1)") and
+  "Phone Extension" are left. A prefilled number in another format, such as
+  "(555) 555-0142", counts as the same number.
+- **Several blocks share a label** (every work-history block has "Job Title*"):
+  `fill "#<field id>" "<value>"` targets one field, or use `fillPlan` with `{ id }`.
+- **"How did you hear"** ("How Did You Hear About Us?", id `source--source`) is a
+  hierarchical picker. Open the job-board group, then the leaf that names the
+  real source (the board the job came from) or the nearest job-board leaf. At T.
+  Rowe Price there is no MWE or Maryland option; "Other" in the Job Board group
+  was used (2026-11-30).
+  - `listOptions` shows only the rendered (virtualized) part of a long submenu;
+    an option you can't see may exist further down. Scroll or type to filter.
+  - `comboPickReal` lists the actual selection in `selected` (the pills, ids
+    `pill-<id>`) and is not ok when the pills show a different option than the
+    one asked for, or when typing found no matching option. It no longer presses
+    Enter blindly (that once picked "Indeed"). Check `selected` after every pick.
+  - To remove a wrong pill:
+    `clickSelector "#pill-<id> [data-automation-id='DELETE_charm']"`.
 - **Application questions:** answer from `profile.answers`; ask for anything not
   there, then save it (rule F9). Typical ones: worked here before, relatives at
   the company, non-compete, government employment, sponsorship, 18+.
