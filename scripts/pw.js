@@ -55,6 +55,8 @@
  *   node scripts/pw.js screenshot --review <jobId> [--followup <id>]   review-<job>.png for the applicant to see
  *   node scripts/pw.js session <board>                      open the board's account page; report signed in or not,
  *                                                       and (signed in) layout { ok, missing } from the board's healthCheck
+ *   node scripts/pw.js session <board> --here               check the sign-in on the open page WITHOUT navigating
+ *                                                       (no page load); adds the board's pageState (MWEJobs: trackLink)
  *   node scripts/pw.js search <board> "<title>" ["<location>"]   open a results page (radius from profile);
  *                                                       form-based boards run their search action (MWEJobs) or open the form
  *   node scripts/pw.js boardAction <board> <name> [args...] run a named action from the board module: in-page
@@ -166,7 +168,7 @@ for (let i = 0; i < argv.length; i++) {
 const [action, arg1, arg2] = argv;
 
 // Flags an action takes itself (the global flags are removed from argv above).
-const ACTION_FLAGS = { screenshot: ['--review'], submit: ['--css'], advance: ['--css'], saveFixture: ['--board'], fillPrivate: ['--format'] };
+const ACTION_FLAGS = { session: ['--here'], screenshot: ['--review'], submit: ['--css'], advance: ['--css'], saveFixture: ['--board'], fillPrivate: ['--format'] };
 /** The first --flag in an action's arguments that the action does not take, or null. */
 function unknownFlag(act, args) {
   const ok = ACTION_FLAGS[act] || [];
@@ -1141,6 +1143,31 @@ async function main() {
       const sessionId = arg1 || Boards.enabledIds(ctx.profile)[0];
       if (!sessionId) throw new Error('no browser board is configured in profile.search.boards; feed boards are fetched with scripts/fetch_feeds.js');
       const board = Boards.getBrowser(sessionId);
+      if (argv.includes('--here')) {
+        // Check the sign-in on the page that is open now, without loading anything (no page
+        // budget, and the page, e.g. an MWEJobs job page kept open during an employer
+        // application, stays where it is).
+        const hereUrl = safeUrl(page);
+        let host = '';
+        try { host = new URL(hereUrl).hostname; } catch {}
+        if (!board.hosts.some(h => host === h || host.endsWith(`.${h}`))) {
+          result = { ok:false, error:`the current tab (${hereUrl.slice(0, 120)}) is not a ${board.name} page; add --tab ${board.hosts[0]}`, board: board.id };
+          break;
+        }
+        const hereText = await bodyText(page);
+        const hereWall = await wallStop(board, page, hereText);
+        if (hereWall) { result = { ...hereWall, board: board.id, signedIn: false, url: hereUrl, here: true }; break; }
+        let hereSigned = !(board.signedOutUrl && board.signedOutUrl.test(hereUrl));
+        if (hereSigned && board.signedIn) {
+          const v = await page.evaluate(board.signedIn).catch(() => null);
+          if (v === false) hereSigned = false;
+        }
+        const state = board.pageState ? await page.evaluate(board.pageState).catch(() => null) : null;
+        result = { ok:true, board: board.id, signedIn: hereSigned, blocked: false, url: hereUrl, here: true,
+          ...(state ? { pageState: state } : {}),
+          ...(!hereSigned ? { hint: `Not signed in. Signing in leaves this page; see board-${board.id}.md.` } : {}) };
+        break;
+      }
       const turn = await navTurn(board);
       if (!turn.ok) { result = turn; break; }
       await page.goto(board.accountUrl, { waitUntil:'domcontentloaded', timeout:30000 });

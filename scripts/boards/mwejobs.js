@@ -33,11 +33,23 @@ module.exports = {
   // Signed-in pages show the applicant's name and email/username (2026-11-26 fixtures),
   // so `pw.js session` reports identity { nameFound, emailFound } and start.js checks it.
   showsIdentity: true,
+  // `pw.js session mwejobs --here` reports this for the open page. On a job page the
+  // "Track your application status" link shows that the session is live and interest is
+  // registered (2026-11-30: a dropped session still showed "Sign Out" and no "Sign In", so
+  // `signedIn` alone said true).
+  pageState: () => ({
+    jobPage: /jobdetails\.aspx/i.test(location.href),
+    // Same elements and text test as the clickText step recordApplication uses.
+    trackLink: Array.from(document.querySelectorAll('a, button, [role="button"]'))
+      .filter(e => e.offsetParent !== null || e.getClientRects().length)
+      .some(e => /track your application status/i.test((e.innerText || e.textContent || '').replace(/\s+/g, ' '))),
+  }),
 
   searchUrl: null,
   // MWE job URLs come only from a results card ("View Full Details"): there is
-  // no URL built from the id alone. The card's link is durable, though (it works
-  // in a new session and signed out), and extractCards stores it as job.url.
+  // no URL built from the id alone. The card's link is NOT durable (2026-11-30): it
+  // stops working later, so extractCards stores it as job.url only as a hint; re-find
+  // a job by searching its exact title and city (board-mwejobs.md).
   jobUrl: () => null,
 
   nextPageSelector: 'a[id^="nextPage"][id$="_cardList"]',

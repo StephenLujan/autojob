@@ -51,8 +51,13 @@ neither matches the profile.
 **The session drops to guest silently** every ~10–15 minutes and after any
 time-out bounce, even while a "Sign Out" link still shows.
 - How to tell: `session mwejobs` says `signedIn: false`, or Apply won't register
-  interest.
+  interest. On a job page, a missing "Track your application status" link
+  (`pageState.trackLink: false` from `session mwejobs --here`) is the surer sign.
 - What to do: sign in again and carry on. Several re-logins per session is normal.
+- **`session mwejobs` (without `--here`) NAVIGATES** the MWE tab to the search
+  form. Never run it while a job page you still need is open; use
+  `pw.js --tab mwejobs.maryland.gov session mwejobs --here`, which checks the open
+  page without loading anything.
 
 Searching works as a guest. Registering interest (Apply) and recording an
 application need a signed-in session.
@@ -161,8 +166,27 @@ What to expect:
   `pw.js search mwejobs "<exact title>" "<city>, <state>"` (for example
   "Owings Mills, MD"), then click "View Full Details" inside that job's card
   `#JCard_<id>`. Once interest registered, the card shows "Applied <date time>",
-  and `recordApplication` works from the job page that opens, even when the job
-  page's text showed no "Track your application status" link.
+  and `recordApplication` works from the job page that opens. (`pw.js read`
+  output can be cut short before the Track link; check it with
+  `session mwejobs --here`, not by searching `read` text.)
+
+## Keep the MWE job page open while applying (the default routine)
+
+Job links aren't durable, and every submitted application needs the `mwe-record`
+follow-up from the job page. So:
+1. Open the job from its result card and click Apply (below). The employer site
+   opens in a new tab; the MWE job page stays open in its own tab.
+2. Do the whole employer application in the employer's tab (`--tab <its host>`).
+   Don't touch the MWE tab: no `goto`, no `session mwejobs` without `--here`, no
+   `keepOnly` that would close it.
+3. After the Submit is confirmed and `jobs.js set <jobId> applied` is done, close
+   the employer tab (`pw.js keepOnly mwejobs`) and run
+   `pw.js --tab mwejobs.maryland.gov session mwejobs --here`.
+   - `signedIn: true` and `pageState.trackLink: true`: run `recordApplication`
+     right there (After applying, step 2).
+   - Otherwise the session dropped (likely after 10–15 minutes on the employer
+     site). Sign in again (that leaves the job page), then re-find the job by
+     search as described above, and record from the page that opens.
 
 ## Apply (MWE hands off to the source site)
 
@@ -177,7 +201,7 @@ Sign in first.
    This registers interest and opens the source site in a NEW TAB (`newTabs` in
    the output). Work in that tab with `--tab "<part of its URL>"`, e.g.
    `--tab icims.com`. (Confirmed 2026-11-25.)
-   - Nothing opened: check `session mwejobs` (dropped to guest?) and the
+   - Nothing opened: check `session mwejobs --here` (dropped to guest?) and the
      "Multiple Browser Sessions Open" problem above, then try once more.
    - `pw.js boardAction mwejobs applyHere` (the old same-tab postback trick) is
      a fallback only. On 2026-11-25 it sent the postback but nothing happened.
@@ -203,8 +227,11 @@ work-search record. `jobs.js` adds this follow-up when the job is marked
 `applied`, and `jobs.js next` keeps serving it until it's done. Only record real
 submissions, never an attempt that didn't go through.
 
-1. Make sure you're signed in (`pw.js boardAction mwejobs signIn` if needed).
-   Open the job page by re-finding it by searching its exact title and employer
+1. If the job page is still open from the Apply step, check it with
+   `pw.js --tab mwejobs.maryland.gov session mwejobs --here` and record from it
+   when `signedIn` and `pageState.trackLink` are both true ("Keep the MWE job page
+   open while applying"). Otherwise sign in (`pw.js boardAction mwejobs signIn`)
+   and re-find the job by searching its exact title with its city and state
    (stored URLs are not durable; `pw.js goto "<job url>"` is only worth one try).
 2. Fill the record form:
    `pw.js --tab mwejobs.maryland.gov boardAction mwejobs recordApplication "Applied online via <ATS URL>, <role>, <YYYY-MM-DD>." --job <jobId>`.
