@@ -61,6 +61,18 @@ test('a board whose jobUrl() is null (MWEJobs) is skipped and counted in every s
   }
 });
 
+test('a job that redirected to another job is skipped and counted, except when named by id', () => {
+  const moved = { ...browserJob, redirectedTo: 'indeed:999' };
+  for (const o of [{}, { all: true }]) {
+    const r = selectTargets([moved, strictJob], o);
+    assert.deepEqual(ids(r), ['indeed:222'], JSON.stringify(o));
+    assert.equal(r.skippedRedirected, 1, JSON.stringify(o));
+  }
+  const byId = selectTargets([moved], { ids: ['indeed:111'] });
+  assert.deepEqual(ids(byId), ['indeed:111']);
+  assert.equal(byId.skippedRedirected, 0);
+});
+
 test('explicit ids are visited in the order given; unknown and repeated ids are ignored', () => {
   const r = selectTargets(jobs, { ids: ['indeed:222', 'indeed:999', 'indeed:111', 'indeed:222'] });
   assert.deepEqual(ids(r), ['indeed:222', 'indeed:111']);

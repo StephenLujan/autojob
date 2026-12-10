@@ -4,7 +4,8 @@
  *
  *   node scripts/screen_jobs.js            screen jobs with status "new" that haven't been screened
  *   node scripts/screen_jobs.js --all      re-screen every open job
- *   node scripts/screen_jobs.js --skip     also set jobs a filter flagged to "skipped"
+ *   node scripts/screen_jobs.js --skip     also set "new" jobs a filter flagged on card or feed text to "skipped"
+ *                                          (a flag on saved page text is listed for a person to check, never skipped)
  *   node scripts/screen_jobs.js <jobId>... screen only these
  *
  * Writes job.screen = { <filterId>: { verdict, evidence, hash } } and prints, per filter,
@@ -40,20 +41,27 @@ function main() {
   S.saveJobs(ctx.paths, jobs);
 
   const fids = filters.map(f => f.id);
-  const picks = Screening.applySkips(ctx.paths, jobs, S.uniqueJobs(jobs).filter(j => targets.some(t => t.jobId === j.jobId)), filters, { skip: doSkip });
+  const screened = S.uniqueJobs(jobs).filter(j => targets.some(t => t.jobId === j.jobId));
+  const held = Screening.selectHeld(screened, fids);
+  const picks = Screening.applySkips(ctx.paths, jobs, screened, filters, { skip: doSkip });
+  const skippedNow = new Set(doSkip ? picks.map(p => p.jobId) : []);
 
   console.log(`Applicant ${ctx.id}: screened ${targets.length} job(s) with ${fids.join(', ')}.`);
-  const screened = S.uniqueJobs(jobs).filter(j => targets.some(t => t.jobId === j.jobId));
   for (const f of filters) {
     console.log(`\n=== ${f.name} (${f.id}) ===`);
     for (const line of Screening.verdictSummary(f, screened)) console.log(line);
     for (const job of screened) {
       const v = job.screen && job.screen[f.id];
       if (!v || v.verdict !== 'flagged') continue;
-      console.log(`  [flagged] ${job.title} @ ${job.company} | ${job.location} | ${job.jobId} | ${(v.evidence || []).map(e => `"${e.quote}"`).join('; ')}`);
+      // [skipped]: --skip set it skipped in this run; [flagged]: it is still open.
+      console.log(`  [${skippedNow.has(job.jobId) ? 'skipped' : 'flagged'}] ${job.title} @ ${job.company} | ${job.location} | ${job.jobId} | ${(v.evidence || []).map(e => `"${e.quote}"`).join('; ')}`);
     }
   }
   if (picks.length) console.log(doSkip ? `\nSkipped ${picks.length} flagged job(s).` : `\n${picks.length} flagged job(s) still new; run with --skip to mark them skipped.`);
+  if (held.length) {
+    console.log(`\n${held.length} job(s) flagged on saved page text stay new, also with --skip: ${held.map(p => p.jobId).join(', ')}.`);
+    console.log(`For each one, open its saved text (applicants/${ctx.id}/jobs/text/) and check the quote. Skip it only if the quote holds: node scripts/jobs.js set <jobId> skipped --note "<filter>: <quote>".`);
+  }
   console.log(`\nNext: ${NEXT} (mark obvious misfits skipped)`);
 }
 

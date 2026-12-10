@@ -32,7 +32,8 @@
  * Writes the posting text, job.applyType, job.resolvedAddress and
  * job.addressResolved (true, or false when the page has no street address).
  * When the board's nativeIdFromUrl maps the final URL to another job (a
- * redirect), no text or apply type is saved; the address is written as usual.
+ * redirect), nothing about the page is saved; job.redirectedTo records the
+ * other job, and the default and --all scopes don't load it again (ids still do).
  * Expired listings get status "expired". Jobs behind an anti-bot wall are left
  * untouched so the next run retries them. A page that fails to load is counted
  * as an error, apart from "no street address", and is tried again next run.
@@ -90,16 +91,17 @@ function parseArgs(argv) {
 
 /**
  * Pure scope selection. opts: { all, board, ids, limit, hasText(job) }.
- * Returns { targets, fromText, skippedFeedJobs, skippedNoJobUrl, overLimit }.
+ * Returns { targets, fromText, skippedFeedJobs, skippedNoJobUrl, skippedRedirected, overLimit }.
  * targets: pages to visit (ids in the order given), at most `limit`. fromText: jobs
  * whose address is read from their saved text, never loaded. Feed jobs and jobs from
- * boards that can't rebuild a job URL are never targets, even with all/ids.
+ * boards that can't rebuild a job URL are never targets, even with all/ids. A job
+ * whose page redirected to another job (redirectedTo) is a target only by id.
  */
 function selectTargets(jobs, opts = {}) {
   const { all = false, board = null, ids = [], limit = null, hasText = () => false } = opts;
   const candidates = ids.length ? [...new Set(ids)].map(id => jobs.find(j => j.jobId === id)).filter(Boolean) : jobs;
   const targets = [], fromText = [];
-  let skippedFeedJobs = 0, skippedNoJobUrl = 0;
+  let skippedFeedJobs = 0, skippedNoJobUrl = 0, skippedRedirected = 0;
   for (const j of candidates) {
     if (!ids.length) {
       if (board && j.board !== board) continue;
@@ -113,10 +115,11 @@ function selectTargets(jobs, opts = {}) {
       if (all || ids.length || j.addressResolved === undefined) fromText.push(j);
       continue;
     }
+    if (j.redirectedTo && !ids.length) { skippedRedirected++; continue; }
     targets.push(j);
   }
   const overLimit = limit ? Math.max(0, targets.length - limit) : 0;
-  return { targets: limit ? targets.slice(0, limit) : targets, fromText, skippedFeedJobs, skippedNoJobUrl, overLimit };
+  return { targets: limit ? targets.slice(0, limit) : targets, fromText, skippedFeedJobs, skippedNoJobUrl, skippedRedirected, overLimit };
 }
 
 async function main() {
@@ -130,16 +133,18 @@ async function main() {
 
   if (opts.board) Boards.get(opts.board); // fail fast on a typo
   const hasText = j => !!PostingText.get(ctx.paths, jobs, j.jobId);
-  const { targets, fromText, skippedFeedJobs, skippedNoJobUrl, overLimit } = selectTargets(S.uniqueJobs(jobs), { ...opts, hasText });
+  const { targets, fromText, skippedFeedJobs, skippedNoJobUrl, skippedRedirected, overLimit } = selectTargets(S.uniqueJobs(jobs), { ...opts, hasText });
   const feedNote = 'a feed job\'s address comes from its description or from check_commute.js --set-address';
   const noUrlNote = 'these boards\' job links don\'t last and their pages show no street address; read those jobs from their result card, see the board doc';
+  const redirectNote = 'their job link opened another job on an earlier visit, so nothing was saved; name a job id to visit it again';
   if (skippedFeedJobs) console.log(`skippedFeedJobs: ${skippedFeedJobs} (${feedNote})`);
   if (skippedNoJobUrl) console.log(`skippedNoJobUrl: ${skippedNoJobUrl} (${noUrlNote})`);
+  if (skippedRedirected) console.log(`skippedRedirected: ${skippedRedirected} (${redirectNote})`);
 
   if (!targets.length && !fromText.length) { console.log('No job pages to visit and no saved text to read.'); return; }
 
   console.log(`Applicant ${ctx.id}: ${targets.length} job page(s) to visit, ${fromText.length} job(s) to read from saved text...\n`);
-  let resolved = 0, missed = 0, errors = 0, blocked = 0, expired = 0, textSaved = 0, fromSaved = 0;
+  let resolved = 0, missed = 0, errors = 0, blocked = 0, expired = 0, textSaved = 0, fromSaved = 0, redirected = 0;
   // board id -> { name, why, leftForLater } for boards stopped this run (a wall, a pause
   // still running from an earlier wall, the batch-day stop, or the daily page budget).
   const stopped = new Map();
@@ -223,24 +228,30 @@ async function main() {
           continue;
         }
 
-        // A redirect to another job: its text and apply type would be about the wrong job.
+        // A redirect to another job: its text, apply type and address would be about the wrong job.
         const landed = typeof board.nativeIdFromUrl === 'function' ? board.nativeIdFromUrl(page.url()) : null;
         const otherJob = !!landed && `${board.id}:${landed}` !== job.jobId;
+        if (otherJob) {
+          // Recorded so the default and --all scopes don't load this page again on every run.
+          for (const j of jobs) if (j.jobId === job.jobId) j.redirectedTo = `${board.id}:${landed}`;
+          redirected++;
+          console.log(`→ redirected to another job (${board.id}:${landed}): nothing saved, not visited again unless named by id`);
+          S.saveJobs(ctx.paths, jobs);
+          continue;
+        }
+        for (const j of jobs) if (j.jobId === job.jobId) delete j.redirectedTo; // its own page loaded this time
         const notes = [];
-        if (otherJob) notes.push('redirected to another job: text not saved');
-        else {
-          try {
-            PostingText.save(ctx.paths, jobs, job.jobId, text, 'pw-read');
-            textSaved++;
-            notes.push('text saved');
-          } catch (e) { notes.push(`text not saved: ${e.message}`); }
-          if (board.applyType) {
-            if (board.applyControlSelector) await page.waitForSelector(board.applyControlSelector, { timeout: 8000 }).catch(() => {});
-            const at = await page.evaluate(board.applyType).catch(() => null);
-            if (at && at.type) {
-              for (const j of jobs) if (j.jobId === job.jobId) j.applyType = at.type;
-              notes.push(`apply: ${at.type}`);
-            }
+        try {
+          PostingText.save(ctx.paths, jobs, job.jobId, text, 'pw-read');
+          textSaved++;
+          notes.push('text saved');
+        } catch (e) { notes.push(`text not saved: ${e.message}`); }
+        if (board.applyType) {
+          if (board.applyControlSelector) await page.waitForSelector(board.applyControlSelector, { timeout: 8000 }).catch(() => {});
+          const at = await page.evaluate(board.applyType).catch(() => null);
+          if (at && at.type) {
+            for (const j of jobs) if (j.jobId === job.jobId) j.applyType = at.type;
+            notes.push(`apply: ${at.type}`);
           }
         }
 
@@ -264,10 +275,12 @@ async function main() {
   console.log(`  — no street address found: ${missed}`);
   if (errors) console.log(`  ? errors (not loaded; tried again next run): ${errors}`);
   if (expired) console.log(`  ✗ expired: ${expired}`);
+  if (redirected) console.log(`  → redirected to another job (nothing saved; not visited again unless named by id): ${redirected}`);
   if (textSaved) console.log(`  page text saved: ${textSaved}`);
   if (fromSaved) console.log(`  from saved text (no page load): ${fromSaved}`);
   if (skippedFeedJobs) console.log(`  skippedFeedJobs: ${skippedFeedJobs} (${feedNote})`);
   if (skippedNoJobUrl) console.log(`  skippedNoJobUrl: ${skippedNoJobUrl} (${noUrlNote})`);
+  if (skippedRedirected) console.log(`  skippedRedirected: ${skippedRedirected} (${redirectNote})`);
   if (overLimit) console.log(`  left for the next batch (--limit): ${overLimit}`);
   if (blocked) console.log(`  ⚠ blocked by an anti-bot wall: ${blocked}`);
   for (const s of stopped.values()) console.log(`  Stopped ${s.name}${s.why}; ${s.leftForLater} job(s) left for a later run.`);

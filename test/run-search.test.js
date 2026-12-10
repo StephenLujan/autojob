@@ -23,7 +23,7 @@ test('planSteps: all five in order, each a script with its arguments', () => {
 
 test('planSteps skips steps that do not apply', () => {
   assert.deepEqual(names(R.planSteps({ search: {}, commute: { mode: 'TRANSIT' } }, KEY)), ['feeds(skip)', 'screen(skip)', 'addresses', 'rescreen(skip)', 'commute']);
-  assert.deepEqual(names(R.planSteps({ ...full, commute: { mode: 'OFF' } }, KEY)), ['feeds', 'screen', 'addresses(skip)', 'rescreen', 'commute(skip)'], 'rescreen does not depend on the commute mode');
+  assert.deepEqual(names(R.planSteps({ ...full, commute: { mode: 'OFF' } }, KEY)), ['feeds', 'screen', 'addresses', 'rescreen', 'commute(skip)'], 'only the commute step depends on the commute mode: the visit saves the text later steps read');
   const noKey = R.planSteps(full, {});
   assert.deepEqual(names(noKey), ['feeds', 'screen', 'addresses', 'rescreen', 'commute(skip)']);
   assert.match(noKey.steps.find(s => s.step === 'commute').skip, /GOOGLE_MAPS_API_KEY/);
@@ -54,6 +54,13 @@ test('runSteps lists the jobs the rescreen step flagged, without skipping them',
   const i = r.results.findIndex(x => x.step === 'rescreen');
   assert.deepEqual(r.results[i].flagged, ['clearance: Dev @ Acme | Laurel, MD | indeed:1 | "active TS/SCI"']);
   assert.match(r.results[i].summary, /not skipped/);
+});
+
+test('runSteps lists the screen step\'s flags left open (saved page text), not the jobs it skipped', () => {
+  const stdout = '=== Clearance (clearance) ===\n  2 flagged, 0 unverified, 0 clear.\n  [skipped] A @ X | Laurel, MD | indeed:1 | "TS/SCI"\n  [flagged] B @ Y | Laurel, MD | indeed:2 | "day one"\n\nSkipped 1 flagged job(s).\n\n1 job(s) flagged on saved page text stay new, also with --skip: indeed:2.\n';
+  const r = R.runSteps(R.planSteps(full, KEY, 'screen').steps, () => ({ status: 0, stdout }));
+  assert.deepEqual(r.results[0].flagged, ['clearance: B @ Y | Laurel, MD | indeed:2 | "day one"']);
+  assert.match(r.results[0].summary, /not skipped/);
 });
 
 test('flaggedLines: each [flagged] line under its filter id; other lines ignored', () => {

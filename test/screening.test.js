@@ -30,11 +30,11 @@ function setup() {
 const filters = [clearance];
 const statusOnDisk = (paths, id) => JSON.parse(fs.readFileSync(paths.jobs, 'utf8')).find(j => j.jobId === id).status;
 
-test('--skip marks only the flagged job as skipped', () => {
+test('--skip marks only the flagged job as skipped (feed text)', () => {
   const { paths, jobs } = setup();
   try {
-    PT.save(paths, jobs, 'indeed:flagged1', FLAGGED_TEXT, 'manual');
-    PT.save(paths, jobs, 'indeed:clear1', CLEAR_TEXT, 'manual');
+    PT.save(paths, jobs, 'indeed:flagged1', FLAGGED_TEXT, 'feed');
+    PT.save(paths, jobs, 'indeed:clear1', CLEAR_TEXT, 'feed');
     for (const t of Screening.selectTargets(paths, jobs, filters, {})) Screening.screenJob(paths, jobs, t, filters, () => ({}));
 
     const targets = Screening.selectTargets(paths, jobs, filters, { all: true });
@@ -47,6 +47,28 @@ test('--skip marks only the flagged job as skipped', () => {
     assert.strictEqual(statusOnDisk(paths, 'indeed:flagged1'), 'skipped');
     assert.strictEqual(statusOnDisk(paths, 'indeed:clear1'), 'new');
   } finally { fs.rmSync(paths.dir, { recursive: true, force: true }); }
+});
+
+test('--skip never skips a flag on saved page text (pw-read, manual); selectHeld lists it', () => {
+  for (const source of ['pw-read', 'manual']) {
+    const { paths, jobs } = setup();
+    try {
+      // Card screen first (no text yet), then a visit saves the page text, then a card screen with --skip.
+      const card = Screening.selectTargets(paths, jobs, filters, {});
+      for (const t of card) Screening.screenJob(paths, jobs, t, filters, () => ({}));
+      assert.notStrictEqual(jobs.find(j => j.jobId === 'indeed:flagged1').screen.clearance.verdict, 'flagged', 'card text alone does not flag');
+      PT.save(paths, jobs, 'indeed:flagged1', FLAGGED_TEXT, source);
+
+      const targets = Screening.selectTargets(paths, jobs, filters, {});
+      assert.deepStrictEqual(targets.map(t => t.jobId), ['indeed:flagged1'], 'new text means a re-screen');
+      for (const t of targets) Screening.screenJob(paths, jobs, t, filters, () => ({}));
+      assert.strictEqual(jobs.find(j => j.jobId === 'indeed:flagged1').screen.clearance.verdict, 'flagged');
+
+      assert.deepStrictEqual(Screening.applySkips(paths, jobs, targets, filters, { skip: true }), [], source);
+      assert.strictEqual(S.statusOf(jobs.find(j => j.jobId === 'indeed:flagged1')), 'new', source);
+      assert.deepStrictEqual(Screening.selectHeld(targets, ['clearance']).map(p => p.jobId), ['indeed:flagged1'], source);
+    } finally { fs.rmSync(paths.dir, { recursive: true, force: true }); }
+  }
 });
 
 test('a job with a commute object keeps it unchanged after a text save and a screening run', () => {

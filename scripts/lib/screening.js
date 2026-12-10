@@ -69,16 +69,24 @@ function verifyVerdict(filterId, job, scannedText, verdict) {
 }
 
 /**
- * Jobs (one per jobId) with status `new` that any of `filterIds` flagged, with
- * the first flagging filter and its first quote, for the skip note.
- * Returns [{ jobId, filterId, quote }] in the order of `targets`.
+ * May --skip act on this stored verdict? Only when it was made on card text
+ * (hash null) or on feed text. A flag on saved page text (pw-read, manual) is
+ * for a person to check, so --skip never acts on it.
  */
-function selectSkips(targets, filterIds) {
+function autoSkippable(job, entry) {
+  if (!entry || entry.hash == null) return true;
+  const meta = job.postingText || {};
+  return meta.source === 'feed' && meta.hash === entry.hash;
+}
+
+// `new` jobs (one per jobId) flagged by any of `filterIds` on input that is (or isn't) autoSkippable.
+function flaggedNew(targets, filterIds, skippable) {
   const picks = [];
   const seen = new Set();
   for (const job of targets) {
     if (seen.has(job.jobId) || S.statusOf(job) !== 'new') continue;
-    const filterId = filterIds.find(id => job.screen && job.screen[id] && job.screen[id].verdict === 'flagged');
+    const filterId = filterIds.find(id => job.screen && job.screen[id] && job.screen[id].verdict === 'flagged' &&
+      autoSkippable(job, job.screen[id]) === skippable);
     if (!filterId) continue;
     seen.add(job.jobId);
     const ev = job.screen[filterId].evidence || [];
@@ -88,7 +96,26 @@ function selectSkips(targets, filterIds) {
 }
 
 /**
- * Skip mode. Picks `new` jobs among `targets` that any filter flagged. With
+ * Jobs (one per jobId) with status `new` that any of `filterIds` flagged on card
+ * or feed text, with the first flagging filter and its first quote, for the skip note.
+ * Returns [{ jobId, filterId, quote }] in the order of `targets`.
+ */
+function selectSkips(targets, filterIds) {
+  return flaggedNew(targets, filterIds, true);
+}
+
+/**
+ * Jobs with status `new` flagged only on saved page text: --skip leaves them
+ * `new` for a person to check the quote. Same shape as selectSkips.
+ */
+function selectHeld(targets, filterIds) {
+  const skips = new Set(selectSkips(targets, filterIds).map(p => p.jobId));
+  return flaggedNew(targets, filterIds, false).filter(p => !skips.has(p.jobId));
+}
+
+/**
+ * Skip mode. Picks `new` jobs among `targets` that any filter flagged on card or
+ * feed text (selectSkips; a flag on saved page text is never picked). With
  * `skip` true, marks each skipped once via setStatus (the only status path) with
  * a note naming the filter and its first quote. Without it, changes nothing.
  * `filters` may be filter objects or ids. Returns [{ jobId, filterId, quote, note }].
@@ -153,4 +180,4 @@ function verdictSummary(filter, jobs) {
   return lines;
 }
 
-module.exports = { verdictSummary, screenJob, filterOptionsFor, selectTargets, cardTextFor, scannedInputFor, hasVerdict, needsRescreen, hasVerifiableQuote, verifyVerdict, selectSkips, applySkips };
+module.exports = { verdictSummary, screenJob, filterOptionsFor, selectTargets, cardTextFor, scannedInputFor, hasVerdict, needsRescreen, hasVerifiableQuote, verifyVerdict, autoSkippable, selectSkips, selectHeld, applySkips };

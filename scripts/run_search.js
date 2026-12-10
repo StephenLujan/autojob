@@ -3,8 +3,8 @@
  * and 2–5), one script after another:
  *
  *   feeds      node scripts/fetch_feeds.js            (only with profile.search.employers)
- *   screen     node scripts/screen_jobs.js --skip     (only with profile.search.filters)
- *   addresses  node scripts/resolve_addresses.js      (not when commute.mode is OFF)
+ *   screen     node scripts/screen_jobs.js --skip     (only with profile.search.filters; skips only flags on card or feed text)
+ *   addresses  node scripts/resolve_addresses.js      (the one visit per job page: text, apply type, address)
  *   rescreen   node scripts/screen_jobs.js            (only with profile.search.filters; full-text re-screen, never --skip)
  *   commute    node scripts/check_commute.js          (default scope, never --all; needs GOOGLE_MAPS_API_KEY)
  *
@@ -17,8 +17,10 @@
  * ends with next: node scripts/jobs.js list --status new.
  *
  * Prints { ok, applicant, steps: [{ step, status, summary, flagged? }], stoppedAt?,
- * personMustDo?, flaggedHint?, next }. steps[].flagged lists the jobs the rescreen
- * step flagged on the full posting text (not skipped); flaggedHint says how to check them.
+ * personMustDo?, flaggedHint?, next }. steps[].flagged lists the flagged jobs a
+ * screening step left open: every flag of the rescreen step, and the screen
+ * step's flags on saved page text (from a visit that ran before the rescreen
+ * step could). flaggedHint says how to check them.
  * Exit 0, 3 when a step stopped, 1 when a step failed.
  */
 const path = require('path');
@@ -27,7 +29,7 @@ const { spawnSync } = require('child_process');
 const ORDER = ['feeds', 'screen', 'addresses', 'rescreen', 'commute'];
 const SCRIPTS = {
   feeds: { script: 'fetch_feeds.js', args: [] },
-  screen: { script: 'screen_jobs.js', args: ['--skip'] },
+  screen: { script: 'screen_jobs.js', args: ['--skip'], listFlagged: true },
   addresses: { script: 'resolve_addresses.js', args: [] },
   rescreen: { script: 'screen_jobs.js', args: [], listFlagged: true },
   commute: { script: 'check_commute.js', args: [] },
@@ -48,10 +50,10 @@ function planSteps(profile = {}, env = {}, stepsArg) {
   }
   const search = profile.search || {};
   const commuteOff = (profile.commute || {}).mode === 'OFF';
+  // addresses always runs: it saves the text and apply type later steps read, also with commute OFF.
   const skipFor = {
     feeds: !(Array.isArray(search.employers) && search.employers.length) && 'no search.employers',
     screen: !(Array.isArray(search.filters) && search.filters.length) && 'no search.filters',
-    addresses: commuteOff && 'commute.mode is OFF',
     rescreen: !(Array.isArray(search.filters) && search.filters.length) && 'no search.filters',
     commute: commuteOff ? 'commute.mode is OFF'
       : !env.GOOGLE_MAPS_API_KEY && 'GOOGLE_MAPS_API_KEY is not set, so the commute check was skipped (applicant-setup.md has the Maps key steps)',

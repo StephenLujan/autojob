@@ -126,7 +126,7 @@ tracker and secrets.
 | `scripts/check_commute.js` | Google Routes commute check against the applicant's rules |
 | `scripts/verify_shortlist.js` | expired / board-apply / company-site re-check of jobs shortlisted more than 3 days ago; skips MWEJobs |
 | `scripts/extract_resume.js` | resume PDF to `resume_raw.txt` and `resume.md`; `--check` confirms resume.md has the resume's words and no others |
-| `scripts/screen_jobs.js` | run the applicant's opt-in screening filters over the full saved posting text of tracked jobs (card text only when none is saved); each filter gives a verdict (`clear`, `flagged`, `unverified`) with quoted evidence; `--skip` marks flagged `new` jobs `skipped` |
+| `scripts/screen_jobs.js` | run the applicant's opt-in screening filters over the full saved posting text of tracked jobs (card text only when none is saved); each filter gives a verdict (`clear`, `flagged`, `unverified`) with quoted evidence; `--skip` marks `new` jobs flagged on card or feed text `skipped` (a flag on saved page text is listed for a person to check, never skipped) |
 | `scripts/filters/<id>.js` | one module per screening filter (`_template.js` = interface), with the `hints` `screen_jobs.js` prints. Filters: `clearance`, `ai-training-gig`, `gig-marketplace`, `recruiter-spam` |
 | `scripts/lib/` | shared code (applicant resolution, job store, board and filter registries, address parsing, saved posting text in `postingtext.js`, resume cleanup and check) |
 | `scripts/lib/ats.js` | which employer application system (ATS) a URL is, and the one `ats-<id>.md` to read |

@@ -20,18 +20,24 @@ steps one after another: `fetch_feeds.js` (step 0), `screen_jobs.js --skip` on
 the card text (step 2), `resolve_addresses.js` (step 3), `screen_jobs.js` on the
 full text without `--skip` (step 4, step name `rescreen`) and `check_commute.js`
 in its default scope (step 5). It skips what the profile doesn't use (no
-`search.employers`, no `search.filters`, `commute.mode` `OFF`, no Maps key).
-Run it in two parts, so triage comes before any job page loads:
+`search.employers`, no `search.filters`; the commute step also when
+`commute.mode` is `OFF` or there is no Maps key).
+Run it in parts, so triage comes before any job page loads and the best jobs
+are visited first:
 - after the board searches of step 1: `--steps feeds,screen`;
-- then triage (step 2);
-- then `--steps addresses,rescreen,commute`.
+- then triage and rank (step 2);
+- then visit in ranked batches (step 3):
+  `node scripts/resolve_addresses.js <jobId> … --limit <N>` with the ids best
+  first, then `--steps rescreen,commute`, then step 6. Repeat until
+  `search.shortlistTarget` keepers are confirmed.
+- Only when one batch would cover every job left, `--steps
+  addresses,rescreen,commute` does the same visit in tracker order.
 
 A wall, a page budget or a busy browser stops it (exit 3) with the step and its
 `personMustDo`; tell the user, and later run the remaining steps with
 `--steps`, e.g. `--steps rescreen,commute`. It never judges misfits or flagged
 quotes: the `jobs.js list --status new` review in step 2 and the quote check in
-step 4 stay yours. For ranked batches (step 3), run `resolve_addresses.js`
-yourself, then `--steps rescreen,commute`.
+step 4 stay yours.
 
 0. **Employer feeds (optional discovery step).** If `profile.search.employers`
    is set, run `node scripts/fetch_feeds.js` before or alongside the board
@@ -81,8 +87,11 @@ yourself, then `--steps rescreen,commute`.
      `unverified` and `clear`, one hint per verdict saying what to do, and each
      flagged job with its quoted evidence. Before postings are read, filters
      see only the card text, so `unverified` is the best they can say. `--skip`
-     marks `flagged` jobs as skips. Step 4 runs the filters again on the full
-     posting text, without `--skip`.
+     marks jobs flagged on the card text (or a feed's text) as skips. Step 4
+     runs the filters again on the full posting text, without `--skip`. A job
+     flagged on saved page text (visited before step 4 could run, e.g. after a
+     wall) stays `new` even with `--skip`: the output names it, and you check
+     its quote as in step 4.
    - Then run `node scripts/jobs.js list --status new` and mark obvious misfits
      skipped with a reason, e.g.
      `node scripts/jobs.js set <jobId> skipped --note "needs CDL"`. Misfits include:
@@ -101,7 +110,8 @@ yourself, then `--steps rescreen,commute`.
    Fort Meade, Linthicum, Elkridge, Hanover, Columbia, Laurel and nearby) last.
    Most of them need a clearance, and step 4 usually drops them once their text
    is read.
-3. **Visit each job page once:** `node scripts/resolve_addresses.js`. It loads
+3. **Visit each job page once, in ranked batches:**
+   `node scripts/resolve_addresses.js <jobId> … --limit <N>` (below). It loads
    each job's page once, saves the full text
    (`applicants/<id>/jobs/text/<safeJobId>.txt`), records the apply type
    (`applyType`: `board-apply`, `company-site`, or `unclear`/`none` when the
@@ -118,7 +128,12 @@ yourself, then `--steps rescreen,commute`.
      batch (`node scripts/run_search.js --steps rescreen,commute`, then step 6).
      Visit the next batch until `search.shortlistTarget` keepers are confirmed,
      or all of them when no target is set. `run_search.js --steps addresses,…`
-     visits in tracker order with no limit.
+     visits in tracker order with no limit; use it only when one batch would
+     cover every job left.
+   - A job whose link opens a different job (a redirect) gets nothing saved,
+     records `redirectedTo`, and is not visited again unless you name its id
+     (reported as `skippedRedirected`). Like a job without saved text, it needs
+     `pw.js goto` and `read` in step 6 if it is a candidate.
    - **MWEJobs jobs are not visited** (reported as `skippedNoJobUrl`). Their
      stored job links stop working, and their pages never show a street
      address. Read an MWEJobs job from its result card, one job at a time
@@ -135,9 +150,8 @@ yourself, then `--steps rescreen,commute`.
      address", and are tried again on the next run. Jobs reported as "no street
      address on page" never benefit from a re-run; step 6 covers the keepers
      among those jobs.
-   - With `commute.mode` `OFF`, `run_search.js` skips this step. Run
-     `node scripts/resolve_addresses.js` yourself, because step 6 reads the text
-     it saves.
+   - This step runs with `commute.mode` `OFF` too, because steps 4 and 6 read
+     the text it saves.
 4. **Re-screen on the full text** (only with `search.filters`):
    `node scripts/screen_jobs.js`, without `--skip` (`run_search.js` step
    `rescreen`). Filters read the saved text and replace their card-only

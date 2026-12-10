@@ -21,7 +21,7 @@ saved, and stores `job.screen['<id>'] = { verdict, evidence, hash }`.
 | Verdict | Meaning | `--skip` |
 |---|---|---|
 | `clear` | the full posting text was scanned and nothing matched | keep |
-| `flagged` | the employer is denylisted, or the text has strong mill wording and no clear pay structure | marked `skipped` |
+| `flagged` | the employer is denylisted, or the text has strong mill wording and no clear pay structure | marked `skipped` when flagged on card or feed text; on saved page text it stays `new` for a person to check the quote |
 | `unverified` | not confirmed clear: the filter's own wording rule matched, mill wording came with a clear pay structure, or only card or truncated text was scanned | keep: read the posting |
 
 **Flagging rule.** A job is `flagged` only for (1) a denylisted employer

@@ -117,7 +117,16 @@ test('one visit saves the page text and apply type; saved text gives the address
   assert.equal(byId('testboard:2').resolvedAddress, '200 Oak Avenue, Baltimore, MD 21201');
   assert.equal(byId('testboard:3').postingText, undefined, 'no text saved after a redirect to another job');
   assert.equal(byId('testboard:3').applyType, undefined);
+  assert.equal(byId('testboard:3').resolvedAddress, undefined, 'no address from the other job');
+  assert.equal(byId('testboard:3').addressResolved, undefined);
+  assert.equal(byId('testboard:3').redirectedTo, 'testboard:1');
   assert.match(r.stdout, /from saved text \(no page load\): 1/);
+  assert.match(r.stdout, /redirected to another job .*: 1/);
+
+  const again = await H.runScript(repo.root, 'resolve_addresses.js');
+  assert.equal(again.status, 0, again.stdout + again.stderr);
+  assert.deepEqual(hits, ['/job/1', '/job/3', '/job/1'], 'the redirected job is not loaded again');
+  assert.match(again.stdout, /skippedRedirected: 1/);
 });
 
 test('after batchStopAfterWalls walls today the batch visit loads nothing, exit 3', { skip }, async t => {

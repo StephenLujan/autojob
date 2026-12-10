@@ -24,7 +24,7 @@ only the card text (`cardText`), and stores `job.screen.clearance =
 | Verdict | Meaning | `--skip` |
 |---|---|---|
 | `clear` | the full posting text was scanned and no clearance language was found | keep |
-| `flagged` | active or day-one clearance required ("active secret", "TS/SCI", "at time of hire", "required to start", ...) | marked `skipped` |
+| `flagged` | active or day-one clearance required ("active secret", "TS/SCI", "at time of hire", "required to start", ...) | marked `skipped` when flagged on card or feed text; on saved page text it stays `new` for a person to check the quote |
 | `unverified` | not confirmed clear, see below | keep: read the posting |
 
 `evidence` is a list of `{ quote, rule }` entries (plus `field` when the
