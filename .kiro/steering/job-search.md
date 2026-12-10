@@ -104,7 +104,8 @@ yourself, then `--steps rescreen,commute`.
 3. **Visit each job page once:** `node scripts/resolve_addresses.js`. It loads
    each job's page once, saves the full text
    (`applicants/<id>/jobs/text/<safeJobId>.txt`), records the apply type
-   (`applyType`: `board-apply` or `company-site`) and reads the street address.
+   (`applyType`: `board-apply`, `company-site`, or `unclear`/`none` when the
+   page shows no clear apply control) and reads the street address.
    Later steps work from the saved text, so no TASK 1 step loads the page again.
    A job whose text is already saved is not loaded; its address comes from the
    file. Remote jobs are visited too, because their text is needed; the commute
