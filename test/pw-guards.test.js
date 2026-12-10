@@ -84,7 +84,7 @@ function applicant(t, { jobs } = {}) {
 
 function runPw(a, args, { pages, sites, jitter = 0, profile = {}, env = {} } = {}) {
   const childEnv = {
-    ...process.env, AUTOJOB_NO_NOTIFY: '1', ...env,
+    ...process.env, AUTOJOB_NO_NOTIFY: '1', AUTOJOB_WALL_RECHECK_MS: '0', ...env,
     FAKE_PATHS: JSON.stringify(a.paths), FAKE_PROFILE: JSON.stringify(profile), FAKE_LOG: a.logFile,
     FAKE_PAGES: JSON.stringify(pages || ['https://example.com/']), FAKE_SITES: JSON.stringify(sites || {}),
     FAKE_JITTER_MS: String(jitter),
@@ -175,7 +175,10 @@ test('wall: a goto that lands on blockedText pauses the board; the next goto ref
   assert.equal(r.status, 3, r.stdout + r.stderr);
   assert.equal(r.json.stop, 'wall');
   assert.equal(r.json.blocked, true);
-  assert.ok(r.json.personMustDo);
+  assert.match(r.json.personMustDo, /If nothing unusual shows, no action is needed/);
+  assert.equal(r.json.matched, 'just a moment');
+  assert.match(r.json.snippet, /Just a moment/);
+  assert.equal(guardState(a, 'indeed').blockedPhrase, 'just a moment');
   const until = new Date(r.json.until).getTime();
   assert.ok(Math.abs(until - (Date.now() + 15 * 60000)) < 60000, 'paused about 15 min');
   assert.equal(guardState(a, 'indeed').blockedUntil, until);
@@ -188,6 +191,13 @@ test('wall: a goto that lands on blockedText pauses the board; the next goto ref
   assert.equal(navs(a).length, 1, 'the refused goto did not navigate');
 });
 
+test('wall: a phrase deep in a long page body is not a wall', t => {
+  const a = applicant(t);
+  const body = 'Agile Developer 4. ' + 'Responsibilities and duties of the role. '.repeat(15) + 'Candidates must verify you are human before the interview.';
+  const r = runPw(a, ['goto', INDEED_JOB], { sites: { 'https://www.indeed.com/': body } });
+  assert.notEqual(r.json && r.json.stop, 'wall', r.stdout + r.stderr);
+  assert.equal(guardState(a, 'indeed').blockedUntil, undefined);
+});
 test('wall: session and search on a wall page return the stop instead of ok', t => {
   const a = applicant(t);
   const sites = { 'https://': 'Additional Verification Required' };

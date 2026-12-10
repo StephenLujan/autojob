@@ -47,15 +47,25 @@ the job URL is `https://www.indeed.com/viewjob?jk=<jk>`.
   `pacedMs` when they waited. A flat ~3 s cadence caused a "Just a moment…"
   loop. `PAGE_DELAY_MIN_MS` / `PAGE_DELAY_MAX_MS` can only slow this, never go
   below it.
-- **A wall pauses Indeed for 15 minutes.** On a "Just a moment…" or
-  "Additional Verification Required" page, `pw.js` returns stop `wall` and no
-  script loads Indeed pages until the time it names. Each further wall that day
-  doubles the pause (30, 60 minutes…, at most 4 hours). A person clears the
-  check in the Chrome window; the pause ends at that time either way. Never
-  edit or delete `applicants/<id>/guard/indeed.json`.
+- **A wall pauses Indeed for 15 minutes.** If the page title or the first 300
+  characters of the page text contain "Just a moment…", "Additional Verification
+  Required" or "verify you are human", the script waits about 9 seconds and
+  reads the page once more, without reloading. Only if the text is still there
+  do `pw.js` and the batch scripts return stop `wall` (with the matched phrase
+  and a short quote, also saved in `guard/indeed.json`), and no script loads
+  Indeed pages until the time the message gives. A Cloudflare screen that clears
+  on its own within that wait is not counted. Each further wall that day doubles
+  the pause (30, 60 minutes…, at most 4 hours). If the applicant sees a normal
+  Indeed page, that is expected: the pause still runs until its end time, and
+  nobody can shorten it. Do not edit or delete `applicants/<id>/guard/indeed.json`,
+  and do not load Indeed pages to test whether it has cleared. Tell the user the
+  end time, wait, then re-run the same script. It continues with the jobs it left.
 - At the first wall in a run, `resolve_addresses.js` and `verify_shortlist.js`
   stop loading Indeed pages, report the jobs left for a later run, and exit
   with code 3.
+- The stop does not name the job that hit the wall. Read the script's closing
+  "Stopped Indeed at an anti-bot wall; N job(s) left" line. The first job still
+  without `addressResolved` is the one that triggered it.
 - **Daily budget: 150 Indeed page loads** per applicant
   (`policies.dailyPageBudget.indeed`), resetting at midnight. At the limit
   scripts return stop `budget`.
@@ -103,3 +113,9 @@ file to read.
     filter working as expected.
 - **Success** is the URL `…/post-apply` with the title "Your application has been
   submitted".
+
+## Known failure modes
+
+- 2026-12-10: wall stop on a Wyetech job page with no visible check. Most likely a
+  self-clearing Cloudflare "Just a moment…" screen, read once 2.5 s after load.
+  Fixed: the wall is rechecked once after about 9 s and counted only if it persists.

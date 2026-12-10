@@ -41,6 +41,7 @@ const { extractStreetAddress } = require('./lib/address');
 const Guards = require('./lib/guards');
 const Locks = require('./lib/locks');
 const Stops = require('./lib/stops');
+const Wall = require('./lib/wallcheck');
 
 const delay = ms => new Promise(r => setTimeout(r, ms));
 
@@ -129,12 +130,21 @@ async function main() {
       await page.goto(job.url || board.jobUrl(job.nativeId), { waitUntil: 'domcontentloaded', timeout: 30000 });
       await delay(board.settleMs);
       page = pickPage() || page;
-      const text = await page.evaluate(() => document.body.innerText || '').catch(() => '');
+      let text = '';
+      const read = async () => { // the latest reading is the one the rest of the loop uses
+        const r = { title: await page.title().catch(() => ''), text: await page.evaluate(() => document.body.innerText || '').catch(() => '') };
+        text = r.text;
+        return r;
+      };
+      const first = await read();
+      // Rechecks once after a pause, without reloading: a screen that clears itself is not a wall.
+      const evidence = await Wall.confirmWall(board, read, first);
 
-      if (board.blockedText.test(text)) {
+      if (evidence) {
         console.log(`⚠ ${board.name} anti-bot wall — stopping ${board.name} for this run`);
         // Pauses the board for every script (lib/guards.js); the message says until when.
-        console.log(`    ${Guards.recordWall({ paths: ctx.paths, board, profile: ctx.profile, id: ctx.id }).error}`);
+        console.log(`    ${Guards.recordWall({ paths: ctx.paths, board, profile: ctx.profile, id: ctx.id, evidence }).error}`);
+        console.log(`    Matched "${evidence.phrase}" in: ${evidence.snippet}`);
         blocked++;
         // More page loads after a challenge extend the block, so stop this board.
         stopped.set(board.id, { name: board.name, why: ' at an anti-bot wall', leftForLater: 0 });

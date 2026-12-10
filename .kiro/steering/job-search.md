@@ -93,7 +93,9 @@ user, and later run the remaining steps with `--steps`, e.g.
    Every page counts against the board's daily budget.
    - At a wall, or when a board is paused or out of budget, the script stops
      that board, reports the jobs left for a later run, and exits with code 3.
-     Re-run after the time the message gives; only those jobs are retried.
+     Re-run after the time the message gives; only those jobs are retried. A wall
+     with no visible check in Chrome is common (the check cleared itself). Still
+     wait until the end time.
    - Jobs reported as "no street address on page" never benefit from a re-run.
      Use step 5 for those.
 4. **Commute check:** `node scripts/check_commute.js --all`. To see the cost

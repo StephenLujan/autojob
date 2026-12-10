@@ -206,6 +206,7 @@ function browserBoardFor(url) {
   const b = Boards.forUrl(url);
   return b && b.kind !== 'feed' ? b : null;
 }
+const Wall = require('./lib/wallcheck');
 const guardOpts = board => ({ paths: ctx.paths, board, profile: ctx.profile, id: ctx.id });
 /** Pacing and the daily budget before loading a page of `board` (lib/guards.js). */
 const navTurn = board => Guards.navTurn(guardOpts(board));
@@ -215,8 +216,11 @@ const bodyText = p => p.evaluate(() => document.body.innerText || '').catch(() =
  * pauses the board (Guards.recordWall) and returns the stop 'wall'; else null.
  */
 async function wallStop(board, p, text) {
-  const t = text === undefined ? await bodyText(p) : text;
-  return board.blockedText.test(t) ? Guards.recordWall(guardOpts(board)) : null;
+  const title = () => p.evaluate(() => document.title).catch(() => '');
+  const first = { title: await title(), text: text === undefined ? await bodyText(p) : text };
+  // Rechecks once, without reloading; a screen that cleared itself is not a wall (lib/wallcheck.js).
+  const evidence = await Wall.confirmWall(board, async () => ({ title: await title(), text: await bodyText(p) }), first);
+  return evidence ? Guards.recordWall({ ...guardOpts(board), evidence }) : null;
 }
 
 /**

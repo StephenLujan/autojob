@@ -10,7 +10,7 @@
  *
  * State lives in applicants/<id>/guard/<board>.json:
  *   { lastNavAt, pages: { date, count }, walls: { date, count },
- *     blockedUntil, blockedReason, loginFailedAt, envStamp }
+ *     blockedUntil, blockedReason, blockedPhrase?, blockedSnippet?, loginFailedAt, envStamp }
  * An unreadable file counts as empty. Agents never edit or delete these
  * files; only a person does.
  *
@@ -109,7 +109,10 @@ function wallMessage(opts, state = load(opts)) {
 function wallStop(opts, state) {
   return Stops.stop('wall', wallMessage(opts, state), {
     blocked: true, until: iso(state.blockedUntil),
-    ...(state.blockedReason === 'rate-limited' ? {} : { personMustDo: `Clear the check (or sign in again) in the ${opts.board.name} tab of the Chrome window.` }),
+    ...(state.blockedReason === 'rate-limited' ? {} : {
+      personMustDo: `Look at the ${opts.board.name} tab of the Chrome window. If a check shows, clear it. If nothing unusual shows, no action is needed: wait until ${hhmm(state.blockedUntil)}.`,
+      ...(state.blockedPhrase ? { matched: state.blockedPhrase, snippet: state.blockedSnippet || '' } : {}),
+    }),
   });
 }
 
@@ -180,6 +183,8 @@ function turnFields(turn) {
 /**
  * A wall was seen: block the board for min(base * 2^(wallsToday - 1), max).
  * A wall seen while already blocked (e.g. a second read of the same page) doesn't extend it.
+ * `opts.evidence` ({ phrase, snippet }, from lib/wallcheck.js) is saved as blockedPhrase and
+ * blockedSnippet and shown in the stop.
  * Returns the stop 'wall' result.
  */
 function recordWall(opts) {
@@ -194,6 +199,10 @@ function recordWall(opts) {
     state.walls = { date: today(now), count };
     state.blockedUntil = Math.max(now + cooldown, active ? active.until : 0);
     state.blockedReason = 'wall';
+    if (opts.evidence && opts.evidence.phrase) {
+      state.blockedPhrase = String(opts.evidence.phrase).slice(0, 80);
+      state.blockedSnippet = String(opts.evidence.snippet || '').slice(0, 300);
+    } else { delete state.blockedPhrase; delete state.blockedSnippet; }
     save(opts, state);
   }
   return wallStop(opts, state);

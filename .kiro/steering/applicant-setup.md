@@ -16,7 +16,8 @@ why. For example: "I'm installing Node.js, the free program these scripts run
 on. Windows will ask you to allow it." Never ask them to type commands. Get
 their OK before installing any program on their computer.
 
-1. **Node.js 22 or newer** (npm comes with it).
+1. **Node.js 22 or newer** (npm comes with it). Any version from 22 up is fine:
+   winget installs the current LTS, which may be newer than 22.
    - Check with `node --version`.
    - On Linux, use the distro's package manager (e.g. `sudo dnf install nodejs`)
      instead of the Windows steps below. Inside a distrobox or toolbox
@@ -31,6 +32,9 @@ their OK before installing any program on their computer.
      `$env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')`,
      then check `node --version` again. If it still isn't found, use the full path
      `& "C:\Program Files\nodejs\node.exe"`, or ask the user to close and reopen Kiro.
+   - A freshly installed Node's PATH must be refreshed in every new shell call,
+     since each call starts clean. When `npm` is not found, run the tests with
+     `node --test test/`.
 2. **Project packages.** In the repo root, run `npm.cmd install`.
    - Tell the user it downloads the libraries the scripts need (Playwright and a
      few others) into this folder's `node_modules`. Nothing is installed
@@ -115,6 +119,9 @@ their OK before installing any program on their computer.
      Dates are `YYYY-MM`, or `YYYY` when the resume shows years only; `end` may
      be `present`. It keeps the list most recent first and prints each job's
      index (0 = most recent).
+   - **Windows PowerShell 5.1** drops the double quotes inside JSON arguments to
+     `setup_profile.js add-job` and `set`. Pass the JSON through a small node
+     script that calls `child_process.spawnSync` with the arguments as an array.
    - **Classify each skill in `resume.md`.** A skill is *paid* (`skills.paid`) if
      it appears in a work-history job's bullets or title. A skill is *other*
      (`skills.other`) if it appears only outside work history: projects,
@@ -221,7 +228,10 @@ their OK before installing any program on their computer.
      breaks. `applicant.js show` warns about this.
    - The Maps key comes from the repo-root `.env` by default. Set
      `GOOGLE_MAPS_API_KEY` here only if this applicant brings their own key.
-9. **Chrome profile:** do section B.
+9. **Chrome profile:** do section B. Do the sign-in and run `node scripts/start.js`
+   now, before the first search, so a problem such as a failed identity check shows
+   up early. `start.js` reports a board whose session dropped as a plain sign-in
+   problem.
 10. Run `node scripts/applicant.js show`. It should report `ok: true`. The
     `unknownAskWhenNeeded` list is fine to leave.
 

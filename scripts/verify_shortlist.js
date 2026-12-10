@@ -26,6 +26,7 @@ const Boards = require('./lib/boards');
 const Guards = require('./lib/guards');
 const Locks = require('./lib/locks');
 const Stops = require('./lib/stops');
+const Wall = require('./lib/wallcheck');
 
 const ctx = getContext();
 const delay = ms => new Promise(r => setTimeout(r, ms));
@@ -72,8 +73,16 @@ async function main() {
       await delay(board.settleMs);
       if (board.applyControlSelector) await page.waitForSelector(board.applyControlSelector, { timeout: 8000 }).catch(() => {});
       await delay(800);
-      const text = await page.evaluate(() => document.body.innerText || '').catch(() => '');
-      info.blocked = board.blockedText.test(text);
+      let text = '';
+      const read = async () => { // the latest reading is the one the rest of the loop uses
+        const r = { title: await page.title().catch(() => ''), text: await page.evaluate(() => document.body.innerText || '').catch(() => '') };
+        text = r.text;
+        return r;
+      };
+      const first = await read();
+      // Rechecks once after a pause, without reloading: a screen that clears itself is not a wall.
+      info.wall = await Wall.confirmWall(board, read, first);
+      info.blocked = !!info.wall;
       info.expired = !info.blocked && board.expiredText.test(text);
       if (!info.blocked && !info.expired && board.applyType) Object.assign(info, await page.evaluate(board.applyType));
     } catch (e) {
@@ -86,7 +95,8 @@ async function main() {
       verdict = 'ANTI-BOT WALL — needs manual clear';
       stopped.set(board.id, `${board.name} showed an anti-bot wall earlier in this run`);
       // Pauses the board for every script (lib/guards.js); the message says until when.
-      console.log(Guards.recordWall({ paths: ctx.paths, board, profile: ctx.profile, id: ctx.id }).error);
+      console.log(Guards.recordWall({ paths: ctx.paths, board, profile: ctx.profile, id: ctx.id, evidence: info.wall }).error);
+      console.log(`    Matched "${info.wall.phrase}" in: ${info.wall.snippet}`);
     }
     else if (info.expired) verdict = 'EXPIRED';
     else if (!info.type) verdict = 'apply type not checked (board has no applyType)';
