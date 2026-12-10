@@ -192,7 +192,21 @@ function nextHint(job, to, read) {
   return null;
 }
 
-const SHORTLIST_NEXT = 'node scripts/verify_shortlist.js, then node scripts/jobs.js shortlist-file --summary "<what this run searched>" (job-search.md step 9)';
+const SHORTLIST_NEXT = 'node scripts/jobs.js shortlist-file --summary "<what this run searched>" (job-search.md step 9)';
+const VERIFY_AFTER_DAYS = 3;
+
+/**
+ * `jobs.js shortlist`'s next step. The search's one page visit already saved each job's
+ * apply type, so verify_shortlist.js is named only for still-shortlisted jobs whose page
+ * can be opened again and that were shortlisted more than VERIFY_AFTER_DAYS days ago.
+ */
+function shortlistNext(jobs, today = localDate()) {
+  const old = S.uniqueJobs(jobs).filter(j => S.statusOf(j) === 'shortlisted' && j.shortlistDate &&
+    (Date.parse(today) - Date.parse(j.shortlistDate)) / 86400000 > VERIFY_AFTER_DAYS && Boards.revisitable(j));
+  return old.length
+    ? `node scripts/verify_shortlist.js ${old.map(j => j.jobId).join(' ')} (shortlisted more than ${VERIFY_AFTER_DAYS} days ago: re-checks expired listings and the apply type), then ${SHORTLIST_NEXT}`
+    : SHORTLIST_NEXT;
+}
 
 /**
  * `jobs.js status`: plain sentences for the user, e.g. "Stephen Lujan: 4 jobs on the
@@ -334,7 +348,7 @@ function main() {
       });
       out({ ok: refused.length === 0, shortlisted: done, refused,
         ...(possibleDuplicates.length ? { possibleDuplicates, duplicateHint: 'Same title, company and city as a job already in play (often the same posting on two boards, or a repost). Open both; if it is the same job at the same site, set one to skipped with --note "duplicate of <jobId>".' } : {}),
-        ...(done.length ? { next: SHORTLIST_NEXT } : {}) });
+        ...(done.length ? { next: shortlistNext(jobs, today) } : {}) });
       return;
     }
 
@@ -470,4 +484,4 @@ function main() {
 }
 
 if (require.main === module) main();
-module.exports = { commuteBadge, commuteStats, pickNext, nextHint, resumeHint, statusText, SHORTLIST_NEXT };
+module.exports = { commuteBadge, commuteStats, pickNext, nextHint, resumeHint, statusText, SHORTLIST_NEXT, shortlistNext };

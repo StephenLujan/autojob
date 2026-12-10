@@ -72,6 +72,15 @@ test('hidden practice board: left out of listings and the default, found by get,
   // Real boards are not hidden.
   for (const id of ['indeed', 'mwejobs']) assert.equal(Boards.get(id).hidden, false, id);
 });
+test('batchStopAfterWalls defaults to null (Indeed 2); revisitable is false only for a board whose jobUrl() is null', () => {
+  assert.equal(Boards.buildRegistry([{ file: 'acme-web.js', mod: browserMod }]).get('acme-web').batchStopAfterWalls, null);
+  assert.equal(Boards.get('indeed').batchStopAfterWalls, 2);
+  assert.equal(Boards.revisitable({ board: 'indeed', nativeId: 'abc' }), true);
+  assert.equal(Boards.revisitable({ board: 'mwejobs', nativeId: '1' }), false);
+  assert.equal(Boards.revisitable({ board: 'greenhouse', nativeId: '1' }), true, 'feed boards return an empty URL, not null');
+  assert.equal(Boards.revisitable({ board: 'nope', nativeId: '1' }), true, 'an unknown board reaches the caller\'s error path');
+});
+
 test('_template-feed.js exists and the loader skips it', () => {
   assert.ok(fs.existsSync(path.join(Boards.DIR, '_template-feed.js')));
   assert.ok(!Boards.ids().some(id => id.startsWith('_') || id === 'template-feed'));

@@ -268,11 +268,19 @@ test('Property 30: strict mode makes zero routing calls, and a later address re-
     assert.deepStrictEqual(CC.selectToCheck(jobs, [], false, cfg).map(j => j.jobId), [job.jobId]);
     const wasTarget = RA.selectTargets([{ ...job, resolvedAddress: undefined }], {}).targets.length;
     assert.strictEqual(before.targets.length, wasTarget);
-    if (kindOf(board) === 'browser') {
-      // addressResolved undefined: default resolve scope includes the Strict_Rejection.
+    if (board === 'indeed') {
+      // No saved text: the default resolve scope includes the Strict_Rejection.
       assert.strictEqual(RA.selectTargets(jobs, {}).targets.length, 1);
       job.addressResolved = true;
-      assert.strictEqual(RA.selectTargets(jobs, {}).targets.length, 0);
+      // An address attempt no longer excludes a job without saved text.
+      assert.strictEqual(RA.selectTargets(jobs, {}).targets.length, 1);
+      // Saved text: never loaded again.
+      assert.strictEqual(RA.selectTargets(jobs, { hasText: () => true }).targets.length, 0);
+    } else if (board === 'mwejobs') {
+      // MWEJobs can't rebuild a job URL from its id: skipped and counted.
+      const s = RA.selectTargets(jobs, {});
+      assert.strictEqual(s.targets.length, 0);
+      assert.strictEqual(s.skippedNoJobUrl, 1);
     } else {
       const s = RA.selectTargets(jobs, { all: true });
       assert.strictEqual(s.targets.length, 0);

@@ -61,7 +61,23 @@ test('nextHint for each new status', () => {
   for (const closed of ['skipped', 'failed-abandoned', 'expired']) assert.equal(J.nextHint(job(5, closed), closed), 'node scripts/jobs.js next');
   assert.match(J.nextHint(job(6, 'submitted-unconfirmed'), 'submitted-unconfirmed'), /Never click Submit again/);
   assert.equal(J.nextHint(job(7, 'new'), 'new'), null);
-  assert.match(J.SHORTLIST_NEXT, /verify_shortlist\.js/);
+  assert.doesNotMatch(J.SHORTLIST_NEXT, /verify_shortlist/);
+  assert.match(J.SHORTLIST_NEXT, /shortlist-file/);
+});
+
+test('shortlistNext names verify_shortlist.js only for jobs shortlisted more than 3 days ago', () => {
+  const ind = (n, extra) => ({ jobId: `indeed:${n}`, board: 'indeed', nativeId: String(n), status: 'shortlisted', ...extra });
+  const today = '2026-12-10';
+  const fresh = ind(1, { shortlistDate: '2026-12-10' });
+  const threeDays = ind(2, { shortlistDate: '2026-12-07' });
+  assert.equal(J.shortlistNext([fresh, threeDays], today), J.SHORTLIST_NEXT);
+  const old = ind(3, { shortlistDate: '2026-12-06' });
+  const oldMwe = job(4, 'shortlisted', { shortlistDate: '2026-12-01' });
+  const oldApplied = ind(5, { status: 'applied', shortlistDate: '2026-12-01' });
+  const next = J.shortlistNext([fresh, threeDays, old, oldMwe, oldApplied], today);
+  assert.ok(next.startsWith('node scripts/verify_shortlist.js indeed:3 '), next);
+  assert.ok(next.endsWith(J.SHORTLIST_NEXT), next);
+  for (const id of ['indeed:1', 'indeed:2', 'mwejobs:4', 'indeed:5']) assert.ok(!next.includes(id), id);
 });
 
 test('jobs.js status prints plain text; set prints a next hint', t => {

@@ -80,4 +80,17 @@ async function windowCheck(ctx, { chromium = require('playwright').chromium } = 
   }
 }
 
-module.exports = { connectCdp, profileMatch, windowCheck };
+/**
+ * The tab batch scripts (resolve_addresses.js, verify_shortlist.js) navigate: the last open
+ * http(s) tab that is not chrome:, chrome-extension:, blob:, devtools: or a recaptcha/gstatic
+ * frame; else the last open tab; else null.
+ */
+function pickPage(context) {
+  const isJunk = u => !u || /^(chrome|chrome-extension|blob|devtools):/.test(u) || /recaptcha|gstatic/i.test(u);
+  const cands = context.pages().filter(p => { try { return !p.isClosed(); } catch { return false; } });
+  const real = cands.filter(p => { let u = ''; try { u = p.url(); } catch {} return !isJunk(u) && /^https?:/.test(u); });
+  const list = real.length ? real : cands;
+  return list[list.length - 1] || null;
+}
+
+module.exports = { connectCdp, profileMatch, windowCheck, pickPage };

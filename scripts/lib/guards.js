@@ -2,7 +2,10 @@
  * Per-board guards that hold across separate script calls:
  *   - pacing: at least the board's pageDelayMs (jittered) between page loads (1.1)
  *   - walls: after an anti-bot or time-out page, no page loads there until
- *     blockedUntil (15 min after the first wall of the day, doubling, capped) (1.2)
+ *     blockedUntil (15 min after the first wall of the day, doubling, capped) (1.2).
+ *     After board.batchStopAfterWalls walls in a local day, batch scripts
+ *     (opts.batch: resolve_addresses.js, verify_shortlist.js) load no more of its
+ *     pages until midnight; this reads the same walls count, no new fields
  *   - daily page budget per board, resetting at local midnight (1.3)
  *   - login: one failed sign-in blocks automatic sign-in there for 24 h, or
  *     until applicants/<id>/.env changes (1.4)
@@ -14,7 +17,7 @@
  * An unreadable file counts as empty. Agents never edit or delete these
  * files; only a person does.
  *
- * Functions take opts = { paths, board, profile, now = Date.now(), env = process.env, rand }.
+ * Functions take opts = { paths, board, profile, now = Date.now(), env = process.env, rand, batch }.
  */
 const fs = require('fs');
 const path = require('path');
@@ -101,9 +104,28 @@ function wallMessage(opts, state = load(opts)) {
     return `${board.name} answered "too many requests". Requests to it are paused until ${hhmm(until)} (in ${minutesUntil(until, now)} min). ` +
       `Don't retry before then. Never edit or delete ${guardFileText(opts)}.`;
   }
+  const n = wallsToday(state, now);
+  const dayStop = board.batchStopAfterWalls && n >= board.batchStopAfterWalls
+    ? ` After ${n} walls today, batch scripts load no more ${board.name} pages until tomorrow.` : '';
   return `${board.name} showed an anti-bot check or a time-out page. Browser scripts won't load ${board.name} pages until ${hhmm(until)} (in ${minutesUntil(until, now)} min). ` +
     `A person clears the check in the Chrome window; the pause ends at ${hhmm(until)} either way. Don't retry before then. ` +
-    `Never edit or delete ${guardFileText(opts)}.`;
+    `Never edit or delete ${guardFileText(opts)}.${dayStop}`;
+}
+
+/**
+ * Batch scripts only: a stop 'wall' (batchDay: true, until local midnight) once the board
+ * had board.batchStopAfterWalls walls today, else null. Reads the same walls count as recordWall.
+ */
+function batchDayStop(opts, state = load(opts)) {
+  const { board } = opts;
+  const limit = board.batchStopAfterWalls;
+  const now = nowOf(opts);
+  const n = wallsToday(state, now);
+  if (!limit || n < limit) return null;
+  return Stops.stop('wall',
+    `${board.name} showed an anti-bot check ${n} times today. Batch scripts (resolve_addresses.js, verify_shortlist.js) load no more ${board.name} pages until tomorrow. ` +
+    `Never edit or delete ${guardFileText(opts)}.`,
+    { blocked: true, batchDay: true, until: iso(nextMidnight(now)) });
 }
 
 function wallStop(opts, state) {
@@ -126,11 +148,13 @@ function budgetMessage(opts, state = load(opts)) {
 
 /**
  * Check before loading a board page. { ok: true, waitMs, pagesLeft, budget }, or a
- * stop 'wall' (blocked until a time) or 'budget' (used up for today).
+ * stop 'wall' (blocked until a time; with opts.batch also the batch-day stop) or
+ * 'budget' (used up for today).
  */
 function beforeNav(opts) {
   const now = nowOf(opts);
   const state = load(opts);
+  if (opts.batch) { const day = batchDayStop(opts, state); if (day) return day; }
   if (activeBlock(state, now)) return wallStop(opts, state);
   const budget = budgetFor(opts.board, opts.profile);
   const used = pagesToday(state, now);
@@ -316,7 +340,7 @@ function summarySentences(sum, opts = {}) {
 }
 
 module.exports = {
-  LOGIN_BLOCK_MS, guardDir, load, budgetFor, lowBudget, beforeNav, recordNav, navTurn, turnFields,
+  LOGIN_BLOCK_MS, guardDir, load, budgetFor, lowBudget, beforeNav, batchDayStop, recordNav, navTurn, turnFields,
   recordWall, wallMessage, budgetMessage, parseRetryAfter, recordRateLimit, blocked,
   recordLoginFailure, loginBlocked, summary, summarySentences,
 };

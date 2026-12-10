@@ -29,6 +29,8 @@ const DEFAULTS = {
   settleMs: 2000,              // wait after navigation before reading the page
   wallCooldownMs: 900000,      // pause after the first wall of the day (15 min); doubles with each further wall
   wallCooldownMaxMs: 14400000, // cap on that pause (4 h)
+  batchStopAfterWalls: null,   // after this many walls in a local day, batch scripts (resolve_addresses.js,
+                               // verify_shortlist.js) load no more of this board's pages until midnight; null = no limit
   dailyPageBudget: 150,        // page loads per applicant per day; policies.dailyPageBudget overrides
   loginFailedText: null,       // RegExp: page text after a failed sign-in (blocks fillSecret there for 24 h)
   submitSelectors: [],         // CSS selectors every click action refuses as a final Submit (use pw.js submit)
@@ -120,6 +122,15 @@ function forUrl(url) {
   return all().find(b => b.hosts.some(h => host === h || host.endsWith(`.${h}`))) || null;
 }
 
+/**
+ * Can a script open this job's page again from its stored id? False for a board whose
+ * jobUrl() returns null (e.g. MWEJobs: its stored links don't last). Feed boards return ''
+ * and stay true; an unknown board stays true, so callers reach their existing error path.
+ */
+function revisitable(job) {
+  try { return get(job.board).jobUrl(job.nativeId) !== null; } catch { return true; }
+}
+
 /** True once a person recorded when they read the board's terms of use. */
 const termsReviewed = board => !!(board && board.terms && board.terms.reviewed);
 
@@ -136,5 +147,5 @@ function enabledFor(profile) {
 
 module.exports = {
   DIR, REQUIRED, REQUIRED_BROWSER, REQUIRED_FEED, FEED_DEFAULTS,
-  buildRegistry, all, list, ids, has, get, getBrowser, feedBoards, browserBoards, forUrl, enabledIds, enabledFor, termsReviewed,
+  buildRegistry, all, list, ids, has, get, getBrowser, feedBoards, browserBoards, forUrl, enabledIds, enabledFor, termsReviewed, revisitable,
 };

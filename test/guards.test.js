@@ -150,6 +150,27 @@ test('walls: beforeNav refuses until the pause ends, with the lift time and who 
   assert.equal(G.beforeNav(opts(p, b, T0 + 16 * MIN)).ok, true);
 });
 
+test('batch visits stop for the day after batchStopAfterWalls walls; pw.js loads only follow the pause', async t => {
+  const p = tmpPaths(t);
+  const b = board({ batchStopAfterWalls: 2 });
+  G.recordWall(opts(p, b, T0));
+  assert.equal(G.beforeNav(opts(p, b, T0 + 16 * MIN, { batch: true })).ok, true, 'one wall: batch visits go on after the pause');
+  G.recordWall(opts(p, b, T0 + 16 * MIN));
+  assert.match(G.wallMessage(opts(p, b, T0 + 20 * MIN)), /batch scripts load no more TestBoard pages until tomorrow/);
+  const later = T0 + 50 * MIN; // after the 30-min pause
+  assert.equal(G.beforeNav(opts(p, b, later)).ok, true, 'pw.js is not affected');
+  const r = G.beforeNav(opts(p, b, later, { batch: true }));
+  assert.equal(r.ok, false);
+  assert.equal(r.stop, 'wall');
+  assert.equal(r.batchDay, true);
+  assert.equal(new Date(r.until).getTime(), new Date(2026, 10, 27, 0, 0, 0, 0).getTime());
+  assert.match(r.error, /showed an anti-bot check 2 times today/);
+  assert.equal(G.beforeNav(opts(p, b, new Date(2026, 10, 27, 9, 0).getTime(), { batch: true })).ok, true, 'the next day');
+  assert.equal(G.beforeNav(opts(p, board({ batchStopAfterWalls: null }), later, { batch: true })).ok, true, 'no limit');
+  const turn = await G.navTurn(opts(p, b, later, { batch: true }), async () => {});
+  assert.deepEqual(turn, r);
+});
+
 test('login: a failure blocks for 24 h; changing the .env lifts it early', t => {
   const p = tmpPaths(t);
   const b = Boards.get('mwejobs');
@@ -233,5 +254,7 @@ test('board defaults: cooldowns, budgets and MWEJobs login text', () => {
   assert.deepEqual([ind.wallCooldownMs, ind.wallCooldownMaxMs, ind.dailyPageBudget, ind.loginFailedText], [900000, 14400000, 150, null]);
   const mwe = Boards.get('mwejobs');
   assert.deepEqual([mwe.wallCooldownMs, mwe.wallCooldownMaxMs, mwe.dailyPageBudget], [120000, 120000, 300]);
+  assert.equal(ind.batchStopAfterWalls, 2);
+  assert.equal(mwe.batchStopAfterWalls, null);
   assert.match('Your login information is incorrect. Please try again.', mwe.loginFailedText);
 });

@@ -14,13 +14,21 @@
  * against the board's daily page budget. After a board shows an anti-bot wall,
  * or while it is paused or its budget is used up, its remaining jobs are not
  * loaded in this run; they are reported as NOT CHECKED and the exit code is 3.
+ * After board.batchStopAfterWalls walls in a local day (Indeed: 2), it loads no
+ * more of that board's pages until midnight, the same way.
+ *
+ * Jobs from boards whose jobUrl() returns null (MWEJobs: stored links don't
+ * last) are reported NOT CHECKED without a page load; they are checked when
+ * applying. resolve_addresses.js already saved each job's apply type on its one
+ * visit, so use this only for a shortlist older than 3 days (job-search.md step 8).
+ * It navigates the same tab as resolve_addresses.js (lib/cdp.js pickPage).
  *
  *   node scripts/verify_shortlist.js              # every job with status "shortlisted"
  *   node scripts/verify_shortlist.js <jobId> ...  # only these
  */
 const { chromium } = require('playwright');
 const { getContext } = require('./lib/context');
-const { connectCdp } = require('./lib/cdp');
+const Cdp = require('./lib/cdp');
 const S = require('./lib/jobstore');
 const Boards = require('./lib/boards');
 const Guards = require('./lib/guards');
@@ -42,9 +50,9 @@ async function main() {
     .sort((a, b) => (a.shortlistRank ?? 999) - (b.shortlistRank ?? 999));
   if (!targets.length) { console.log('No shortlisted jobs to verify.'); return; }
 
-  const browser = await connectCdp(chromium, ctx);
+  const browser = await Cdp.connectCdp(chromium, ctx);
   const context = browser.contexts()[0] || await browser.newContext();
-  const page = context.pages().find(p => { try { return !p.isClosed(); } catch { return false; } }) || await context.newPage();
+  let page = Cdp.pickPage(context) || await context.newPage();
 
   const results = [];
   const stopped = new Map(); // board id -> why its remaining jobs aren't loaded in this run
@@ -56,13 +64,15 @@ async function main() {
   for (const job of targets) {
     let info = {}, board = null;
     try { board = Boards.get(job.board); } catch {}
+    if (!Boards.revisitable(job)) { notChecked(job, `${board ? board.name : job.board} job links don't last; it is checked when applying (board-${job.board}.md)`); continue; }
     if (board && stopped.has(board.id)) { notChecked(job, stopped.get(board.id)); continue; }
     if (board) {
-      // Pacing between page loads, and the board's pause and daily budget (lib/guards.js).
-      const turn = await Guards.navTurn({ paths: ctx.paths, board, profile: ctx.profile, id: ctx.id });
+      // Pacing between page loads, the board's pause, the batch-day stop and the daily budget (lib/guards.js).
+      const turn = await Guards.navTurn({ paths: ctx.paths, board, profile: ctx.profile, id: ctx.id, batch: true });
       if (!turn.ok) {
         console.log(turn.error);
-        stopped.set(board.id, turn.stop === 'budget' ? `${board.name} daily page budget is used up` : `${board.name} is paused after an earlier anti-bot wall`);
+        stopped.set(board.id, turn.batchDay ? `${board.name} showed ${board.batchStopAfterWalls} anti-bot walls today; batch checks stop until tomorrow`
+          : turn.stop === 'budget' ? `${board.name} daily page budget is used up` : `${board.name} is paused after an earlier anti-bot wall`);
         notChecked(job, stopped.get(board.id));
         continue;
       }
@@ -71,6 +81,7 @@ async function main() {
       board = Boards.get(job.board);
       await page.goto(job.url || board.jobUrl(job.nativeId), { waitUntil: 'domcontentloaded', timeout: 30000 });
       await delay(board.settleMs);
+      page = Cdp.pickPage(context) || page;
       if (board.applyControlSelector) await page.waitForSelector(board.applyControlSelector, { timeout: 8000 }).catch(() => {});
       await delay(800);
       let text = '';

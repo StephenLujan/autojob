@@ -64,6 +64,9 @@ module.exports = {
   // doubling with each further wall that day up to wallCooldownMaxMs (4 h).
   // wallCooldownMs: 900000,
   // wallCooldownMaxMs: 14400000,
+  // After this many walls in a local day, batch scripts (resolve_addresses.js,
+  // verify_shortlist.js) load no more pages here until midnight. null = no limit.
+  // batchStopAfterWalls: null,
   // Page loads per applicant per day (resets at local midnight); the applicant's
   // policies.dailyPageBudget.<id> overrides it.
   // dailyPageBudget: 150,

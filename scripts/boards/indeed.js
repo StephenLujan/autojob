@@ -46,6 +46,7 @@ module.exports = {
   pageDelayMs: [11000, 18000],
   settleMs: 2500,
   dailyPageBudget: 150,        // page loads per day (policies.dailyPageBudget.indeed overrides)
+  batchStopAfterWalls: 2,      // after Indeed's 2nd wall of a day, batch visits stop until midnight (board-indeed.md)
 
   // `.job_seen_beacon` sits inside `[data-testid="slider_item"]`, so both selectors find
   // the same job (2026-11-26 fixture: 42 cards for 21 jobs). Each job is returned once.

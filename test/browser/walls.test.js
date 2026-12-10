@@ -6,13 +6,15 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const H = require('./harness');
+const { localDate } = require('../../scripts/lib/applicant');
+const PostingText = require('../../scripts/lib/postingtext');
 const skip = !H.chromiumAvailable() && 'Playwright Chromium is not installed';
 
 const HOST = 'board.localhost'; // Chromium resolves *.localhost to the loopback address
 const WALL = '<!doctype html><html><body><h1>Just a moment</h1><p>Please verify you are human.</p></body></html>';
 const JOB = '<!doctype html><html><body><h1>Cook</h1><p>Work at 100 Main Street, Baltimore, MD 21201.</p></body></html>';
 
-function boardSource(origin) {
+function boardSource(origin, extra = '') {
   const base = origin.replace('127.0.0.1', HOST);
   return `module.exports = {
   id: 'testboard', name: 'TestBoard', hosts: [${JSON.stringify(HOST)}],
@@ -23,14 +25,19 @@ function boardSource(origin) {
   blockedText: /verify you are human/i,
   pageDelayMs: [10, 20],
   settleMs: 50,
-};\n`;
+  nativeIdFromUrl: url => (String(url).split('/job/')[1] || '').split(/[?#]/)[0] || null,
+  applyType: () => ({ type: 'board-apply', texts: ['Apply now'] }),
+${extra}};\n`;
 }
 
-async function setup(t, routes, profile = {}, status = 'new') {
+// routes: { path: html | (req, res) => {} }; every hit is recorded in `hits`.
+async function setup(t, routes, profile = {}, status = 'new', boardExtra = '') {
   const hits = [];
   const served = {};
   for (const [p, html] of Object.entries(routes)) {
-    served[p] = (req, res) => { hits.push(p); res.writeHead(200, { 'content-type': 'text/html' }); res.end(html); };
+    served[p] = typeof html === 'function'
+      ? (req, res) => { hits.push(p); html(req, res); }
+      : (req, res) => { hits.push(p); res.writeHead(200, { 'content-type': 'text/html' }); res.end(html); };
   }
   const server = await H.startServer(served);
   const base = server.origin.replace('127.0.0.1', HOST);
@@ -38,7 +45,7 @@ async function setup(t, routes, profile = {}, status = 'new') {
     jobId: `testboard:${n}`, board: 'testboard', nativeId: String(n), title: `Job ${n}`, company: 'Co',
     location: 'Baltimore, MD', url: `${base}/job/${n}`, status, ...(status === 'shortlisted' ? { shortlistRank: n } : {}),
   }));
-  const repo = await H.makeRepo({ profile, jobs, boards: { 'testboard.js': boardSource(server.origin) } });
+  const repo = await H.makeRepo({ profile, jobs, boards: { 'testboard.js': boardSource(server.origin, boardExtra) } });
   const chrome = await H.startChrome(repo.root, repo.port);
   t.after(async () => { await server.close(); await chrome.stop(); H.removeRepo(repo.root); });
   return { repo, hits };
@@ -84,4 +91,41 @@ test('the daily page budget stops the board the same way', { skip }, async t => 
   assert.match(r.stdout, /policies\.dailyPageBudget\.testboard/);
   assert.match(r.stdout, /Stopped TestBoard: its daily page budget is used up; 2 job\(s\) left for a later run\./);
   assert.equal(loadJobs(repo).find(j => j.jobId === 'testboard:1').resolvedAddress, '100 Main Street, Baltimore, MD 21201');
+});
+
+test('one visit saves the page text and apply type; saved text gives the address with no load; no text after a redirect', { skip }, async t => {
+  const T2 = 'Report to 200 Oak Avenue, Baltimore, MD 21201 each day.';
+  const { repo, hits } = await setup(t, {
+    '/job/1': JOB, '/job/2': JOB,
+    '/job/3': (req, res) => { res.writeHead(302, { location: '/job/1' }); res.end(); },
+  });
+  const textPaths = { jobsDir: path.join(repo.dir, 'jobs') };
+  const seeded = loadJobs(repo).map(j => j.jobId !== 'testboard:2' ? j : {
+    ...j, postingText: { hash: PostingText.hashOf(T2), length: T2.length, source: 'manual', fetchedDate: localDate(), truncated: false, textChangedDate: localDate() },
+  });
+  fs.writeFileSync(path.join(repo.dir, 'jobs', 'jobs.json'), JSON.stringify(seeded, null, 2));
+  fs.mkdirSync(path.dirname(PostingText.textPath(textPaths, 'testboard:2')), { recursive: true });
+  fs.writeFileSync(PostingText.textPath(textPaths, 'testboard:2'), T2);
+
+  const r = await H.runScript(repo.root, 'resolve_addresses.js');
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.deepEqual(hits, ['/job/1', '/job/3', '/job/1'], 'job 2 is read from its saved text; job 3 redirects to job 1');
+  const byId = id => loadJobs(repo).find(j => j.jobId === id);
+  assert.equal(byId('testboard:1').postingText.source, 'pw-read');
+  assert.match(fs.readFileSync(PostingText.textPath(textPaths, 'testboard:1'), 'utf8'), /100 Main Street/);
+  assert.equal(byId('testboard:1').applyType, 'board-apply');
+  assert.equal(byId('testboard:2').resolvedAddress, '200 Oak Avenue, Baltimore, MD 21201');
+  assert.equal(byId('testboard:3').postingText, undefined, 'no text saved after a redirect to another job');
+  assert.equal(byId('testboard:3').applyType, undefined);
+  assert.match(r.stdout, /from saved text \(no page load\): 1/);
+});
+
+test('after batchStopAfterWalls walls today the batch visit loads nothing, exit 3', { skip }, async t => {
+  const { repo, hits } = await setup(t, { '/job/1': JOB, '/job/2': JOB, '/job/3': JOB }, {}, 'new', '  batchStopAfterWalls: 2,\n');
+  fs.mkdirSync(path.join(repo.dir, 'guard'), { recursive: true });
+  fs.writeFileSync(path.join(repo.dir, 'guard', 'testboard.json'), JSON.stringify({ walls: { date: localDate(), count: 2 } }));
+  const r = await H.runScript(repo.root, 'resolve_addresses.js');
+  assert.equal(r.status, 3, r.stdout + r.stderr);
+  assert.deepEqual(hits, []);
+  assert.match(r.stdout, /Stopped TestBoard: it showed 2 anti-bot walls today, so batch visits stop until tomorrow; 3 job\(s\) left for a later run\./);
 });
