@@ -140,7 +140,7 @@ node scripts/applicant.js list            # applicants, and which one is active
 node scripts/applicant.js use <id>        # switch applicant
 node scripts/setup_profile.js next        # the next open profile question during setup
 node scripts/launch_chrome.js             # open the active applicant's Chrome
-node scripts/run_search.js                # the batch search steps: feeds, screening, addresses, commute
+node scripts/run_search.js                # the batch search steps: feeds, screening, job-page visits, full-text re-screen, commute
 node scripts/jobs.js status               # plain-sentence summary for the user
 node scripts/jobs.js stats                # job tracker summary
 node scripts/jobs.js next                 # the next job to apply to

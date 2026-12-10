@@ -141,9 +141,12 @@ What to expect:
   carousel.
 - The page also lists the source ("Source: Job Distributor  Web Site:
   www.ziprecruiter.com  …  Job #: …"), work type, schedule, job type and posted date.
-- **There are no street addresses, only the city.** `resolve_addresses.js` will
-  report "no street address". For a hybrid or onsite job, look up the employer's
-  office (`job-search.md` step 5).
+- **There are no street addresses, only the city.** `resolve_addresses.js`
+  (reported as `skippedNoJobUrl`) and `verify_shortlist.js` (`NOT CHECKED`) skip
+  MWEJobs jobs: stored job links stop working (below) and the pages never show a
+  street address, so a batch visit could only waste a page load. Read an MWE job
+  from its result card, one job at a time. For a hybrid or onsite job, look up
+  the employer's office (`job-search.md` step 6).
 - **Stored job links are NOT durable (corrected 2026-11-30).** The earlier
   note (2026-11-25) said a `jobdetails.aspx?enc=…` link opened the same job
   later. That did not hold up: stored links stop working. Treat a link as valid

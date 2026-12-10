@@ -121,10 +121,10 @@ tracker and secrets.
 | `scripts/boards/<id>.js` (`kind: 'feed'`) | feed board modules (greenhouse, lever, ashby; `_template-feed.js` = interface): fetch an employer's public job feed over HTTP. No Chrome. Not valid arguments to `pw.js`; see `board-employer-feeds.md` |
 | `scripts/fetch_feeds.js` | discovery from `profile.search.employers`: fetches each employer's feed, keeps cards matching the applicant's titles, location and workplace, and merges them into `jobs.json` as `new` |
 | `scripts/jobs.js` | job tracker: `next`, `status`, `list`, `stats`, `show`, `shortlist`, `shortlist-file`, `set`, `annotate`, `text`, `followup`, `review`, `approve` |
-| `scripts/run_search.js` | the batch part of a search: feeds, screening, addresses and commute, one after another; stops at a wall or budget |
-| `scripts/resolve_addresses.js` | read real street addresses from job pages (any board) |
+| `scripts/run_search.js` | the batch part of a search: feeds, card screening, the one visit to each job page, the full-text re-screen (lists flagged jobs, never skips them) and commute, one after another; stops at a wall or budget |
+| `scripts/resolve_addresses.js` | the one batch visit to each job page (browser boards except MWEJobs): saves the page text and apply type and reads the street address; jobs with saved text are read from the file; ids in rank order, `--limit N` |
 | `scripts/check_commute.js` | Google Routes commute check against the applicant's rules |
-| `scripts/verify_shortlist.js` | expired / board-apply / company-site check of the shortlist |
+| `scripts/verify_shortlist.js` | expired / board-apply / company-site re-check of jobs shortlisted more than 3 days ago; skips MWEJobs |
 | `scripts/extract_resume.js` | resume PDF to `resume_raw.txt` and `resume.md`; `--check` confirms resume.md has the resume's words and no others |
 | `scripts/screen_jobs.js` | run the applicant's opt-in screening filters over the full saved posting text of tracked jobs (card text only when none is saved); each filter gives a verdict (`clear`, `flagged`, `unverified`) with quoted evidence; `--skip` marks flagged `new` jobs `skipped` |
 | `scripts/filters/<id>.js` | one module per screening filter (`_template.js` = interface), with the `hints` `screen_jobs.js` prints. Filters: `clearance`, `ai-training-gig`, `gig-marketplace`, `recruiter-spam` |

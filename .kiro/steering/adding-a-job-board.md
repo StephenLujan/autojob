@@ -98,7 +98,10 @@ so never rename a board once jobs from it are tracked.
        `noResultsText` match, it stops with `layout-changed` (exit 4).
      - Guard fields: `dailyPageBudget` (default 150 page loads a day) and
        `wallCooldownMs`/`wallCooldownMaxMs` (default a 15-minute pause after a
-       wall, doubling up to 4 hours). For a board with its own login, write
+       wall, doubling up to 4 hours). `batchStopAfterWalls` (default none;
+       Indeed 2): from that many walls in a day, `resolve_addresses.js` and
+       `verify_shortlist.js` load no more of the board's pages until midnight.
+       For a board with its own login, write
        `loginFailedText`, the page text after a failed sign-in; it turns on the
        24-hour login guard.
      - Submit fields, for a board with its own apply form: `submitSelectors`
@@ -128,7 +131,10 @@ so never rename a board once jobs from it are tracked.
      location, and the url opens that job).
    - `pw.js nextPage` reports `changed: true`, and `extractJobs` then adds new jobs.
    - `resolve_addresses.js <jobId> <jobId>` finds addresses, or reports "no street
-     address". Some boards never show addresses; say so in the board doc.
+     address". Some boards never show addresses; say so in the board doc. It
+     also saves each page's text and apply type (`jobs.js show <jobId>` has
+     `postingText` and `applyType`). A board whose `jobUrl` returns `null`
+     (MWEJobs) is skipped.
    - `verify_shortlist.js <jobId>` gives a sensible apply type.
    - Afterwards, set test jobs the applicant shouldn't see to
      `skipped --note "board test"`.

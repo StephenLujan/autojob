@@ -118,9 +118,9 @@ others still run.
 Feed postings usually give only a city. The fetcher looks for a street address
 in the description and, if it finds one near the job's city, stores it as
 `resolvedAddress` (`addressSource: feed-description`). Otherwise it sets
-`addressResolved: false`, so `resolve_addresses.js` does not open a browser page
-for the job. That flag is not a failed attempt. `resolve_addresses.js` always
-skips feed jobs.
+`addressResolved: false`. That flag is not a failed attempt.
+`resolve_addresses.js` always skips feed jobs; their text and address come from
+the feed.
 
 `node scripts/check_commute.js` then handles them:
 
@@ -155,7 +155,8 @@ For a provisional record or a strict rejection, the job needs a real address:
    the record (clearing `needsAddress`).
 3. If a `resolvedAddress` arrives another way (the fetcher or
    `resolve_addresses.js`), the next plain `check_commute.js` run picks the job up
-   without `--all`.
+   without `--all`, as it does any job whose stored route is not at a street
+   address.
 
 ## Applying (handoff)
 

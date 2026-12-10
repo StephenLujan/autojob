@@ -39,6 +39,9 @@ the job URL is `https://www.indeed.com/viewjob?jk=<jk>`.
   That is a wall (below): don't retry. After the pause, come in through the
   search results, or have the user open the link in the window and clear the
   gate.
+- **One visit per job.** `resolve_addresses.js` (`job-search.md` step 3) loads
+  each Indeed job page once and saves its text and apply type. Later TASK 1
+  steps read the saved file instead of loading the page again.
 - Re-finding a specific listing by searching is unreliable: it may be expired or
   off page one.
 - Every Indeed page load waits a jittered 11–18 s after the previous one by
@@ -60,12 +63,19 @@ the job URL is `https://www.indeed.com/viewjob?jk=<jk>`.
   nobody can shorten it. Do not edit or delete `applicants/<id>/guard/indeed.json`,
   and do not load Indeed pages to test whether it has cleared. Tell the user the
   end time, wait, then re-run the same script. It continues with the jobs it left.
+- **After the second wall of a day, batch visits stop for that day.** From
+  Indeed's second wall on a calendar day (module setting
+  `batchStopAfterWalls: 2`), `resolve_addresses.js` and `verify_shortlist.js`
+  load no more Indeed pages until midnight. They report the jobs left and exit
+  with code 3 (stop `wall`, `batchDay: true`). Tell the user and run them again
+  the next day. Other page loads still follow the doubled pause above.
 - At the first wall in a run, `resolve_addresses.js` and `verify_shortlist.js`
   stop loading Indeed pages, report the jobs left for a later run, and exit
   with code 3.
 - The stop does not name the job that hit the wall. Read the script's closing
-  "Stopped Indeed at an anti-bot wall; N job(s) left" line. The first job still
-  without `addressResolved` is the one that triggered it.
+  "Stopped Indeed at an anti-bot wall; N job(s) left" line. The first job, in
+  the run's order, that still has no saved text (no `postingText` in
+  `jobs.js show <jobId>`) is the one that triggered it.
 - **Daily budget: 150 Indeed page loads** per applicant
   (`policies.dailyPageBudget.indeed`), resetting at midnight. At the limit
   scripts return stop `budget`.
@@ -119,3 +129,8 @@ file to read.
 - 2026-12-10: wall stop on a Wyetech job page with no visible check. Most likely a
   self-clearing Cloudflare "Just a moment…" screen, read once 2.5 s after load.
   Fixed: the wall is rechecked once after about 9 s and counted only if it persists.
+- 2026-12-10: hidden duplicate cards with patterned ids (e.g. `abcdef0123456789`,
+  `fedcba9876543210`), each a copy of a real card in its own
+  `aria-hidden="true"` container (6 of 74 cards that day; one in the captured
+  results fixture). Fixed: `extractCards` skips a card whose hidden container
+  holds only that job. Whether loading one would flag the session is unknown.

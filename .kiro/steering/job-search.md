@@ -15,16 +15,23 @@ blocker such as a persistent anti-bot wall. This task applies to nothing.
 
 ## Steps
 
-**The batch steps in one command.** `node scripts/run_search.js` runs steps 0
-and 2–4 one after another: `fetch_feeds.js`, `screen_jobs.js --skip`,
-`resolve_addresses.js` and `check_commute.js` (the default scope, not `--all`).
-It skips what the profile doesn't use (no `search.employers`, no
-`search.filters`, `commute.mode` `OFF`, no Maps key). A wall, a page budget or a
-busy browser stops it (exit 3) with the step and its `personMustDo`; tell the
-user, and later run the remaining steps with `--steps`, e.g.
-`--steps addresses,commute`. After the board searches of step 1, use
-`--steps screen,addresses,commute`. It never judges misfits: the
-`jobs.js list --status new` review in step 2 stays yours.
+**The batch steps in one command.** `node scripts/run_search.js` runs these
+steps one after another: `fetch_feeds.js` (step 0), `screen_jobs.js --skip` on
+the card text (step 2), `resolve_addresses.js` (step 3), `screen_jobs.js` on the
+full text without `--skip` (step 4, step name `rescreen`) and `check_commute.js`
+in its default scope (step 5). It skips what the profile doesn't use (no
+`search.employers`, no `search.filters`, `commute.mode` `OFF`, no Maps key).
+Run it in two parts, so triage comes before any job page loads:
+- after the board searches of step 1: `--steps feeds,screen`;
+- then triage (step 2);
+- then `--steps addresses,rescreen,commute`.
+
+A wall, a page budget or a busy browser stops it (exit 3) with the step and its
+`personMustDo`; tell the user, and later run the remaining steps with
+`--steps`, e.g. `--steps rescreen,commute`. It never judges misfits or flagged
+quotes: the `jobs.js list --status new` review in step 2 and the quote check in
+step 4 stay yours. For ranked batches (step 3), run `resolve_addresses.js`
+yourself, then `--steps rescreen,commute`.
 
 0. **Employer feeds (optional discovery step).** If `profile.search.employers`
    is set, run `node scripts/fetch_feeds.js` before or alongside the board
@@ -34,7 +41,8 @@ user, and later run the remaining steps with `--steps`, e.g.
    (`screen_jobs.js`). Run it alone, never while another script is writing `jobs.json`.
    For a feed job without a street address, `check_commute.js` gives a
    provisional city-level estimate or, under `commute.requireStreetAddress`, an
-   exclusion; both set `needsAddress`. Supply the address as in step 5:
+   exclusion; both set `needsAddress`. Supply the address as in step 6 (the web
+   lookup):
    `node scripts/check_commute.js --set-address <jobId> "<full street address>"`.
 1. **Search each board.** Before searching a board, read its
    `board-<board>.md`; it covers sign-in, walls and paging there. Always search
@@ -73,7 +81,8 @@ user, and later run the remaining steps with `--steps`, e.g.
      `unverified` and `clear`, one hint per verdict saying what to do, and each
      flagged job with its quoted evidence. Before postings are read, filters
      see only the card text, so `unverified` is the best they can say. `--skip`
-     marks `flagged` jobs as skips. Run it again after step 6 reads the postings.
+     marks `flagged` jobs as skips. Step 4 runs the filters again on the full
+     posting text, without `--skip`.
    - Then run `node scripts/jobs.js list --status new` and mark obvious misfits
      skipped with a reason, e.g.
      `node scripts/jobs.js set <jobId> skipped --note "needs CDL"`. Misfits include:
@@ -86,30 +95,71 @@ user, and later run the remaining steps with `--steps`, e.g.
      - mobile roles for someone without a car.
 
    Each job skipped here saves a slow job-page load in step 3.
-3. **Resolve street addresses** (skip steps 3–5 if `commute.mode` is `OFF`;
-   confirmed-remote jobs are skipped automatically):
-   `node scripts/resolve_addresses.js` handles every board; `--board <id>` limits
-   it to one. Each board sets its own pace, so this can be slow on purpose.
-   Every page counts against the board's daily budget.
+
+   Rank what is left by card fit, best first: title, level, company, pay and
+   location against the profile. Put defense-corridor jobs (Annapolis Junction,
+   Fort Meade, Linthicum, Elkridge, Hanover, Columbia, Laurel and nearby) last.
+   Most of them need a clearance, and step 4 usually drops them once their text
+   is read.
+3. **Visit each job page once:** `node scripts/resolve_addresses.js`. It loads
+   each job's page once, saves the full text
+   (`applicants/<id>/jobs/text/<safeJobId>.txt`), records the apply type
+   (`applyType`: `board-apply` or `company-site`) and reads the street address.
+   Later steps work from the saved text, so no TASK 1 step loads the page again.
+   A job whose text is already saved is not loaded; its address comes from the
+   file. Remote jobs are visited too, because their text is needed; the commute
+   step skips them. `--board <id>` limits it to one board. Each board sets its
+   own pace, so this can be slow on purpose. Every page counts against the
+   board's daily budget.
+   - **Visit in batches, best first.**
+     `node scripts/resolve_addresses.js <jobId> <jobId> … --limit <N>` visits
+     the given jobs in that order, at most N pages. Then do steps 4–6 for that
+     batch (`node scripts/run_search.js --steps rescreen,commute`, then step 6).
+     Visit the next batch until `search.shortlistTarget` keepers are confirmed,
+     or all of them when no target is set. `run_search.js --steps addresses,…`
+     visits in tracker order with no limit.
+   - **MWEJobs jobs are not visited** (reported as `skippedNoJobUrl`). Their
+     stored job links stop working, and their pages never show a street
+     address. Read an MWEJobs job from its result card, one job at a time
+     (`board-mwejobs.md`).
    - At a wall, or when a board is paused or out of budget, the script stops
      that board, reports the jobs left for a later run, and exits with code 3.
      Re-run after the time the message gives; only those jobs are retried. A wall
      with no visible check in Chrome is common (the check cleared itself). Still
      wait until the end time.
-   - Jobs reported as "no street address on page" never benefit from a re-run.
-     Use step 5 for those.
-4. **Commute check:** `node scripts/check_commute.js --all`. To see the cost
-   first, add `--dry-run`: it prints how many Routes requests the run would make,
-   how many come from the route cache, and the billing tier, without any request.
-5. **Look up named fixed sites by hand.** For a specific hotel, hospital,
-   restaurant, store or facility with no address on its listing, find the real
-   street address on the web (company site, hotel or hospital pages, MapQuest,
-   state license lists). Then run
-   `node scripts/check_commute.js --set-address <jobId> "<full street address>"`.
-   Do this for every zip-centroid job you would otherwise shortlist, especially
-   near the time limit.
-6. **Verify from the posting body, then assemble.** Open each candidate
-   (`pw.js goto <url>`, then `read`) and read the job description itself.
+   - After a board's second wall of a day (Indeed), batch visits to it stop
+     until midnight, and the stop says so. Tell the user and continue the next
+     day.
+   - Errors (a page that failed to load) are counted apart from "no street
+     address", and are tried again on the next run. Jobs reported as "no street
+     address on page" never benefit from a re-run; step 6 covers the keepers
+     among those jobs.
+   - With `commute.mode` `OFF`, `run_search.js` skips this step. Run
+     `node scripts/resolve_addresses.js` yourself, because step 6 reads the text
+     it saves.
+4. **Re-screen on the full text** (only with `search.filters`):
+   `node scripts/screen_jobs.js`, without `--skip` (`run_search.js` step
+   `rescreen`). Filters read the saved text and replace their card-only
+   verdicts. Flagged jobs stay `new`; `run_search.js` lists them under
+   `steps[].flagged` with the filter and the quote. For each one, open its saved
+   text and check that the quote means what the filter says. On a full page,
+   words like "day one" or "upon hire" can come from benefits text. Skip it only
+   when the quote holds:
+   `node scripts/jobs.js set <jobId> skipped --note "<filter>: <quote>"`.
+   Unverified clearance jobs get their clearance line read in step 6.
+5. **Commute check:** `node scripts/check_commute.js` (skip this step when
+   `commute.mode` is `OFF`). The default scope routes jobs not yet checked, and
+   re-routes a job whose stored route went to a city or ZIP point once it has a
+   street address. `--all` re-checks every open job (e.g. after changing the
+   commute rule). To see the cost first, add `--dry-run`: it prints how many
+   Routes requests the run would make, how many come from the route cache, and
+   the billing tier, without any request.
+6. **Verify from the saved posting text, then assemble.** For each candidate,
+   read its saved text with your file tool:
+   `applicants/<id>/jobs/text/<safeJobId>.txt`, where the `:` of the job id is
+   written `%3A` (e.g. `indeed%3Aaf13f7e6d80abf03.txt`). The file holds the
+   whole page. Only a job without saved text (an MWEJobs job, or a visit that
+   failed) needs `pw.js goto <url>`, then `read`.
    Summary lines and card icons are often wrong: a "remote" summary can hide a
    hybrid or contract role. Confirm:
    - **workplace:** remote, hybrid or onsite;
@@ -139,18 +189,14 @@ user, and later run the remaining steps with `--steps`, e.g.
    Around Fort Meade, NSA and BWI most software results need a clearance, so
    expect most of them to be screened out.
 
-   **Reading a posting saves its text.** On a board whose module provides
-   `nativeIdFromUrl` (Indeed does; MWEJobs does not), `pw.js read` on a tracked
-   job's page saves the full page text automatically. When it doesn't (other
-   boards, or text you got another way), save it yourself:
-   `node scripts/jobs.js text <jobId> --file <path>` (or pipe the text on
-   stdin). Text lives in `applicants/<id>/jobs/text/<safeJobId>.txt`, and text
-   over 200000 characters is truncated to that cap.
-
-   After the postings are read, run `node scripts/screen_jobs.js` (add `--skip`
-   to skip flagged `new` jobs). Filters re-screen on the full text and replace
-   their earlier card-only verdicts. Check each `flagged` job's quoted evidence
-   before dropping it.
+   **Saved text.** Step 3 saves the text of every job it visits. `pw.js read`
+   on a tracked job's page also saves it, on a board whose module provides
+   `nativeIdFromUrl` (Indeed does; MWEJobs does not). Otherwise save it
+   yourself: `node scripts/jobs.js text <jobId> --file <path>` (or pipe the
+   text on stdin). Text lives in `applicants/<id>/jobs/text/<safeJobId>.txt`,
+   and text over 200000 characters is truncated to that cap. If you saved new
+   text in this step, run `node scripts/screen_jobs.js` again and check its
+   flagged quotes as in step 4.
 
    Record what you read with `jobs.js annotate <jobId> --workplace … --employment
    … [--clearance …] [--degree …] [--match …] --fit "<one line>"`. If the posting
@@ -160,6 +206,15 @@ user, and later run the remaining steps with `--steps`, e.g.
    In the `--fit` note, cite only `skills.paid` entries as experience. If you
    mention a `skills.other` entry, label it non-paid (for example "non-paid:
    home lab Linux").
+
+   **Look up named fixed sites by hand**, only now, and only for onsite or
+   hybrid keepers (jobs that passed the checks above) that still have no street
+   address. For a specific hotel, hospital, restaurant, store or facility with
+   no address on its listing, find the real street address on the web (company
+   site, hotel or hospital pages, MapQuest, state license lists). Then run
+   `node scripts/check_commute.js --set-address <jobId> "<full street address>"`.
+   Do this for every zip-centroid job you would otherwise shortlist, especially
+   near the time limit.
 
    Keep only open jobs that meet all of these:
    - `workplace` is in `search.workplace` and `employment` is in `search.employment`;
@@ -176,7 +231,9 @@ user, and later run the remaining steps with `--steps`, e.g.
      store, so different street addresses are different jobs.
    - **Prefer the easier apply path.** Employer application systems, easiest
      first: Greenhouse, Phenom, Pinpoint, Eightfold (warm), SmartRecruiters,
-     Talemetry, Lever, Paylocity, iCIMS, Workday.
+     Talemetry, Lever, Paylocity, iCIMS, Workday. The visit in step 3 recorded
+     `applyType` (`jobs.js show <jobId>`): `board-apply` is the board's own
+     form, `company-site` the employer's site.
 
    Rank by fit. Record every dropped job with its reason (minutes over,
    transfer, zip-centroid unverified, requirement missing, duplicate) so
@@ -185,8 +242,12 @@ user, and later run the remaining steps with `--steps`, e.g.
 7. **Mark the shortlist:** `node scripts/jobs.js shortlist <id1> <id2> ...`, best
    first. It warns under `possibleDuplicates` about a job that matches one
    already in play; resolve those as in step 6.
-8. **Optional:** `node scripts/verify_shortlist.js` tags each job `board-apply`
-   (the board's own form) or `company-site`, and marks expired listings.
+8. **Only for jobs shortlisted more than 3 days ago:**
+   `node scripts/verify_shortlist.js <jobId> …` re-checks them for expired
+   listings and the apply type. `jobs.js shortlist` names those jobs in its
+   `next` hint when there are any. A fresh shortlist doesn't need it, because
+   step 3 recorded both on its visit. It skips MWEJobs jobs (their links don't
+   last).
 9. **Write the shortlist file:**
    `node scripts/jobs.js shortlist-file --summary "<what this run searched (boards, titles, areas), listings found, addresses resolved>"`,
    then present it. It writes `jobs/shortlist-<today>.md` from the tracker (see

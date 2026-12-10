@@ -19,7 +19,7 @@ const OUT = path.join(ROOT, 'AGENTS.md');
 const ENTRY = 'job-hunting.md';
 // CORE_RULES and LOADING summarize ENTRY. When ENTRY changes, re-read it, update the summary below
 // if needed, then set this to the new hash (printed by --check) so the drift is acknowledged.
-const REVIEWED_ENTRY_SHA256 = '6fe264e495577cc9dc7061cfaa19712fad05018f054ee86f976fb49f52039c89';
+const REVIEWED_ENTRY_SHA256 = 'b0193624da8fb4689fd1ff5aed05f5247ff9c41c5d70922c9e00ef8545fdc312';
 
 const HEADER = `<!-- GENERATED FILE. Do not edit by hand.
      Source: .kiro/steering/*.md front-matter + scripts/gen_agents_md.js
