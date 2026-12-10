@@ -78,3 +78,19 @@ test('default scope skips a Strict_Rejection until a resolvedAddress arrives, th
   assert.strictEqual(r.precision, 'street');
   assert.deepStrictEqual(CC.selectToCheck(jobs, [], false, CFG), []);
 });
+test('default scope re-routes a job routed to a ZIP point once it has a street address', async () => {
+  const cfg = { ...CFG, requireStreetAddress: false };
+  const job = browserJob();
+  const jobs = [job];
+  await CC.checkAndStore(jobs, job, cfg, recorder());
+  assert.strictEqual(job.commute.precision, 'zip-centroid');
+  assert.deepStrictEqual(CC.selectToCheck(jobs, [], false, cfg), []);
+  job.resolvedAddress = '3 Oak St, Baltimore, MD 21201';
+  assert.deepStrictEqual(CC.selectToCheck(jobs, [], false, cfg).map(j => j.jobId), [job.jobId]);
+  const r = await CC.checkAndStore(jobs, job, cfg, recorder());
+  assert.strictEqual(r.precision, 'street');
+  assert.deepStrictEqual(CC.selectToCheck(jobs, [], false, cfg), []);
+  const remote = browserJob({ jobId: 'indeed:3', location: 'Remote', resolvedAddress: '4 Pine St, Baltimore, MD 21201',
+    commute: { mode: 'TRANSIT', reachable: true, precision: 'zip-centroid' } });
+  assert.deepStrictEqual(CC.selectToCheck([remote], [], false, cfg), []);
+});

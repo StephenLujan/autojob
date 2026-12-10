@@ -1364,7 +1364,7 @@ async function main() {
         ...(cards.length === 0 ? { noResults: true, hint:`${board.name} says no jobs match this search. Try another title or location.` } : {}),
         ...(cards.length ? { next: morePages
           ? `node scripts/pw.js nextPage ${board.id}, then node scripts/pw.js extractJobs ${board.id} (2–3 pages per search)`
-          : 'When every search is done: node scripts/screen_jobs.js --skip (or node scripts/run_search.js --steps screen,addresses,commute)' } : {}) };
+          : 'When every search is done: node scripts/screen_jobs.js --skip, skip misfits (node scripts/jobs.js list --status new), then node scripts/run_search.js --steps addresses,rescreen,commute (job-search.md steps 2-5)' } : {}) };
       break;
     }
 

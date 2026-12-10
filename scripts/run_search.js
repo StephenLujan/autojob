@@ -1,13 +1,14 @@
 /**
  * run_search.js — the batch part of building a shortlist (job-search.md steps 0
- * and 2–4), one script after another:
+ * and 2–5), one script after another:
  *
  *   feeds      node scripts/fetch_feeds.js            (only with profile.search.employers)
  *   screen     node scripts/screen_jobs.js --skip     (only with profile.search.filters)
  *   addresses  node scripts/resolve_addresses.js      (not when commute.mode is OFF)
+ *   rescreen   node scripts/screen_jobs.js            (only with profile.search.filters; full-text re-screen, never --skip)
  *   commute    node scripts/check_commute.js          (default scope, never --all; needs GOOGLE_MAPS_API_KEY)
  *
- *   node scripts/run_search.js [--steps feeds,screen,addresses,commute] [--applicant <id>]
+ *   node scripts/run_search.js [--steps feeds,screen,addresses,rescreen,commute] [--applicant <id>]
  *
  * Each step runs as its own process, one at a time. The run stops at the first
  * step that stops (exit 3: a wall, a page budget, a busy browser; its
@@ -15,17 +16,20 @@
  * the agent (pw.js search / extractJobs), and so does judging misfits: the run
  * ends with next: node scripts/jobs.js list --status new.
  *
- * Prints { ok, applicant, steps: [{ step, status, summary }], stoppedAt?, personMustDo?, next }.
+ * Prints { ok, applicant, steps: [{ step, status, summary, flagged? }], stoppedAt?,
+ * personMustDo?, flaggedHint?, next }. steps[].flagged lists the jobs the rescreen
+ * step flagged on the full posting text (not skipped); flaggedHint says how to check them.
  * Exit 0, 3 when a step stopped, 1 when a step failed.
  */
 const path = require('path');
 const { spawnSync } = require('child_process');
 
-const ORDER = ['feeds', 'screen', 'addresses', 'commute'];
+const ORDER = ['feeds', 'screen', 'addresses', 'rescreen', 'commute'];
 const SCRIPTS = {
   feeds: { script: 'fetch_feeds.js', args: [] },
   screen: { script: 'screen_jobs.js', args: ['--skip'] },
   addresses: { script: 'resolve_addresses.js', args: [] },
+  rescreen: { script: 'screen_jobs.js', args: [], listFlagged: true },
   commute: { script: 'check_commute.js', args: [] },
 };
 const NEXT = 'node scripts/jobs.js list --status new';
@@ -48,6 +52,7 @@ function planSteps(profile = {}, env = {}, stepsArg) {
     feeds: !(Array.isArray(search.employers) && search.employers.length) && 'no search.employers',
     screen: !(Array.isArray(search.filters) && search.filters.length) && 'no search.filters',
     addresses: commuteOff && 'commute.mode is OFF',
+    rescreen: !(Array.isArray(search.filters) && search.filters.length) && 'no search.filters',
     commute: commuteOff ? 'commute.mode is OFF'
       : !env.GOOGLE_MAPS_API_KEY && 'GOOGLE_MAPS_API_KEY is not set, so the commute check was skipped (applicant-setup.md has the Maps key steps)',
   };
@@ -78,6 +83,19 @@ function stopSentence(stdout = '') {
   return lines.find(l => /person|^Stopped /.test(l)) || lines.filter(Boolean).pop() || '';
 }
 
+/** The `[flagged]` lines of screen_jobs.js output, each as "<filter id>: <rest>". */
+function flaggedLines(stdout = '') {
+  const found = [];
+  let filterId = '';
+  for (const line of String(stdout).split(/\r?\n/)) {
+    const head = line.match(/^=== .* \(([^)]+)\) ===$/);
+    if (head) { filterId = head[1]; continue; }
+    const m = line.match(/^\s*\[flagged\]\s*(.*)$/);
+    if (m) found.push(`${filterId}: ${m[1]}`);
+  }
+  return found;
+}
+
 /**
  * Run the planned steps with runner(step) -> { status, stdout, stderr }, one at a
  * time; stop at exit 3 or any other non-zero exit.
@@ -96,7 +114,12 @@ function runSteps(steps, runner) {
       results.push({ step: s.step, status: 'failed', summary: summarize(r.stdout, r.stderr) || `exit code ${r.status}` });
       return { ok: false, results, stoppedAt: s.step, exitCode: 1 };
     }
-    results.push({ step: s.step, status: 'ok', summary: summarize(r.stdout, r.stderr) });
+    const entry = { step: s.step, status: 'ok', summary: summarize(r.stdout, r.stderr) };
+    if (s.listFlagged) {
+      entry.flagged = flaggedLines(r.stdout);
+      if (entry.flagged.length) entry.summary = `${entry.flagged.length} job(s) flagged on the full posting text; not skipped, check each quote`;
+    }
+    results.push(entry);
   }
   return { ok: true, results, exitCode: 0 };
 }
@@ -120,10 +143,11 @@ function main() {
     steps: r.results,
     ...(r.stoppedAt ? { stoppedAt: r.stoppedAt } : {}),
     ...(r.personMustDo ? { personMustDo: r.personMustDo } : {}),
+    ...(r.results.some(x => x.flagged && x.flagged.length) ? { flaggedHint: `For each job under steps[].flagged, open its saved text (applicants/${ctx.id}/jobs/text/) and check the quote. Skip it only if the quote holds: node scripts/jobs.js set <jobId> skipped --note "<filter>: <quote>".` } : {}),
     next: r.ok ? NEXT : `Deal with the ${r.stoppedAt} step first (see its summary), then run the remaining steps with --steps.`,
   });
   process.exitCode = r.exitCode;
 }
 
 if (require.main === module) main();
-module.exports = { ORDER, planSteps, runSteps, summarize, stopSentence };
+module.exports = { ORDER, planSteps, runSteps, summarize, stopSentence, flaggedLines };

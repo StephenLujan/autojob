@@ -58,6 +58,11 @@ module.exports = {
       .join(' ').replace(/\s+/g, ' ').trim();
     const byJk = new Map();
     for (const card of document.querySelectorAll('.job_seen_beacon, [data-testid="slider_item"]')) {
+      // A card in its own aria-hidden container is a hidden copy of a real card under a
+      // patterned id (2026-12-10, e.g. fedcba9876543210). A hidden container holding several
+      // jobs (e.g. the page behind a dialog) is not a decoy, so its cards are kept.
+      const hidden = card.closest('[aria-hidden="true"]');
+      if (hidden && hidden.querySelectorAll('a[data-jk], a[id^="job_"]').length <= 1) continue;
       const pick = sel => { const el = card.querySelector(sel); return (el && el.innerText || '').trim(); };
       const linkEl = card.querySelector('a[data-jk], a[id^="job_"]');
       const href = (linkEl && linkEl.href) || '';

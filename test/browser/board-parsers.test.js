@@ -50,15 +50,18 @@ test('fixtures: every captured page has its meta file; synthetic pages say what 
   }
 });
 
-test('indeed extractCards: 21 unique jobs, no commute label in any location', { skip }, async t => {
+test('indeed extractCards: 20 unique jobs, no commute label in any location', { skip }, async t => {
   const page = await open(t, 'indeed-results');
   const cards = await page.evaluate(indeed.extractCards);
   const live = cardsOf('indeed-results');
   const firstOf = [...new Map(live.map(c => [c.nativeId, c])).keys()]
     .map(id => live.find(c => c.nativeId === id));
-  assert.equal(live.length, 42, 'the capture had every job twice');
-  assert.equal(cards.length, 21);
-  assert.equal(new Set(cards.map(c => c.nativeId)).size, 21);
+  assert.equal(live.length, 40, 'the capture had every job twice, minus the hidden copy');
+  assert.equal(cards.length, 20);
+  assert.equal(new Set(cards.map(c => c.nativeId)).size, 20);
+  assert.ok(!cards.some(c => c.nativeId === 'fedcba9876543210'), 'the aria-hidden decoy card is skipped');
+  assert.match(fs.readFileSync(path.join(FIX, 'indeed-results.html'), 'utf8'), /job_fedcba9876543210[^>]*aria-hidden="true"/,
+    'the capture holds the hidden decoy the parser must skip');
   for (const c of cards) {
     assert.doesNotMatch(c.location, /\bmin\b|·|\n/, `location ${JSON.stringify(c.location)}`);
     assert.ok(c.location, `${c.nativeId} has a location`);
@@ -74,6 +77,17 @@ test('indeed extractCards: 21 unique jobs, no commute label in any location', { 
   }
   for (const c of cards) if (c.workplaceHint) assert.match(c.workplaceHint, /^(hybrid|remote)$/);
   assert.equal(await page.evaluate(sel => !!document.querySelector(sel), indeed.nextPageSelector), true);
+});
+
+test('indeed extractCards: a card in its own aria-hidden container is skipped; a hidden wrapper with several jobs is kept', { skip }, async t => {
+  const card = (jk, title) => `<div class="job_seen_beacon"><a data-jk="${jk}" href="/viewjob?jk=${jk}"><span data-testid="jobTitle">${title}</span></a><span data-testid="text-location">Baltimore, MD</span></div>`;
+  const html = '<!-- synthetic, not captured: decoy and dialog-hidden Indeed cards -->\n<html><body>'
+    + `<div aria-hidden="true">${card('aaaa1111aaaa1111', 'A')}${card('bbbb2222bbbb2222', 'B')}</div>`
+    + `<div aria-hidden="true">${card('cccc3333cccc3333', 'C')}</div>`
+    + '</body></html>';
+  const page = await open(t, 'indeed-results', html);
+  const cards = await page.evaluate(indeed.extractCards);
+  assert.deepEqual(cards.map(c => c.nativeId), ['aaaa1111aaaa1111', 'bbbb2222bbbb2222']);
 });
 
 test('mwejobs extractCards: the 10 captured cards', { skip }, async t => {

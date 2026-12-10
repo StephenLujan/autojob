@@ -9,7 +9,7 @@
  *   maxMiles (route distance or null), maxTransfers (TRANSIT only).
  * The API key is GOOGLE_MAPS_API_KEY from applicants/<id>/.env, else the repo-root .env.
  *
- *   node scripts/check_commute.js                     check open jobs not yet checked
+ *   node scripts/check_commute.js                     check open jobs not yet checked, and re-route jobs whose stored route is not at a street address once they have one
  *   node scripts/check_commute.js --all               re-check every open job
  *   node scripts/check_commute.js <jobId> [...]       check specific jobs
  *   node scripts/check_commute.js --test "<address>"  route one address; writes nothing
@@ -46,9 +46,10 @@
  * Strict mode (profile.commute.requireStreetAddress === true, any other value is
  * off): a non-remote job without a street address, from any board, gets no Routes
  * call and a Strict_Rejection (reachable: false, needsAddress: true,
- * precision: null). It is reported on its own "excluded" summary line. A job with
- * a Strict_Rejection or Provisional record re-enters the default scope once it
- * has a resolvedAddress; --set-address replaces either with a street record.
+ * precision: null). It is reported on its own "excluded" summary line. A job whose
+ * stored route is not at street precision (a city/ZIP point, a Provisional record
+ * or a Strict_Rejection) re-enters the default scope once it has a resolvedAddress;
+ * --set-address replaces any of them with a street record.
  */
 const { getContext } = require('./lib/context');
 const S = require('./lib/jobstore');
@@ -192,7 +193,7 @@ function selectToCheck(jobs, ids, recheck, cfg) {
     if (ids.length) return ids.includes(j.jobId) && !(strictOn(cfg) && isRemote(j));
     if (S.CLOSED.has(S.statusOf(j))) return false;
     if (isRemote(j)) return false;
-    if (!recheck && j.commute && !(j.resolvedAddress && (isStrictRejection(j.commute) || isProvisional(j.commute)))) return false;
+    if (!recheck && j.commute && !(j.resolvedAddress && j.commute.precision !== 'street')) return false;
     return j.resolvedAddress || j.address || j.location;
   });
 }
