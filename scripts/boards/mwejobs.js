@@ -30,9 +30,9 @@ module.exports = {
   // Guests see a "Sign In" item in the top menu. (A dropped session can still
   // show "Sign Out", so that link proves nothing.)
   signedIn: () => !Array.from(document.querySelectorAll('a, button')).some(a => /^sign in$/i.test((a.innerText || '').trim())),
-  // Signed-in pages show the applicant's name and email/username (2026-11-26 fixtures),
-  // so `pw.js session` reports identity { nameFound, emailFound } and start.js checks it.
-  showsIdentity: true,
+  // Some signed-in accounts show neither name nor email on the page (a 2026-11-26 fixture did,
+  // a later real account did not), so no identity check is made.
+  showsIdentity: false,
   // `pw.js session mwejobs --here` reports this for the open page. On a job page the
   // "Track your application status" link shows that the session is live and interest is
   // registered (2026-11-30: a dropped session still showed "Sign Out" and no "Sign In", so

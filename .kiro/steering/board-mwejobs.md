@@ -44,9 +44,10 @@ The same steps by hand: `pw.js goto "https://mwejobs.maryland.gov/vosnet/LoginIn
 
 `node scripts/pw.js session mwejobs` reports `signedIn: false` while the top menu
 shows "Sign In". (Observed as a guest on 2026-11-25; the signed-in reading was
-confirmed on 2026-11-26.) Signed in, it also reports `identity`: the page shows
-the applicant's name and email, and `start.js` stops with `wrong-person` when
-neither matches the profile.
+confirmed on 2026-11-26.) The signed-in page does not always show the applicant's
+name or email (observed for Stephen Lujan, whose account page showed neither), so the
+module sets `showsIdentity: false`: `session` reports no `identity` and `start.js` makes
+no right-person check for MWEJobs. Confirm the account by eye in the Chrome window.
 
 **The session drops to guest silently** every ~10–15 minutes and after any
 time-out bounce, even while a "Sign Out" link still shows.
