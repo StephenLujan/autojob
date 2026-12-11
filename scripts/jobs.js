@@ -196,15 +196,25 @@ const SHORTLIST_NEXT = 'node scripts/jobs.js shortlist-file --summary "<what thi
 const VERIFY_AFTER_DAYS = 3;
 
 /**
+ * When the job's page was last read: the later of the saved text's fetchedDate and
+ * verify_shortlist.js's verifiedDate, else the day the job was found. Never shortlistDate,
+ * which every `jobs.js shortlist` resets to today.
+ */
+function lastReadDate(j) {
+  const reads = [j.postingText && j.postingText.fetchedDate, j.verifiedDate].filter(Boolean).sort();
+  return reads.pop() || j.foundDate || null;
+}
+
+/**
  * `jobs.js shortlist`'s next step. The search's one page visit already saved each job's
  * apply type, so verify_shortlist.js is named only for still-shortlisted jobs whose page
- * can be opened again and that were shortlisted more than VERIFY_AFTER_DAYS days ago.
+ * can be opened again and was last read more than VERIFY_AFTER_DAYS days ago.
  */
 function shortlistNext(jobs, today = localDate()) {
-  const old = S.uniqueJobs(jobs).filter(j => S.statusOf(j) === 'shortlisted' && j.shortlistDate &&
-    (Date.parse(today) - Date.parse(j.shortlistDate)) / 86400000 > VERIFY_AFTER_DAYS && Boards.revisitable(j));
+  const old = S.uniqueJobs(jobs).filter(j => S.statusOf(j) === 'shortlisted' && lastReadDate(j) &&
+    (Date.parse(today) - Date.parse(lastReadDate(j))) / 86400000 > VERIFY_AFTER_DAYS && Boards.revisitable(j));
   return old.length
-    ? `node scripts/verify_shortlist.js ${old.map(j => j.jobId).join(' ')} (shortlisted more than ${VERIFY_AFTER_DAYS} days ago: re-checks expired listings and the apply type), then ${SHORTLIST_NEXT}`
+    ? `node scripts/verify_shortlist.js ${old.map(j => j.jobId).join(' ')} (page last read more than ${VERIFY_AFTER_DAYS} days ago: re-checks expired listings and the apply type), then ${SHORTLIST_NEXT}`
     : SHORTLIST_NEXT;
 }
 

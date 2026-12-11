@@ -132,8 +132,10 @@ step 4 stay yours.
      cover every job left.
    - A job whose link opens a different job (a redirect) gets nothing saved,
      records `redirectedTo`, and is not visited again unless you name its id
-     (reported as `skippedRedirected`). Like a job without saved text, it needs
-     `pw.js goto` and `read` in step 6 if it is a candidate.
+     (reported as `skippedRedirected`). Its link opens the other job, so the
+     original listing is probably gone: set it `expired` (or
+     `skipped --note "<why>"`) unless a person says otherwise. Never annotate
+     it from the page its link opens; that page is the other job.
    - **MWEJobs jobs are not visited** (reported as `skippedNoJobUrl`). Their
      stored job links stop working, and their pages never show a street
      address. Read an MWEJobs job from its result card, one job at a time
@@ -257,12 +259,14 @@ step 4 stay yours.
 7. **Mark the shortlist:** `node scripts/jobs.js shortlist <id1> <id2> ...`, best
    first. It warns under `possibleDuplicates` about a job that matches one
    already in play; resolve those as in step 6.
-8. **Only for jobs shortlisted more than 3 days ago:**
+8. **Only for shortlisted jobs whose page was last read more than 3 days ago:**
    `node scripts/verify_shortlist.js <jobId> …` re-checks them for expired
    listings and the apply type. `jobs.js shortlist` names those jobs in its
-   `next` hint when there are any. A fresh shortlist doesn't need it, because
-   step 3 recorded both on its visit. It skips MWEJobs jobs (their links don't
-   last).
+   `next` hint when there are any. The age counts from the last read of the
+   page (its saved text, or an earlier `verify_shortlist.js`), not from the
+   shortlist date. A job whose page step 3 read in the last 3 days doesn't
+   need it, because that visit recorded both. It skips MWEJobs jobs (their
+   links don't last).
 9. **Write the shortlist file:**
    `node scripts/jobs.js shortlist-file --summary "<what this run searched (boards, titles, areas), listings found, addresses resolved>"`,
    then present it. It writes `jobs/shortlist-<today>.md` from the tracker (see

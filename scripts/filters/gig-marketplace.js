@@ -24,7 +24,7 @@ module.exports = {
   description: 'Freelance/gig marketplace postings: bidding on projects, claiming tasks, signing up as an independent provider.',
   // What a session does with each verdict (printed by screen_jobs.js; maintainers: filter-gig-marketplace.md).
   hints: {
-    flagged: 'A denylisted employer or strong mill wording with no clear pay (see the quote). --skip drops it; check the quote first.',
+    flagged: 'A denylisted employer or strong mill wording with no clear pay (see the quote). --skip drops it only when it was flagged on card or feed text; a flag on saved page text stays new: check the quote, and skip the job only if the quote holds: jobs.js set <jobId> skipped --note "gig-marketplace: <quote>".',
     unverified: 'Gig wording (bidding, claiming tasks, signing up as a provider), mill wording next to a stated rate, or card-only text: read the posting. Keep a real company hiring for a defined role; skip a marketplace that only collects sign-ups.',
   },
   optionKeys: ['allowCompanies', 'denyCompanies'],

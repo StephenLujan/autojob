@@ -20,7 +20,8 @@
  * Jobs from boards whose jobUrl() returns null (MWEJobs: stored links don't
  * last) are reported NOT CHECKED without a page load; they are checked when
  * applying. resolve_addresses.js already saved each job's apply type on its one
- * visit, so use this only for a shortlist older than 3 days (job-search.md step 8).
+ * visit, so use this only for jobs whose page was last read more than 3 days ago
+ * (job-search.md step 8). Each page it reads sets job.verifiedDate to today.
  * It navigates the same tab as resolve_addresses.js (lib/cdp.js pickPage).
  *
  *   node scripts/verify_shortlist.js              # every job with status "shortlisted"
@@ -35,6 +36,7 @@ const Guards = require('./lib/guards');
 const Locks = require('./lib/locks');
 const Stops = require('./lib/stops');
 const Wall = require('./lib/wallcheck');
+const { localDate } = require('./lib/applicant');
 
 const ctx = getContext();
 const delay = ms => new Promise(r => setTimeout(r, ms));
@@ -114,7 +116,11 @@ async function main() {
     else verdict = { 'board-apply': `${board.name.toUpperCase()} APPLY`, 'company-site': 'COMPANY SITE', unclear: 'Apply button present (type unclear)', none: 'NO apply button found' }[info.type] || info.type;
 
     if (info.expired && S.canMove(S.statusOf(job), 'expired').ok) S.setStatus(ctx.paths, jobs, job.jobId, 'expired', { note: `${board.name}: listing expired` });
-    if (info.type) { for (const j of jobs) if (j.jobId === job.jobId) j.applyType = info.type; S.saveJobs(ctx.paths, jobs); }
+    // verifiedDate: the page was read today, so jobs.js shortlist doesn't name it again for 3 days.
+    if (!info.error && !info.blocked) {
+      for (const j of jobs) if (j.jobId === job.jobId) { j.verifiedDate = localDate(); if (info.type) j.applyType = info.type; }
+      S.saveJobs(ctx.paths, jobs);
+    }
 
     results.push({ rank: job.shortlistRank, jobId: job.jobId, company: job.company, title: job.title, verdict });
     console.log(`#${job.shortlistRank ?? '-'} ${job.company} — ${job.title}: ${verdict}  ${info.texts ? '[' + info.texts.join(', ') + ']' : ''}`);

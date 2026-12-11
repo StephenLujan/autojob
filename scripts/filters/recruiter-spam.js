@@ -24,7 +24,7 @@ module.exports = {
   description: 'Flags talent-pool and résumé-collection postings that have no specific role.',
   // What a session does with each verdict (printed by screen_jobs.js; maintainers: filter-recruiter-spam.md).
   hints: {
-    flagged: 'A denylisted employer or strong mill wording with no clear pay (see the quote). --skip drops it; check the quote first.',
+    flagged: 'A denylisted employer or strong mill wording with no clear pay (see the quote). --skip drops it only when it was flagged on card or feed text; a flag on saved page text stays new: check the quote, and skip the job only if the quote holds: jobs.js set <jobId> skipped --note "recruiter-spam: <quote>".',
     unverified: 'Talent-pool or resume-collection wording, mill wording next to a stated rate, or card-only text: read the posting. Keep it if it names a real role (title, duties, location); skip it if it only collects resumes.',
   },
   optionKeys: ['allowCompanies', 'denyCompanies'],

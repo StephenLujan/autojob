@@ -65,19 +65,25 @@ test('nextHint for each new status', () => {
   assert.match(J.SHORTLIST_NEXT, /shortlist-file/);
 });
 
-test('shortlistNext names verify_shortlist.js only for jobs shortlisted more than 3 days ago', () => {
-  const ind = (n, extra) => ({ jobId: `indeed:${n}`, board: 'indeed', nativeId: String(n), status: 'shortlisted', ...extra });
+test('shortlistNext names verify_shortlist.js only for jobs whose page was last read more than 3 days ago', () => {
+  // jobs.js shortlist sets shortlistDate to today, so every job here was shortlisted today unless it says otherwise.
+  const ind = (n, extra) => ({ jobId: `indeed:${n}`, board: 'indeed', nativeId: String(n), status: 'shortlisted', shortlistDate: '2026-12-10', foundDate: '2026-11-20', ...extra });
+  const read = fetchedDate => ({ postingText: { fetchedDate } });
   const today = '2026-12-10';
-  const fresh = ind(1, { shortlistDate: '2026-12-10' });
-  const threeDays = ind(2, { shortlistDate: '2026-12-07' });
+  const fresh = ind(1, read('2026-12-10'));
+  const threeDays = ind(2, read('2026-12-07'));
   assert.equal(J.shortlistNext([fresh, threeDays], today), J.SHORTLIST_NEXT);
-  const old = ind(3, { shortlistDate: '2026-12-06' });
-  const oldMwe = job(4, 'shortlisted', { shortlistDate: '2026-12-01' });
-  const oldApplied = ind(5, { status: 'applied', shortlistDate: '2026-12-01' });
-  const next = J.shortlistNext([fresh, threeDays, old, oldMwe, oldApplied], today);
-  assert.ok(next.startsWith('node scripts/verify_shortlist.js indeed:3 '), next);
+  const oldRead = ind(3, read('2026-12-06')); // shortlisted today, but its page was read 4 days ago
+  const oldMwe = job(4, 'shortlisted', { foundDate: '2026-11-20', ...read('2026-12-01') });
+  const oldApplied = ind(5, { status: 'applied', ...read('2026-12-01') });
+  const verified = ind(6, { ...read('2026-12-01'), verifiedDate: '2026-12-09' }); // verify_shortlist.js read it since
+  const neverRead = ind(7, {}); // no page read: the age counts from foundDate
+  const oldShortlistNewRead = ind(8, { ...read('2026-12-09'), shortlistDate: '2026-12-01' }); // an old shortlistDate alone doesn't count
+  const next = J.shortlistNext([fresh, threeDays, oldRead, oldMwe, oldApplied, verified, neverRead, oldShortlistNewRead], today);
+  assert.ok(next.startsWith('node scripts/verify_shortlist.js indeed:3 indeed:7 '), next);
+  assert.match(next, /page last read more than 3 days ago/);
   assert.ok(next.endsWith(J.SHORTLIST_NEXT), next);
-  for (const id of ['indeed:1', 'indeed:2', 'mwejobs:4', 'indeed:5']) assert.ok(!next.includes(id), id);
+  for (const id of ['indeed:1', 'indeed:2', 'mwejobs:4', 'indeed:5', 'indeed:6', 'indeed:8']) assert.ok(!next.includes(id), id);
 });
 
 test('jobs.js status prints plain text; set prints a next hint', t => {

@@ -39,12 +39,42 @@ function canBind(port) {
 
 const taken = new Set(); // ports handed out in this process
 
-/** First port in 9333-9399 where nothing answers /json/version and a bind succeeds. */
+// `node --test test/` runs test files in parallel, one process each, so a port is also
+// reserved with a lock file that other test processes see (removed when this process exits).
+const LOCK_DIR = path.join(os.tmpdir(), 'autojob-test-cdp-ports');
+const held = [];
+process.on('exit', () => { for (const f of held) { try { fs.unlinkSync(f); } catch {} } });
+const alive = pid => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+
+/** Reserve `port` across test processes; false when a live process holds it. */
+function reserve(port) {
+  fs.mkdirSync(LOCK_DIR, { recursive: true });
+  const file = path.join(LOCK_DIR, `${port}.lock`);
+  for (let tries = 0; tries < 2; tries++) {
+    try {
+      fs.writeFileSync(file, String(process.pid), { flag: 'wx' });
+      held.push(file);
+      return true;
+    } catch (e) { if (e.code !== 'EEXIST') throw e; }
+    let owner = 0;
+    try { owner = Number(fs.readFileSync(file, 'utf8')); } catch { continue; }
+    if (!owner || alive(owner)) return false; // an empty file is a lock being written
+    try { fs.unlinkSync(file); } catch {} // left by a test process that was killed
+  }
+  return false;
+}
+
+/**
+ * A port in 9333-9399 where nothing answers /json/version, a bind succeeds and no other
+ * test process holds it. Searched from the top, because practice/setup.js picks its
+ * port from the bottom of the same range.
+ */
 async function freePort() {
-  for (let p = PORT_MIN; p <= PORT_MAX; p++) {
+  for (let p = PORT_MAX; p >= PORT_MIN; p--) {
     if (taken.has(p)) continue;
     if (await answers(p)) continue;
     if (!(await canBind(p))) continue;
+    if (!reserve(p)) continue;
     taken.add(p);
     return p;
   }
@@ -98,9 +128,10 @@ async function startChrome(root, port, { userDataDir = path.join(root, 'chrome')
     '--no-first-run', '--no-default-browser-check', 'about:blank',
   ], { stdio: 'ignore', detached: group });
   const exited = new Promise(resolve => child.once('exit', resolve));
-  const deadline = Date.now() + 10000;
+  // 30 s: with node --test test/ running test files in parallel, a loaded machine can take over 10 s.
+  const deadline = Date.now() + 30000;
   let up = false;
-  while (Date.now() < deadline) {
+  while (Date.now() < deadline && child.exitCode === null) {
     try {
       const r = await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(500) });
       if (r.ok) { up = true; break; }
@@ -122,7 +153,7 @@ async function startChrome(root, port, { userDataDir = path.join(root, 'chrome')
       while (groupAlive() && Date.now() < until) await new Promise(r => setTimeout(r, 50));
     }
   };
-  if (!up) { await stop(); throw new Error(`headless Chromium did not answer on port ${port} within 10 s`); }
+  if (!up) { await stop(); throw new Error(`headless Chromium did not answer on port ${port} within 30 s`); }
   return { port, stop };
 }
 

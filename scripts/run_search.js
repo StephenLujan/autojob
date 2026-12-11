@@ -16,11 +16,12 @@
  * the agent (pw.js search / extractJobs), and so does judging misfits: the run
  * ends with next: node scripts/jobs.js list --status new.
  *
- * Prints { ok, applicant, steps: [{ step, status, summary, flagged? }], stoppedAt?,
+ * Prints { ok, applicant, steps: [{ step, status, summary, flagged?, skipped? }], stoppedAt?,
  * personMustDo?, flaggedHint?, next }. steps[].flagged lists the flagged jobs a
  * screening step left open: every flag of the rescreen step, and the screen
  * step's flags on saved page text (from a visit that ran before the rescreen
- * step could). flaggedHint says how to check them.
+ * step could). flaggedHint says how to check them. steps[].skipped lists the
+ * jobs the screen step's --skip set to skipped, and its summary keeps their count.
  * Exit 0, 3 when a step stopped, 1 when a step failed.
  */
 const path = require('path');
@@ -85,15 +86,18 @@ function stopSentence(stdout = '') {
   return lines.find(l => /person|^Stopped /.test(l)) || lines.filter(Boolean).pop() || '';
 }
 
-/** The `[flagged]` lines of screen_jobs.js output, each as "<filter id>: <rest>". */
-function flaggedLines(stdout = '') {
+/**
+ * The `[flagged]` lines of screen_jobs.js output (or the `[skipped]` ones, with
+ * mark 'skipped'), each as "<filter id>: <rest>".
+ */
+function flaggedLines(stdout = '', mark = 'flagged') {
   const found = [];
   let filterId = '';
   for (const line of String(stdout).split(/\r?\n/)) {
     const head = line.match(/^=== .* \(([^)]+)\) ===$/);
     if (head) { filterId = head[1]; continue; }
-    const m = line.match(/^\s*\[flagged\]\s*(.*)$/);
-    if (m) found.push(`${filterId}: ${m[1]}`);
+    const m = line.match(/^\s*\[([a-z]+)\]\s*(.*)$/);
+    if (m && m[1] === mark) found.push(`${filterId}: ${m[2]}`);
   }
   return found;
 }
@@ -119,7 +123,13 @@ function runSteps(steps, runner) {
     const entry = { step: s.step, status: 'ok', summary: summarize(r.stdout, r.stderr) };
     if (s.listFlagged) {
       entry.flagged = flaggedLines(r.stdout);
-      if (entry.flagged.length) entry.summary = `${entry.flagged.length} job(s) flagged on the full posting text; not skipped, check each quote`;
+      const skipped = flaggedLines(r.stdout, 'skipped');
+      if (skipped.length) entry.skipped = skipped;
+      if (entry.flagged.length) {
+        // Keep screen_jobs.js's "Skipped N flagged job(s)." count next to the held flags.
+        const skipCount = String(r.stdout).split(/\r?\n/).map(l => l.trim()).find(l => /^Skipped \d+ flagged job\(s\)\.$/.test(l));
+        entry.summary = `${skipCount ? `${skipCount} ` : ''}${entry.flagged.length} job(s) flagged on the full posting text; not skipped, check each quote`;
+      }
     }
     results.push(entry);
   }

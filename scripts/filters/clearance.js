@@ -77,7 +77,7 @@ module.exports = {
   description: 'Flags postings that need an active security clearance, for applicants without one.',
   // What a session does with each verdict (printed by screen_jobs.js; maintainers: filter-clearance.md).
   hints: {
-    flagged: 'Active or day-one clearance required (see the quote). --skip drops it; check the quote first, since regexes can misread a posting.',
+    flagged: 'Active or day-one clearance required (see the quote). --skip drops it only when it was flagged on card or feed text; a flag on saved page text stays new: check the quote, since regexes can misread a posting, and skip the job only if the quote holds: jobs.js set <jobId> skipped --note "clearance: <quote>".',
     unverified: 'Clearance wording that is not clearly day-one, a ClearanceJobs source, a defense-corridor location or card-only text: read the posting\'s clearance line (the ladder in job-search.md step 6) and record it with jobs.js annotate <jobId> --clearance none|must-obtain|active-required.',
   },
 

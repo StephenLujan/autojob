@@ -56,11 +56,20 @@ test('runSteps lists the jobs the rescreen step flagged, without skipping them',
   assert.match(r.results[i].summary, /not skipped/);
 });
 
-test('runSteps lists the screen step\'s flags left open (saved page text), not the jobs it skipped', () => {
+test('runSteps lists the screen step\'s flags left open (saved page text) apart from the jobs it skipped, and keeps the skip count', () => {
   const stdout = '=== Clearance (clearance) ===\n  2 flagged, 0 unverified, 0 clear.\n  [skipped] A @ X | Laurel, MD | indeed:1 | "TS/SCI"\n  [flagged] B @ Y | Laurel, MD | indeed:2 | "day one"\n\nSkipped 1 flagged job(s).\n\n1 job(s) flagged on saved page text stay new, also with --skip: indeed:2.\n';
   const r = R.runSteps(R.planSteps(full, KEY, 'screen').steps, () => ({ status: 0, stdout }));
   assert.deepEqual(r.results[0].flagged, ['clearance: B @ Y | Laurel, MD | indeed:2 | "day one"']);
-  assert.match(r.results[0].summary, /not skipped/);
+  assert.deepEqual(r.results[0].skipped, ['clearance: A @ X | Laurel, MD | indeed:1 | "TS/SCI"']);
+  assert.match(r.results[0].summary, /^Skipped 1 flagged job\(s\)\. 1 job\(s\) flagged on the full posting text; not skipped/);
+});
+
+test('runSteps: a screen step that only skipped keeps its "Skipped N" summary and lists the skipped jobs', () => {
+  const stdout = '=== Clearance (clearance) ===\n  1 flagged, 0 unverified, 0 clear.\n  [skipped] A @ X | Laurel, MD | indeed:1 | "TS/SCI"\n\nSkipped 1 flagged job(s).\n\nNext: node scripts/jobs.js list --status new (mark obvious misfits skipped)\n';
+  const r = R.runSteps(R.planSteps(full, KEY, 'screen').steps, () => ({ status: 0, stdout }));
+  assert.deepEqual(r.results[0].flagged, []);
+  assert.deepEqual(r.results[0].skipped, ['clearance: A @ X | Laurel, MD | indeed:1 | "TS/SCI"']);
+  assert.equal(r.results[0].summary, 'Skipped 1 flagged job(s).');
 });
 
 test('flaggedLines: each [flagged] line under its filter id; other lines ignored', () => {
