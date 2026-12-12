@@ -72,6 +72,7 @@ Each run's actual values are in the chat's own `session.json`, under
 |---|---|---|
 | Model | **per chat**, in the selector | The model under test. `session.json` records it as `modelId`, and `modelNamedBy.by: "client"` confirms the selector set it rather than a default. |
 | Memories | device-wide (Memories view ▸ settings menu; the IDE says a change applies to new sessions) | **"Don't use."** Otherwise a run can create memories that a later run reads, so runs stop being independent and an early mistake can propagate through a whole trial set. |
+| Effort level | **per chat**, in the model picker | **Leave it at the model's default** and record what that is. The default is per model: `claude-opus-5.5` and `claude-haiku-5.5` default to `medium`, other Claude models to `high`. Leaving it alone keeps it stable across runs and measures the model as a person would actually meet it. A run whose `session.json` shows a different `effortLevel` from the rest of its set is not comparable with them. |
 **Workflows cannot be pinned for the trial window, so don't try.**
 `kiroAgent.workflows.enabled` is declared `scope: application` in
 `extensions/kiro.kiro-agent/package.json`, and this build describes that scope as
@@ -85,7 +86,7 @@ recording the trials would lose the machinery it runs on, mid-run. Leave the
 setting alone and record its value instead.
 
 Settings that are therefore **fixed conditions, not pins**: `workflowLaunch`,
-`kiroAgent.workflows.enabled`, `effortLevel`, `autopilot` and
+`kiroAgent.workflows.enabled`, `autopilot` and
 `semanticReviewEnabled`. They appear in `session.json`, but no per-chat or
 per-workspace control for them was confirmed. Record what they were, keep them
 the same across the sets you intend to compare, and void a run whose values
