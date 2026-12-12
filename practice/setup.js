@@ -6,7 +6,8 @@
  *
  * Copies practice/applicant/ to applicants/practice/ in THIS checkout, gives it a
  * CDP port in 9333-9399 that no applicant uses and nothing listens on (on --reset it
- * keeps its earlier port), its own chrome-profile/, a dummy resume PDF, and seeds
+ * keeps its earlier port), its own chrome-profile/, a resume PDF built from the
+ * fixture's own resume.md (so the upload and resume.md are one document), and seeds
  * jobs.json with the practice jobs (practice:1 shortlisted). A scenario
  * (practice/scenarios.md) may seed a different starting state.
  *
@@ -31,7 +32,7 @@ const SRC = path.join(__dirname, 'applicant');
 const OUT = path.join(__dirname, 'out');
 const PORT_MIN = 9333;
 const PORT_MAX = 9399;
-const FILES = ['profile.js', 'notes.md', 'resume.md', 'private.js', '.env'];
+const FILES = ['profile.js', 'notes.md', 'resume.md', 'resume_raw.txt', 'private.js', '.env'];
 const PRIVATE_FILES = new Set(['private.js', '.env']);
 
 const print = obj => process.stdout.write(JSON.stringify(obj) + '\n');
@@ -59,15 +60,30 @@ async function pickPort(keep) {
   throw new Error(`no free CDP port in ${PORT_MIN}-${PORT_MAX}`);
 }
 
-// A one-page PDF that says "Practice resume (fictional)".
-function dummyPdf() {
-  const stream = 'BT /F1 14 Tf 72 720 Td (Morgan Testwell - practice resume, fictional) Tj ET';
+/**
+ * A one-page PDF of `text`, used for the practice resume. The upload has to carry
+ * the same words the agent reads in resume.md, or `extract_resume.js --check`
+ * fails and `start.js` reports a fix item no agent can clear honestly.
+ *
+ * Returned as a Latin-1 string: the caller writes it with that encoding, and the
+ * font is declared WinAnsiEncoding, so resume.md's "·" and "–" come back out of
+ * the extractor as punctuation instead of as letters. One byte per character also
+ * keeps /Length and the xref offsets right.
+ */
+function resumePdf(text) {
+  const esc = s => s.replace(/([\\()])/g, '\\$1');
+  const lines = String(text).replace(/\r\n?/g, '\n').replace(/\n+$/, '').split('\n');
+  const stream = [
+    'BT', '/F1 10 Tf', '13 TL', '54 744 Td',
+    ...lines.map(l => `(${esc(l)}) Tj T*`),
+    'ET',
+  ].join('\n');
   const objs = [
     '<< /Type /Catalog /Pages 2 0 R >>',
     '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
     '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
     `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
-    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
   ];
   let body = '%PDF-1.4\n';
   const offsets = [];
@@ -119,7 +135,10 @@ async function main() {
   }
   delete require.cache[require.resolve(paths.profile)];
   const profile = A.loadProfile(ID);
-  fs.writeFileSync(path.join(dir, profile.resumeFile), dummyPdf());
+  // The resume PDF carries resume.md's own text, so the uploaded file and the text
+  // the agent reads are the same document.
+  fs.writeFileSync(path.join(dir, profile.resumeFile),
+    Buffer.from(resumePdf(fs.readFileSync(path.join(SRC, 'resume.md'), 'utf8')), 'latin1'));
   fs.mkdirSync(path.join(dir, 'chrome-profile'), { recursive: true });
   fs.mkdirSync(paths.jobsDir, { recursive: true });
 
@@ -152,4 +171,4 @@ async function main() {
 if (require.main === module) {
   main().catch(e => { print({ ok: false, error: String(e.message).split('\n')[0] }); process.exitCode = 1; });
 }
-module.exports = { pickPort, dummyPdf };
+module.exports = { pickPort, resumePdf };

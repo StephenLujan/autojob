@@ -87,7 +87,9 @@ module.exports = {
     submit: 'approve-each',
     confirmBeforeNextJob: true,
     jobsPerSession: 1,
-    dailyPageBudget: { practice: 200 },
+    // No dailyPageBudget: the practice board declares its own (200) in
+    // scripts/boards/practice.js, and the validator only accepts the real
+    // browser boards here.
     eeo: 'decline',
     typedSignature: 'ask',
     applyDespiteFailedScreener: 'ask',
